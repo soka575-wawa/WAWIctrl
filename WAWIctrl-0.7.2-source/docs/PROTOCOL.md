@@ -50,4 +50,4 @@ The Android receiver responds to the UDP source address and source port of every
 
 ## Network behavior
 
-The sender and receiver must be able to communicate directly over the same local network. Guest network isolation and hotspot client isolation can prevent packet or acknowledgement delivery. No cloud relay or Internet service is part of this protocol.
+The sender and receiver must be able to communicate directly over the same local network. Guest network isolation and hotspot client isolation can prevent packet or acknowledgement delivery. No cloud relay or Internet service is part of this protocol. Android filters duplicate and out-of-order sequence values per sender endpoint (source IPv4 address and UDP source port). A changed endpoint starts a new sender session immediately; if the same endpoint is reused after more than 1.8 seconds without an accepted packet, Android also resets the sequence window. This allows the receiver to recover when the 3DS homebrew restarts and its UDP source port changes.
