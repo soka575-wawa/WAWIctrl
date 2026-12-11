@@ -1,0 +1,73 @@
+# WAWIctrl
+
+**Use a Nintendo 3DS as a wireless controller for an Android device.** WAWIctrl is a two-part homebrew project: the 3DS reads its physical controls and sends them over the local network; the Android app receives those inputs and can expose them as a virtual HID gamepad or a keyboard input method.
+
+> **Status:** experimental, community-ready source candidate. The source has been cleaned and static/unit tests have been added, but the Android and 3DS builds still need to be rebuilt and tested on real hardware before tagging a public release. Compatibility with every Android ROM or game is not claimed.
+
+## What it does
+
+- Sends Nintendo 3DS buttons, D-pad, Circle Pad and touchscreen coordinates to Android over UDP.
+- Uses the `3DCP` v1 packet format and `3DCA` acknowledgements to show whether the receiver is responding.
+- Android **Gamepad mode** creates a virtual HID controller through Shizuku and `/system/bin/hid`.
+- Android **Keyboard mode** exposes an input method that maps 3DS controls to configurable keyboard keys. It does not behave like a hardware gamepad and depends on the foreground app exposing a compatible text/input connection.
+- Includes a small Python UDP diagnostic receiver for desktop testing.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `android/` | Android Studio / Gradle project (Kotlin) |
+| `3ds/` | Nintendo 3DS homebrew source (C), Makefile and assets |
+| `3ds/tools/udp_receiver.py` | Optional Python diagnostic receiver |
+| `3ds/tests/` | Python protocol tests |
+| `docs/PROTOCOL.md` | UDP packet and acknowledgement format |
+| `assets/branding/` | Original exported Android branding images |
+
+## Quick start
+
+1. Build and install the Android app using the instructions in [`android/README.md`](android/README.md).
+2. Connect the phone and the 3DS to the same local Wi-Fi network or phone hotspot. The network must allow devices to communicate with each other.
+3. Open WAWIctrl on Android and note the receiver IPv4 address shown in the app. The default UDP port is `4950`.
+4. Build/install the 3DS homebrew and set its target IP to the Android receiver address. The initial IP in the source is only an example; it will not be correct for most networks.
+5. Start WAWIctrl on both devices and verify the Android packet counter increases and the 3DS connection indicator confirms the receiver.
+
+## Build instructions
+
+- Android: see [`android/README.md`](android/README.md). Requires JDK 17 or newer, Android SDK Platform 35 and Gradle Wrapper 8.13.
+- Nintendo 3DS: see [`3ds/README.md`](3ds/README.md). Requires devkitPro/devkitARM and libctru. Building a CIA additionally requires `makerom` and `bannertool`.
+
+## Compatibility and limitations
+
+- Android app minimum SDK: API 26 (Android 8.0).
+- Gamepad mode requires Shizuku to be running and authorized, and a ROM that provides `/system/bin/hid`. Some manufacturer ROMs may not expose or support this facility.
+- The app waits for Android's input manager to enumerate the virtual controller before forwarding reports. This avoids sending input while the system is still registering the device, but does not guarantee every ROM/game behaves identically.
+- Keyboard mode requires selecting WAWIctrl Keyboard as the active input method. Apps that do not provide a suitable `InputConnection` may ignore keyboard-mode input.
+- The 3DS and Android device must be reachable on the same local network. Guest Wi-Fi isolation, firewall rules, hotspot client isolation, or router settings can block UDP traffic.
+- The UDP protocol has no encryption or authentication. Use it only on a trusted local network; another reachable device could send forged controller packets.
+- Touchscreen coordinates are transmitted and shown as telemetry; they are not currently translated into remote touchscreen gestures on Android.
+
+## Tests
+
+From the repository root:
+
+```bash
+cd android
+./gradlew testDebugUnitTest
+```
+
+```bash
+cd 3ds
+python3 -m unittest discover -s tests -v
+```
+
+The Android unit tests cover packet decoding, ACK encoding, HID button placement, D-pad hat values and Circle Pad conversion. They do not replace hardware tests with Shizuku, Android games and a physical 3DS.
+
+## Release and licensing notes
+
+- Build outputs, debug APKs, CI intermediates, personal SDK paths and local IDE state are intentionally excluded from source control. Attach tested APK/3DSX/CIA files to a GitHub Release instead of committing generated build folders.
+- The 3DS CIA title ID in `3ds/assets/WAWIctrl.rsf` is currently a development value. Confirm a unique ID before distributing a prebuilt CIA; each fork/distributor must avoid title-ID collisions and keep its ID stable across updates.
+- **No open-source license has been selected yet.** Until the maintainer chooses and adds a `LICENSE` file, people should not assume they have permission to redistribute or modify the source. Choose the license before making the repository public.
+
+## Languages
+
+La documentación de usuario y parte de los mensajes de la aplicación están en español; el protocolo y el código fuente incluyen comentarios técnicos en ambos idiomas.

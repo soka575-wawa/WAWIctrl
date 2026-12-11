@@ -1,0 +1,1473 @@
+package com.wiwi.wawictrl.android
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ComponentName
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.IBinder
+import android.os.RemoteException
+import android.view.WindowInsets
+import android.text.InputType
+import android.view.InputDevice
+import android.hardware.input.InputManager
+import android.provider.Settings
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.SeekBar
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.util.Collections
+import rikka.shizuku.Shizuku
+
+class MainActivity : Activity() {
+    private var languageCode = "es"
+
+    private val englishText = mapOf(
+        "WAWICTRL FOR ANDROID" to "WAWIctrl for Android",
+        "RECEPTOR UDP · GAMEPAD + TECLADO" to "UDP RECEIVER · GAMEPAD + KEYBOARD",
+        "CONEXIÓN" to "CONNECTION",
+        "DETENER RECEPTOR" to "STOP RECEIVER",
+        "INICIAR RECEPTOR" to "START RECEIVER",
+        "MODO DE CONTROL" to "CONTROL MODE",
+        "TECLADO" to "KEYBOARD",
+        "CONFIGURAR" to "SET UP",
+        "SELECCIONAR" to "SELECT",
+        "MAPEAR TECLAS · PERFILES" to "KEY MAPPING · PROFILES",
+        "AJUSTAR CIRCLE PAD" to "TUNE CIRCLE PAD",
+        "MANDO VIRTUAL ANDROID" to "ANDROID VIRTUAL GAMEPAD",
+        "CONECTAR MANDO VIRTUAL" to "CONNECT VIRTUAL GAMEPAD",
+        "DETENER MANDO VIRTUAL" to "STOP VIRTUAL GAMEPAD",
+        "Necesita Shizuku activo y permiso concedido. Android lo reconocerá como un mando HID." to "Shizuku must be active and authorized. Android will recognize it as an HID gamepad.",
+        "RED LOCAL" to "LOCAL NETWORK",
+        "Buscando dirección IPv4…" to "Looking for IPv4 address…",
+        "Esta es la dirección que debe usar la 3DS como IP del receptor." to "Use this address as the receiver IP on the 3DS.",
+        "CAMBIAR PUERTO UDP" to "CHANGE UDP PORT",
+        "ACTUALIZAR DIRECCIÓN IP" to "REFRESH IP ADDRESS",
+        "RESTABLECER CONFIGURACIÓN" to "RESET CONFIGURATION",
+        "RESTABLECER CONFIGURACION" to "RESET CONFIGURATION",
+        "ESTADÍSTICAS DE RECEPCIÓN" to "RECEPTION STATISTICS",
+        "PAQUETES" to "PACKETS",
+        "INVÁLIDOS" to "INVALID",
+        "SECUENCIA" to "SEQUENCE",
+        "PAQ./SEG" to "PKT/SEC",
+        "INTERVALO" to "INTERVAL",
+        "ANTIGUOS" to "STALE",
+        "ENTRADAS DE LA 3DS" to "3DS INPUTS",
+        "BOTONES" to "BUTTONS",
+        "CRUCETA" to "D-PAD",
+        "CIRCLE PAD" to "CIRCLE PAD",
+        "PANTALLA TÁCTIL · DATOS RECIBIDOS" to "TOUCHSCREEN · RECEIVED DATA",
+        "Sin tocar" to "Not touching",
+        "ÚLTIMO DISPOSITIVO" to "LAST DEVICE",
+        "El receptor funciona en segundo plano mientras esté iniciado. El tema de color solo cambia la apariencia y se guarda en este teléfono." to "The receiver keeps running in the background while active. Color themes are saved on this phone.",
+        "Violeta" to "Purple", "Azul" to "Blue", "Esmeralda" to "Emerald", "Ámbar" to "Amber", "Rosa" to "Pink",
+        "Cambiar color del programa" to "Change app color",
+        "Color del programa" to "App color",
+        "Cerrar" to "Close",
+        "Cancelar" to "Cancel",
+        "Guardar" to "Save",
+        "Puerto UDP de escucha" to "UDP listening port",
+        "Puerto UDP del receptor" to "Receiver UDP port",
+        "Usa un valor entre 1024 y 65535 e introdúcelo también en la 3DS." to "Use a value from 1024 to 65535 and enter the same value on the 3DS.",
+        "Introduce un puerto entre 1024 y 65535." to "Enter a port from 1024 to 65535.",
+        "Puerto cambiado a" to "Port changed to",
+        "Perfil" to "Profile",
+        "Perfiles por juego" to "Per-game profiles",
+        "GESTIONAR PERFILES" to "MANAGE PROFILES",
+        "Guardar configuración actual" to "Save current configuration",
+        "Cargar este perfil" to "Load this profile",
+        "Volver" to "Back",
+        "Asignación de teclas" to "Key mapping",
+        "Restaurar" to "Reset",
+        "Asignación predeterminada restaurada." to "Default mapping restored.",
+        "Ej. F, J, SPACE, ENTER, ESC, F1 o NONE" to "E.g. F, J, SPACE, ENTER, ESC, F1 or NONE",
+        "Escribe la tecla Android que debe enviar este control. Usa NONE para desactivarlo." to "Enter the Android key this control should send. Use NONE to disable it.",
+        "Tecla no reconocida. Prueba F, SPACE, ENTER, ESC o F1." to "Unknown key. Try F, SPACE, ENTER, ESC or F1.",
+        "Ajustes del Circle Pad" to "Circle Pad settings",
+        "Se aplican al mando virtual y al umbral del modo teclado." to "These apply to the virtual gamepad and keyboard-mode threshold.",
+        "Ajustes del Circle Pad guardados." to "Circle Pad settings saved.",
+        "Zona muerta" to "Dead zone",
+        "Sensibilidad" to "Sensitivity",
+        "Mando HID real para Android. Requiere Shizuku activo y conectar el mando virtual." to "Native Android HID gamepad. Shizuku must be active and the virtual gamepad connected.",
+        "Sin Shizuku ni root. Pulsa CONFIGURAR y habilita «WAWIctrl Keyboard»." to "No Shizuku or root needed. Tap SET UP and enable «WAWIctrl Keyboard».",
+        "Método habilitado. Pulsa SELECCIONAR y elige «WAWIctrl Keyboard»." to "Input method enabled. Tap SELECT and choose «WAWIctrl Keyboard».",
+        "Teclado 3DS seleccionado. La app destino debe aceptar eventos de un método de entrada." to "3DS keyboard selected. The target app must accept input-method events.",
+        "Las teclas se pueden personalizar con MAPEAR TECLAS. Cruceta y Circle Pad comparten asignación." to "Keys can be customized with KEY MAPPING. D-pad and Circle Pad share mappings.",
+        "Ningún paquete recibido" to "No packets received",
+        "No se detectó. Enciende el hotspot y actualiza." to "Not detected. Turn on the hotspot and refresh.",
+        "INICIANDO RECEPTOR…" to "STARTING RECEIVER…",
+        "ESCUCHANDO · esperando la 3DS" to "LISTENING · waiting for 3DS",
+        "SIN PAQUETES · sigo escuchando" to "NO PACKETS · still listening",
+        "RECIBIENDO DATOS · CONEXIÓN ACTIVA" to "RECEIVING DATA · CONNECTION ACTIVE",
+        "INICIANDO UDP" to "STARTING UDP",
+        "ESCUCHANDO EN" to "LISTENING ON",
+        "RECEPTOR DETENIDO" to "RECEIVER STOPPED",
+        "REINTENTAR RECEPCIÓN" to "RETRY RECEIVING",
+        "COMPROBANDO SHIZUKU…" to "CHECKING SHIZUKU…",
+        "SHIZUKU no está iniciado. Actívalo y vuelve a pulsar." to "Shizuku is not running. Start it and tap again.",
+        "Versión de Shizuku no compatible. Actualízala." to "This Shizuku version is not supported. Update it.",
+        "Solicitando permiso de Shizuku…" to "Requesting Shizuku permission…",
+        "Conectando con el servicio privilegiado…" to "Connecting to privileged service…",
+        "SHIZUKU: conexión inválida" to "SHIZUKU: invalid connection",
+        "SHIZUKU: permiso denegado" to "SHIZUKU: permission denied",
+        "SHIZUKU: servicio desconectado" to "SHIZUKU: service disconnected",
+        "SHIZUKU: sin conectar" to "SHIZUKU: not connected",
+        "HID: se perdió la conexión con Shizuku" to "HID: Shizuku connection lost",
+        "MANDO VIRTUAL DETENIDO" to "VIRTUAL GAMEPAD STOPPED",
+        "Deteniendo mando virtual…" to "Stopping virtual gamepad…",
+        "Permite las notificaciones para ver «WAWIctrl for Android · Servicio activo»." to "Allow notifications to see «WAWIctrl for Android · Active service».",
+        "RECEPTOR ACTIVO, PERO NO SE PUDO MOSTRAR LA NOTIFICACIÓN" to "RECEIVER ACTIVE, BUT THE NOTIFICATION COULD NOT BE SHOWN",
+        "Tema" to "Theme",
+        "aplicado." to "applied.",
+        "actual" to "current",
+        "IDIOMA" to "LANGUAGE",
+        "● SIN 3DS" to "● NO 3DS",
+        "● 3DS RECIBIENDO" to "● 3DS RECEIVING",
+        "Botón A" to "Button A", "Botón B" to "Button B", "Botón X" to "Button X", "Botón Y" to "Button Y",
+        "Botón L" to "Button L", "Botón R" to "Button R",
+        "Cruceta ↑ / Circle Pad ↑" to "D-pad ↑ / Circle Pad ↑",
+        "Cruceta ↓ / Circle Pad ↓" to "D-pad ↓ / Circle Pad ↓",
+        "Cruceta ← / Circle Pad ←" to "D-pad ← / Circle Pad ←",
+        "Cruceta → / Circle Pad →" to "D-pad → / Circle Pad →",
+        "NINGUNA" to "NONE",
+        "Cambiar idioma a ingles" to "Switch language to English",
+        "Cambiar idioma a espanol" to "Switch language to Spanish",
+        "Restablecer configuración" to "Reset configuration",
+        "Restablecer configuracion" to "Reset configuration",
+        "Restablecer" to "Reset",
+        "Se restaurarán el idioma español, el tema inicial, el puerto 4950, el modo Gamepad, las asignaciones de teclas y los ajustes del Circle Pad. La dirección IP detectada no se modifica." to "The Spanish language, default theme, port 4950, Gamepad mode, key mappings and Circle Pad settings will be restored. The detected IP address will not change.",
+        "Configuración predeterminada restaurada." to "Default settings restored.",
+        "Configuracion predeterminada restaurada." to "Default settings restored.",
+        "nueva tecla" to "new key",
+        "guardado" to "saved",
+        "vacío" to "empty",
+        "vacio" to "empty",
+        "Modo teclado" to "Keyboard mode",
+        "Modo Gamepad" to "Gamepad mode",
+        "Configuración guardada en Perfil" to "Configuration saved to profile",
+        "Asignacion predeterminada restaurada." to "Default mapping restored.",
+    )
+    private fun tr(text: String): String {
+        if (languageCode != "en") return text
+        if (text.contains('\n')) return text.split('\n').joinToString("\n") { tr(it) }
+        englishText[text]?.let { return it }
+        return when {
+            text.startsWith("Puerto UDP de escucha:") -> text.replaceFirst("Puerto UDP de escucha:", "UDP listening port:")
+            text.startsWith("Puerto UDP de escucha") -> text.replaceFirst("Puerto UDP de escucha", "UDP listening port")
+            text.startsWith("Puerto cambiado a ") -> text.replaceFirst("Puerto cambiado a ", "Port changed to ")
+            text.startsWith("INICIANDO UDP ") -> text.replaceFirst("INICIANDO UDP ", "STARTING UDP ")
+            text.startsWith("ESCUCHANDO EN ") -> text.replaceFirst("ESCUCHANDO EN ", "LISTENING ON ")
+            text.startsWith("Error del socket:") -> text.replaceFirst("Error del socket:", "Socket error:")
+            text.startsWith("ERROR DEL SOCKET:") -> text.replaceFirst("ERROR DEL SOCKET:", "SOCKET ERROR:")
+            text.startsWith("No se pudo abrir UDP ") -> text.replaceFirst("No se pudo abrir UDP ", "Could not open UDP ")
+            text.startsWith("NO SE PUDO ABRIR UDP ") -> text.replaceFirst("NO SE PUDO ABRIR UDP ", "COULD NOT OPEN UDP ")
+            text.startsWith("TOCANDO · X:") -> text.replaceFirst("TOCANDO ·", "TOUCHING ·")
+            text.startsWith("X: ") -> text
+            text.startsWith("HID: Registro enviado a Android") -> "HID: Registration sent to Android; waiting for the gamepad to appear."
+            text.startsWith("HID: El proceso HID ya está iniciado") -> "HID: The process is already running."
+            text.startsWith("HID: ") -> text
+            text.startsWith("ERROR HID:") -> text.replaceFirst("ERROR HID:", "HID ERROR:")
+            text.startsWith("No se pudo conectar con Shizuku:") -> text.replaceFirst("No se pudo conectar con Shizuku:", "Could not connect to Shizuku:")
+            text.startsWith("SHIZUKU:") -> text
+            text.startsWith("ANDROID DETECTA EL MANDO") -> text.replaceFirst("ANDROID DETECTA EL MANDO", "ANDROID DETECTS THE GAMEPAD")
+            text.startsWith("Registro enviado, pero Android aún no enumera el mando.") -> "Registration sent, but Android has not enumerated the gamepad yet."
+            text.startsWith("Tema ") && text.endsWith(" aplicado.") -> "Theme ${themeName(text.removePrefix("Tema ").removeSuffix(" aplicado."))} applied."
+            text.startsWith("Configuración guardada en Perfil ") -> text.replaceFirst("Configuración guardada en Perfil ", "Configuration saved to profile ")
+            text.startsWith("Configuracion guardada en Perfil ") -> text.replaceFirst("Configuracion guardada en Perfil ", "Configuration saved to profile ")
+            text.startsWith("Perfil ") && text.endsWith(" cargado.") -> text.replace(" cargado.", " loaded.")
+            text.startsWith("Perfil ") && text.contains(" · ") -> "Profile " + text.substringAfter("Perfil ").substringBefore(" · ") + " · " + (if (text.endsWith("guardado")) "saved" else "empty")
+            text.startsWith("Perfil ") -> text.replaceFirst("Perfil ", "Profile ")
+            text.startsWith("Zona muerta: ") -> text.replaceFirst("Zona muerta:", "Dead zone:")
+            text.startsWith("Sensibilidad: ") -> text.replaceFirst("Sensibilidad:", "Sensitivity:")
+            text.contains(" · formato incorrecto (") -> text.replace("formato incorrecto", "invalid format")
+            text.startsWith("No se detectó.") -> "Not detected. Turn on the hotspot and refresh."
+            text.startsWith("RECEPTOR ACTIVO, PERO NO SE PUDO MOSTRAR LA NOTIFICACIÓN:") -> text.replaceFirst("RECEPTOR ACTIVO, PERO NO SE PUDO MOSTRAR LA NOTIFICACIÓN:", "RECEIVER ACTIVE, BUT NOTIFICATION COULD NOT BE SHOWN:")
+            else -> text
+        }
+    }
+
+    private fun translateViewTree(view: android.view.View) {
+        if (view is TextView) view.text = tr(view.text.toString())
+        if (view is android.view.ViewGroup) {
+            for (index in 0 until view.childCount) translateViewTree(view.getChildAt(index))
+        }
+    }
+
+    private fun themeName(name: String): String = if (languageCode == "en") {
+        englishText[name] ?: name
+    } else name
+
+    private data class ThemePalette(
+        val name: String,
+        val background: Int,
+        val card: Int,
+        val muted: Int,
+        val active: Int,
+        val accent: Int
+    )
+
+    private val themePalettes = listOf(
+        ThemePalette("Violeta", Color.rgb(11, 13, 18), Color.rgb(21, 27, 39), Color.rgb(147, 157, 177), Color.rgb(49, 190, 139), Color.rgb(155, 140, 255)),
+        ThemePalette("Azul", Color.rgb(9, 15, 24), Color.rgb(19, 31, 47), Color.rgb(145, 166, 190), Color.rgb(49, 190, 139), Color.rgb(75, 166, 255)),
+        ThemePalette("Esmeralda", Color.rgb(9, 17, 14), Color.rgb(20, 34, 28), Color.rgb(151, 175, 163), Color.rgb(55, 207, 148), Color.rgb(67, 197, 145)),
+        ThemePalette("Ámbar", Color.rgb(20, 16, 10), Color.rgb(39, 32, 21), Color.rgb(183, 169, 143), Color.rgb(83, 202, 151), Color.rgb(239, 181, 68)),
+        ThemePalette("Rosa", Color.rgb(20, 11, 19), Color.rgb(39, 23, 37), Color.rgb(181, 157, 177), Color.rgb(55, 199, 147), Color.rgb(231, 123, 194))
+    )
+    private var themeIndex = 0
+    private val currentPalette: ThemePalette get() = themePalettes[themeIndex.coerceIn(themePalettes.indices)]
+    private val bgColor: Int get() = currentPalette.background
+    private val cardColor: Int get() = currentPalette.card
+    private val mutedColor: Int get() = currentPalette.muted
+    private val activeColor: Int get() = currentPalette.active
+    private val accentColor: Int get() = currentPalette.accent
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private lateinit var statusView: TextView
+    private lateinit var addressView: TextView
+    private lateinit var connectionIndicatorView: TextView
+    private lateinit var portInfoView: TextView
+    private lateinit var portButton: Button
+    private lateinit var senderView: TextView
+    private lateinit var packetCountView: TextView
+    private lateinit var invalidCountView: TextView
+    private lateinit var packetRateView: TextView
+    private lateinit var intervalView: TextView
+    private lateinit var staleCountView: TextView
+    private lateinit var sequenceView: TextView
+    private lateinit var axisView: TextView
+    private lateinit var touchValueView: TextView
+    private lateinit var receiverButton: Button
+    private lateinit var modeStatusView: TextView
+    private lateinit var gamepadModeButton: Button
+    private lateinit var keyboardModeButton: Button
+    private lateinit var configureKeyboardButton: Button
+    private lateinit var selectKeyboardButton: Button
+    private lateinit var mapKeyboardButton: Button
+    private lateinit var tuneCirclePadButton: Button
+    private lateinit var hidStatusView: TextView
+    private lateinit var hidButton: Button
+    private lateinit var circlePadView: CirclePadView
+    private lateinit var touchPanelView: TouchPanelView
+
+    private val indicators = linkedMapOf<String, TextView>()
+    private var receiver: UdpReceiver? = null
+    @Volatile private var packetCount = 0L
+    private var invalidCount = 0L
+    private var staleCount = 0L
+    @Volatile private var lastPacketAt = 0L
+    @Volatile private var lastInterPacketIntervalMs = 0L
+    private var lastUiPacketRefreshAt = 0L
+    private var rateBaselineAt = 0L
+    private var rateBaselineCount = 0L
+    private var listening = false
+    private var udpPort = 4950
+    private var addressText = "Buscando dirección IPv4…"
+    private var currentStatusText = "INICIANDO RECEPTOR…"
+    private var currentStatusMuted = true
+    private var lastPacket: ControllerPacket? = null
+    private var lastPacketSource = "Ningún paquete recibido"
+
+    private enum class ControlMode { GAMEPAD, KEYBOARD }
+    @Volatile private var controlMode = ControlMode.GAMEPAD
+
+    @Volatile private var hidService: IHidUserService? = null
+    @Volatile private var hidActive = false
+    private var hidStarting = false
+    private var hidBound = false
+    private var hidWaitingForDevice = false
+    private var hidInputListenerRegistered = false
+    private var hidDeviceId: Int? = null
+    private val inputManager: InputManager by lazy {
+        getSystemService(INPUT_SERVICE) as InputManager
+    }
+    private val virtualGamepadName = "WAWIctrl Gamepad"
+    private val hidRegistrationTimeout = Runnable {
+        if (hidWaitingForDevice && !hidActive) {
+            stopHidController("ERROR HID: Android no enumeró el mando en 8 segundos.")
+        }
+    }
+    private val hidInputDeviceListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) {
+            handleHidInputDeviceUpdate()
+        }
+
+        override fun onInputDeviceChanged(deviceId: Int) {
+            handleHidInputDeviceUpdate()
+        }
+
+        override fun onInputDeviceRemoved(deviceId: Int) {
+            if (hidDeviceId == deviceId && hidActive) {
+                hidDeviceId = null
+                stopHidController("ERROR HID: Android dejó de detectar el mando.")
+            }
+        }
+    }
+    private var currentHidStatusText = "SHIZUKU: sin conectar"
+    private var currentHidStatusMuted = true
+    @Volatile private var neutralSentForDisconnect = false
+    private val shizukuRequestCode = 3401
+
+    private val hidUserServiceArgs by lazy {
+        Shizuku.UserServiceArgs(
+            ComponentName(packageName, HidUserService::class.java.name)
+        ).daemon(false).tag("3ds-controller-hid").processNameSuffix("hid").debuggable(false).version(3)
+    }
+
+    private val hidServiceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            if (binder == null || !binder.pingBinder()) {
+                stopHidController("SHIZUKU: conexión inválida")
+                return
+            }
+            val remote = IHidUserService.Stub.asInterface(binder)
+            hidService = remote
+            Thread({
+                try {
+                    val result = remote.startDevice()
+                    runOnUiThread {
+                        if (!hidActive) {
+                            setHidStatus("HID: $result", muted = true)
+                            handleHidInputDeviceUpdate()
+                            if (hidWaitingForDevice && !hidActive) {
+                                mainHandler.removeCallbacks(hidRegistrationTimeout)
+                                mainHandler.postDelayed(hidRegistrationTimeout, 8_000L)
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        stopHidController("ERROR HID: ${e.message ?: e.javaClass.simpleName}")
+                    }
+                }
+            }, "3DS-HID-Register").start()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            hidService = null
+            hidActive = false
+            hidStarting = false
+            hidWaitingForDevice = false
+            mainHandler.removeCallbacks(hidRegistrationTimeout)
+            unregisterHidInputListener()
+            runOnUiThread {
+                if (::hidButton.isInitialized) hidButton.text = tr("CONECTAR MANDO VIRTUAL")
+                setHidStatus("SHIZUKU: servicio desconectado", muted = true)
+            }
+        }
+    }
+
+    private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+        if (requestCode == shizukuRequestCode) {
+            if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                bindHidUserService()
+            } else {
+                hidStarting = false
+                setHidStatus("SHIZUKU: permiso denegado", muted = true)
+            }
+        }
+    }
+
+    private val statusTicker = object : Runnable {
+        override fun run() {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (listening) {
+                val elapsed = if (lastPacketAt == 0L) Long.MAX_VALUE else now - lastPacketAt
+                when {
+                    lastPacketAt == 0L -> setStatus("ESCUCHANDO · esperando la 3DS", muted = true)
+                    elapsed > 1800L -> {
+                        setStatus("SIN PAQUETES · sigo escuchando", muted = true)
+                        if (!neutralSentForDisconnect) {
+                            releaseAllControls()
+                            neutralSentForDisconnect = true
+                        }
+                    }
+                    else -> setStatus("RECIBIENDO DATOS · CONEXIÓN ACTIVA", muted = false)
+                }
+            }
+            updateConnectionIndicator(now)
+            if (::packetRateView.isInitialized) {
+                val deltaMs = (now - rateBaselineAt).coerceAtLeast(1L)
+                if (rateBaselineAt == 0L || deltaMs >= 1000L) {
+                    val rate = ((packetCount - rateBaselineCount) * 1000L / deltaMs).coerceAtLeast(0L)
+                    packetRateView.text = "$rate/s"
+                    rateBaselineAt = now
+                    rateBaselineCount = packetCount
+                }
+                intervalView.text = if (lastInterPacketIntervalMs > 0L) "${lastInterPacketIntervalMs} ms" else "—"
+                staleCountView.text = staleCount.toString()
+            }
+            mainHandler.postDelayed(this, 500L)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        controlMode = if (getPreferences(MODE_PRIVATE).getString("control_mode", "GAMEPAD") == "KEYBOARD") {
+            ControlMode.KEYBOARD
+        } else {
+            ControlMode.GAMEPAD
+        }
+        ControllerTuningStore.load(this)
+        themeIndex = getPreferences(MODE_PRIVATE).getInt("theme_palette", 0).coerceIn(themePalettes.indices)
+        languageCode = getPreferences(MODE_PRIVATE).getString("ui_language", "es")?.takeIf { it == "en" } ?: "es"
+        udpPort = getPreferences(MODE_PRIVATE).getInt("udp_port", 4950).takeIf { it in 1024..65535 } ?: 4950
+        requestNotificationPermissionIfNeeded()
+        buildScreen()
+        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
+        refreshLocalAddresses()
+        startReceiver()
+        mainHandler.post(statusTicker)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::modeStatusView.isInitialized) updateControlModeUi()
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacks(statusTicker)
+        receiver?.stop()
+        receiver = null
+        stopControllerStatusService()
+        releaseAllControls()
+        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+        cleanupHidController()
+        super.onDestroy()
+    }
+
+    private fun buildScreen() {
+        indicators.clear()
+        window.decorView.setBackgroundColor(bgColor)
+
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(bgColor)
+            clipToPadding = false
+            isFillViewport = true
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(18), dp(16), dp(28))
+        }
+        scroll.addView(content)
+        setContentView(scroll)
+        scroll.setOnApplyWindowInsetsListener { view, insets ->
+            if (Build.VERSION.SDK_INT >= 30) {
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                view.setPadding(0, bars.top, 0, bars.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                view.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
+            }
+            insets
+        }
+
+        // Encabezado y selector de color fijo en la esquina superior derecha.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        heading.addView(label("WAWIctrl for Android", 24f, Color.WHITE, true))
+        heading.addView(label("RECEPTOR UDP · GAMEPAD + TECLADO", 10f, mutedColor, true).apply {
+            letterSpacing = 0.10f
+            setPadding(0, dp(3), 0, 0)
+        })
+        header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        val languageButton = Button(this).apply {
+            text = languageCode.uppercase()
+            textSize = 13f
+            setTextColor(accentColor)
+            setBackground(rounded(cardColor, 18))
+            contentDescription = if (languageCode == "es") tr("Cambiar idioma a ingles") else tr("Cambiar idioma a espanol")
+            minWidth = dp(44)
+            minHeight = dp(48)
+            setPadding(0, 0, 0, 0)
+            setOnClickListener {
+                languageCode = if (languageCode == "es") "en" else "es"
+                getPreferences(MODE_PRIVATE).edit().putString("ui_language", languageCode).apply()
+                buildScreen()
+                if (listening) updateControllerStatusService()
+            }
+        }
+        header.addView(languageButton, LinearLayout.LayoutParams(dp(48), dp(52)).apply { marginStart = dp(8) })
+
+        val themeButton = Button(this).apply {
+            text = "◉"
+            textSize = 21f
+            setTextColor(accentColor)
+            setBackground(rounded(cardColor, 18))
+            contentDescription = tr("Cambiar color del programa")
+            minWidth = dp(48)
+            minHeight = dp(48)
+            setPadding(0, 0, 0, 0)
+            setOnClickListener { showThemePicker() }
+        }
+        header.addView(themeButton, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(10) })
+        content.addView(header, verticalParams(bottom = 16))
+
+        // Estado general y control de inicio/detención del receptor.
+        val connectionCard = card()
+        connectionCard.addView(label("CONEXIÓN", 11f, mutedColor, true))
+        statusView = label(currentStatusText, 13f, if (currentStatusMuted) mutedColor else activeColor, true).apply {
+            setPadding(0, dp(7), 0, dp(10))
+        }
+        connectionCard.addView(statusView)
+        receiverButton = Button(this).apply {
+            text = if (listening) "DETENER RECEPTOR" else "INICIAR RECEPTOR"
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(accentColor, 14))
+            setOnClickListener { toggleReceiver() }
+        }
+        connectionCard.addView(receiverButton)
+        content.addView(connectionCard, verticalParams(bottom = 12))
+
+        // Selección del modo y herramientas asociadas.
+        val modeCard = card()
+        modeCard.addView(label("MODO DE CONTROL", 11f, mutedColor, true))
+        val modeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        gamepadModeButton = Button(this).apply {
+            text = "GAMEPAD"
+            setTextColor(Color.WHITE)
+            setOnClickListener { setControlMode(ControlMode.GAMEPAD) }
+        }
+        keyboardModeButton = Button(this).apply {
+            text = "TECLADO"
+            setTextColor(Color.WHITE)
+            setOnClickListener { setControlMode(ControlMode.KEYBOARD) }
+        }
+        modeRow.addView(gamepadModeButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
+        modeRow.addView(keyboardModeButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
+        modeCard.addView(modeRow, verticalParams(top = 6))
+
+        modeStatusView = label("", 11f, mutedColor, false).apply {
+            setPadding(0, dp(7), 0, dp(8))
+        }
+        modeCard.addView(modeStatusView)
+
+        val keyboardActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        configureKeyboardButton = Button(this).apply {
+            text = "CONFIGURAR"
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { openKeyboardSettings() }
+        }
+        selectKeyboardButton = Button(this).apply {
+            text = "SELECCIONAR"
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showKeyboardPicker() }
+        }
+        keyboardActions.addView(configureKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
+        keyboardActions.addView(selectKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
+        modeCard.addView(keyboardActions)
+
+        mapKeyboardButton = Button(this).apply {
+            text = "MAPEAR TECLAS · PERFILES"
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showKeyboardMappingDialog() }
+        }
+        modeCard.addView(mapKeyboardButton, verticalParams(top = 5))
+        tuneCirclePadButton = Button(this).apply {
+            text = "AJUSTAR CIRCLE PAD"
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showControllerTuningDialog() }
+        }
+        modeCard.addView(tuneCirclePadButton, verticalParams(top = 5))
+        content.addView(modeCard, verticalParams(bottom = 12))
+
+        // Mando virtual HID, independiente del receptor UDP.
+        val hidCard = card()
+        hidCard.addView(label("MANDO VIRTUAL ANDROID", 11f, mutedColor, true))
+        hidStatusView = label(currentHidStatusText, 13f, if (currentHidStatusMuted) mutedColor else activeColor, true).apply {
+            setPadding(0, dp(7), 0, dp(5))
+        }
+        hidCard.addView(hidStatusView)
+        hidButton = Button(this).apply {
+            text = if (hidActive || hidStarting || hidBound) "DETENER MANDO VIRTUAL" else "CONECTAR MANDO VIRTUAL"
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(accentColor, 14))
+            setOnClickListener { toggleHidController() }
+        }
+        hidCard.addView(hidButton)
+        hidCard.addView(label("Necesita Shizuku activo y permiso concedido. Android lo reconocerá como un mando HID.", 11f, mutedColor, false).apply {
+            setPadding(0, dp(7), 0, 0)
+        })
+        content.addView(hidCard, verticalParams(bottom = 12))
+
+        // Dirección de red e información del puerto.
+        val ipCard = card()
+        ipCard.addView(label("RED LOCAL", 11f, mutedColor, true))
+        addressView = label(addressText, 17f, Color.WHITE, true).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(7), 0, dp(4))
+        }
+        ipCard.addView(addressView)
+        ipCard.addView(label("Esta es la dirección que debe usar la 3DS como IP del receptor.", 11f, mutedColor, false))
+        connectionIndicatorView = label("● SIN 3DS", 10f, mutedColor, true).apply {
+            setPadding(0, dp(7), 0, dp(1))
+        }
+        ipCard.addView(connectionIndicatorView)
+        portInfoView = label("Puerto UDP de escucha: $udpPort", 12f, mutedColor, true).apply {
+            setPadding(0, dp(8), 0, dp(3))
+        }
+        ipCard.addView(portInfoView)
+        portButton = Button(this).apply {
+            text = "CAMBIAR PUERTO UDP"
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(accentColor, 14))
+            setOnClickListener { showUdpPortDialog() }
+        }
+        ipCard.addView(portButton, verticalParams(top = 5))
+        val refreshButton = Button(this).apply {
+            text = "ACTUALIZAR DIRECCIÓN IP"
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { refreshLocalAddresses() }
+        }
+        ipCard.addView(refreshButton, verticalParams(top = 5))
+        val resetButton = Button(this).apply {
+            text = "RESTABLECER CONFIGURACIÓN"
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showResetConfigurationDialog() }
+        }
+        ipCard.addView(resetButton, verticalParams(top = 5))
+        content.addView(ipCard, verticalParams(bottom = 14))
+
+        // Estadísticas resumidas: se mantienen separadas del monitor de entradas.
+        content.addView(sectionTitle("ESTADÍSTICAS DE RECEPCIÓN"))
+        val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        packetCountView = statCard(stats, "PAQUETES", packetCount.toString())
+        invalidCountView = statCard(stats, "INVÁLIDOS", invalidCount.toString())
+        sequenceView = statCard(stats, "SECUENCIA", lastPacket?.sequence?.toString() ?: "—")
+        content.addView(stats, verticalParams(bottom = 7))
+        val liveStats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        packetRateView = statCard(liveStats, "PAQ./SEG", "0/s")
+        intervalView = statCard(liveStats, "INTERVALO", "—")
+        staleCountView = statCard(liveStats, "ANTIGUOS", staleCount.toString())
+        content.addView(liveStats, verticalParams(bottom = 14))
+
+        // Monitor de botones, cruceta, Circle Pad y datos táctiles recibidos.
+        val inputCard = card()
+        inputCard.addView(label("ENTRADAS DE LA 3DS", 11f, mutedColor, true))
+        inputCard.addView(sectionTitle("BOTONES"))
+        addIndicatorRow(inputCard, listOf("A", "B", "X", "Y"))
+        addIndicatorRow(inputCard, listOf("L", "R", "START", "SELECT"))
+
+        inputCard.addView(sectionTitle("CRUCETA"))
+        addIndicatorRow(inputCard, listOf("↑", "↓", "←", "→"), compact = true)
+
+        inputCard.addView(sectionTitle("CIRCLE PAD"))
+        circlePadView = CirclePadView(this).apply { minimumHeight = dp(150) }
+        circlePadView.setThemeColors(cardColor, mutedColor, accentColor)
+        inputCard.addView(circlePadView, LinearLayout.LayoutParams(-1, dp(165)))
+        axisView = label("X: 0     Y: 0", 12f, mutedColor, true).apply {
+            typeface = Typeface.MONOSPACE
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(3), 0, dp(12))
+        }
+        inputCard.addView(axisView)
+
+        inputCard.addView(sectionTitle("PANTALLA TÁCTIL · DATOS RECIBIDOS"))
+        touchPanelView = TouchPanelView(this)
+        touchPanelView.setThemeColors(cardColor, mutedColor, activeColor)
+        inputCard.addView(touchPanelView, LinearLayout.LayoutParams(-1, dp(150)))
+        touchValueView = label("Sin tocar", 12f, mutedColor, true).apply {
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(5), 0, dp(4))
+        }
+        inputCard.addView(touchValueView)
+        content.addView(inputCard, verticalParams(bottom = 12))
+
+        // Diagnóstico de origen del datagrama recibido.
+        val sourceCard = card()
+        sourceCard.addView(label("ÚLTIMO DISPOSITIVO", 11f, mutedColor, true))
+        senderView = label(lastPacketSource, 13f, Color.WHITE, true).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(6), 0, 0)
+        }
+        sourceCard.addView(senderView)
+        content.addView(sourceCard, verticalParams(bottom = 12))
+
+        content.addView(label("El receptor funciona en segundo plano mientras esté iniciado. El tema de color solo cambia la apariencia y se guarda en este teléfono.", 10f, mutedColor, false).apply {
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(8), dp(3), dp(8), 0)
+        })
+
+        updateControlModeUi()
+        setHidStatus(currentHidStatusText, currentHidStatusMuted)
+        packetCountView.text = packetCount.toString()
+        invalidCountView.text = invalidCount.toString()
+        staleCountView.text = staleCount.toString()
+        lastPacket?.let { showPacket(lastPacketSource, it) }
+        setStatus(currentStatusText, currentStatusMuted)
+        translateViewTree(content)
+        updateConnectionIndicator(android.os.SystemClock.elapsedRealtime())
+    }
+
+    private fun showThemePicker() {
+        val names = themePalettes.map { palette ->
+            if (palette == currentPalette) "${themeName(palette.name)} · ${tr("actual")}" else themeName(palette.name)
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(tr("Color del programa"))
+            .setSingleChoiceItems(names, themeIndex) { dialog, which ->
+                dialog.dismiss()
+                if (which != themeIndex) {
+                    themeIndex = which
+                    getPreferences(MODE_PRIVATE).edit().putInt("theme_palette", themeIndex).apply()
+                    buildScreen()
+                    Toast.makeText(this, tr("Tema ${currentPalette.name} aplicado."), Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton(tr("Cerrar"), null)
+            .show()
+    }
+
+    private fun statCard(parent: LinearLayout, caption: String, initial: String): TextView {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(13), dp(8), dp(13))
+            background = rounded(cardColor, 16)
+        }
+        box.addView(label(caption, 10f, mutedColor, true))
+        val value = label(initial, 21f, Color.WHITE, true).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(5), 0, 0)
+        }
+        box.addView(value)
+        val params = LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginEnd = dp(7)
+        }
+        parent.addView(box, params)
+        return value
+    }
+
+    private fun addIndicatorRow(parent: LinearLayout, keys: List<String>, compact: Boolean = false) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (key in keys) {
+            val tile = label(if (key.isEmpty()) " " else key, if (key.length > 4) 11f else 15f, mutedColor, true).apply {
+                gravity = android.view.Gravity.CENTER
+                background = rounded(if (key == "·") Color.rgb(29, 36, 50) else cardColor, 13)
+                setPadding(dp(3), dp(if (compact) 10 else 16), dp(3), dp(if (compact) 10 else 16))
+            }
+            if (key.isNotEmpty() && key != "·") indicators[key] = tile
+            val params = LinearLayout.LayoutParams(0, -2, 1f).apply {
+                marginEnd = dp(7)
+                bottomMargin = dp(7)
+            }
+            row.addView(tile, params)
+        }
+        parent.addView(row)
+    }
+
+    private fun sectionTitle(text: String): TextView = label(text, 12f, accentColor, true).apply {
+        letterSpacing = 0.10f
+        setPadding(0, dp(4), 0, dp(9))
+    }
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(15), dp(14), dp(15), dp(14))
+        background = rounded(cardColor, 17)
+    }
+
+    private fun label(text: String, size: Float, color: Int, bold: Boolean): TextView = TextView(this).apply {
+        this.text = tr(text)
+        textSize = size
+        setTextColor(color)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+    }
+
+    private fun rounded(color: Int, radiusDp: Int): GradientDrawable = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radiusDp).toFloat()
+    }
+
+    private fun tintBackground(color: Int, radiusDp: Int): GradientDrawable = rounded(color, radiusDp).apply {
+        setStroke(dp(1), Color.argb(55, 255, 255, 255))
+    }
+
+    private fun verticalParams(top: Int = 0, bottom: Int = 0): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(-1, -2).apply {
+            if (top > 0) topMargin = dp(top)
+            if (bottom > 0) bottomMargin = dp(bottom)
+        }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun setStatus(message: String, muted: Boolean) {
+        currentStatusText = message
+        currentStatusMuted = muted
+        if (!::statusView.isInitialized) return
+        val displayMessage = tr(message)
+        if (statusView.text.toString() != displayMessage) statusView.text = displayMessage
+        val color = if (muted) mutedColor else activeColor
+        if (statusView.currentTextColor != color) statusView.setTextColor(color)
+    }
+
+    private fun updateConnectionIndicator(now: Long) {
+        if (!::connectionIndicatorView.isInitialized) return
+        val active = listening && lastPacketAt > 0L && now - lastPacketAt <= 1800L
+        val text = if (active) "● 3DS RECIBIENDO" else "● SIN 3DS"
+        connectionIndicatorView.text = tr(text)
+        connectionIndicatorView.setTextColor(if (active) activeColor else mutedColor)
+    }
+
+    private fun showResetConfigurationDialog() {
+        AlertDialog.Builder(this)
+            .setTitle(tr("Restablecer configuración"))
+            .setMessage(tr("Se restaurarán el idioma español, el tema inicial, el puerto 4950, el modo Gamepad, las asignaciones de teclas y los ajustes del Circle Pad. La dirección IP detectada no se modifica."))
+            .setNegativeButton(tr("Cancelar"), null)
+            .setPositiveButton(tr("Restablecer")) { _, _ ->
+                val restartReceiver = listening
+                if (restartReceiver) stopReceiver()
+                udpPort = 4950
+                themeIndex = 0
+                languageCode = "es"
+                getPreferences(MODE_PRIVATE).edit()
+                    .putInt("udp_port", udpPort)
+                    .putInt("theme_palette", themeIndex)
+                    .putString("ui_language", languageCode)
+                    .putString("control_mode", ControlMode.GAMEPAD.name)
+                    .apply()
+                KeyboardMappingStore.reset(this)
+                KeyboardInputBridge.reloadMapping()
+                ControllerProfileStore.reset(this)
+                ControllerTuningStore.save(this, ControllerTuningStore.Settings())
+                KeyboardInputBridge.releaseAll()
+                controlMode = ControlMode.GAMEPAD
+                if (restartReceiver) startReceiver()
+                buildScreen()
+                Toast.makeText(this, tr("Configuración predeterminada restaurada."), Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
+    private fun showUdpPortDialog() {
+        val field = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+            setText(udpPort.toString())
+            selectAll()
+            hint = "1024–65535"
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(8), dp(22), 0)
+            addView(field, LinearLayout.LayoutParams(-1, -2))
+            addView(label("Usa un valor entre 1024 y 65535 e introdúcelo también en la 3DS.", 12f, mutedColor, false).apply {
+                setPadding(0, dp(8), 0, 0)
+            })
+        }
+        AlertDialog.Builder(this)
+            .setTitle(tr("Puerto UDP del receptor"))
+            .setView(container)
+            .setNegativeButton(tr("Cancelar"), null)
+            .setPositiveButton(tr("Guardar")) { _, _ ->
+                val newPort = field.text.toString().toIntOrNull()
+                if (newPort == null || newPort !in 1024..65535) {
+                    Toast.makeText(this, tr("Introduce un puerto entre 1024 y 65535."), Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                if (newPort == udpPort) return@setPositiveButton
+                val restart = listening
+                if (restart) stopReceiver()
+                udpPort = newPort
+                getPreferences(MODE_PRIVATE).edit().putInt("udp_port", udpPort).apply()
+                portInfoView.text = tr("Puerto UDP de escucha: $udpPort")
+                Toast.makeText(this, tr("Puerto cambiado a $udpPort."), Toast.LENGTH_SHORT).show()
+                if (restart) startReceiver()
+            }
+            .show()
+    }
+
+    private fun startReceiver() {
+        if (receiver?.isRunning() == true) return
+        listening = true
+        lastPacketAt = 0L
+        lastInterPacketIntervalMs = 0L
+        lastUiPacketRefreshAt = 0L
+        rateBaselineAt = android.os.SystemClock.elapsedRealtime()
+        rateBaselineCount = packetCount
+        setStatus("INICIANDO UDP $udpPort…", muted = true)
+        receiverButton.text = tr("DETENER RECEPTOR")
+        val newReceiver = UdpReceiver(
+            port = udpPort,
+            onListening = {
+                runOnUiThread {
+                    if (!listening) return@runOnUiThread
+                    setStatus("ESCUCHANDO EN 0.0.0.0:$udpPort", muted = true)
+                    startControllerStatusService()
+                }
+            },
+            onPacket = { source, packet ->
+                neutralSentForDisconnect = false
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (lastPacketAt > 0L) lastInterPacketIntervalMs = (now - lastPacketAt).coerceAtLeast(0L)
+                lastPacketAt = now
+                packetCount++
+                when (controlMode) {
+                    ControlMode.GAMEPAD -> sendHidReport(HidReportEncoder.encode(packet))
+                    ControlMode.KEYBOARD -> KeyboardInputBridge.dispatch(packet)
+                }
+                // Forward every packet to the controls, but refresh the visual diagnostics
+                // at 20 Hz instead of redrawing the screen for every 60 Hz input packet.
+                if (now - lastUiPacketRefreshAt >= 50L) {
+                    lastUiPacketRefreshAt = now
+                    runOnUiThread { showPacket(source, packet) }
+                }
+            },
+            onInvalidPacket = { source, length ->
+                runOnUiThread {
+                    invalidCount++
+                    invalidCountView.text = invalidCount.toString()
+                    senderView.text = tr("$source · formato incorrecto ($length bytes)")
+                }
+            },
+            onStalePacket = { _, _ ->
+                runOnUiThread {
+                    staleCount++
+                    staleCountView.text = staleCount.toString()
+                }
+            },
+            onError = { message ->
+                releaseAllControls()
+                runOnUiThread {
+                    listening = false
+                    setStatus(message.uppercase(), muted = true)
+                    receiverButton.text = tr("REINTENTAR RECEPCIÓN")
+                    stopControllerStatusService()
+                }
+            }
+        )
+        receiver = newReceiver
+        newReceiver.start()
+    }
+
+    private fun stopReceiver() {
+        listening = false
+        receiver?.stop()
+        receiver = null
+        releaseAllControls()
+        stopControllerStatusService()
+        setStatus("RECEPTOR DETENIDO", muted = true)
+        receiverButton.text = tr("INICIAR RECEPTOR")
+    }
+
+    private fun toggleReceiver() {
+        if (listening) stopReceiver() else startReceiver()
+    }
+
+    private fun showPacket(source: String, packet: ControllerPacket) {
+        lastPacket = packet
+        lastPacketSource = source
+        updateConnectionIndicator(android.os.SystemClock.elapsedRealtime())
+        packetCountView.text = packetCount.toString()
+        sequenceView.text = packet.sequence.toString()
+        senderView.text = source
+        setStatus("RECIBIENDO DATOS · CONEXIÓN ACTIVA", muted = false)
+
+        val names = listOf("A", "B", "X", "Y", "L", "R", "START", "SELECT", "↑", "↓", "←", "→")
+        names.forEachIndexed { bit, name ->
+            val view = indicators[name] ?: return@forEachIndexed
+            val pressed = (packet.buttons and (1L shl bit)) != 0L
+            view.background = rounded(if (pressed) activeColor else cardColor, 13)
+            view.setTextColor(if (pressed) Color.rgb(7, 25, 20) else mutedColor)
+        }
+
+        circlePadView.setAxes(packet.circleX, packet.circleY)
+        axisView.text = "X: ${packet.circleX}     Y: ${packet.circleY}"
+        touchPanelView.setTouch(packet.touching, packet.touchX, packet.touchY)
+        touchValueView.text = tr(if (packet.touching) {
+            "TOCANDO · X: ${packet.touchX}   Y: ${packet.touchY}"
+        } else {
+            "Sin tocar"
+        })
+    }
+
+    private fun toggleHidController() {
+        if (controlMode != ControlMode.GAMEPAD) return
+        if (hidActive || hidStarting || hidBound) {
+            stopHidController()
+            return
+        }
+        hidStarting = true
+        setHidStatus("COMPROBANDO SHIZUKU…", muted = true)
+        if (!Shizuku.pingBinder()) {
+            hidStarting = false
+            setHidStatus("SHIZUKU no está iniciado. Actívalo y vuelve a pulsar.", muted = true)
+            return
+        }
+        if (Shizuku.isPreV11()) {
+            hidStarting = false
+            setHidStatus("Versión de Shizuku no compatible. Actualízala.", muted = true)
+            return
+        }
+        try {
+            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                bindHidUserService()
+            } else {
+                setHidStatus("Solicitando permiso de Shizuku…", muted = true)
+                Shizuku.requestPermission(shizukuRequestCode)
+            }
+        } catch (e: Exception) {
+            hidStarting = false
+            setHidStatus("SHIZUKU: ${e.message ?: e.javaClass.simpleName}", muted = true)
+        }
+    }
+
+    private fun bindHidUserService() {
+        try {
+            setHidStatus("Conectando con el servicio privilegiado…", muted = true)
+            registerHidInputListener()
+            hidWaitingForDevice = true
+            hidBound = true
+            Shizuku.bindUserService(hidUserServiceArgs, hidServiceConnection)
+        } catch (e: Exception) {
+            hidBound = false
+            hidStarting = false
+            hidWaitingForDevice = false
+            unregisterHidInputListener()
+            setHidStatus("No se pudo conectar con Shizuku: ${e.message ?: e.javaClass.simpleName}", muted = true)
+        }
+    }
+
+    private fun sendHidReport(report: ByteArray) {
+        val remote = hidService ?: return
+        if (!hidActive) return
+        try {
+            remote.sendReport(report)
+        } catch (_: RemoteException) {
+            hidActive = false
+            runOnUiThread {
+                if (::hidButton.isInitialized) hidButton.text = tr("CONECTAR MANDO VIRTUAL")
+                setHidStatus("HID: se perdió la conexión con Shizuku", muted = true)
+            }
+        } catch (_: Exception) {
+            // The connection/status callback reports the failure; avoid interrupting UDP reception.
+        }
+    }
+
+    private fun stopHidController(finalStatus: String = "MANDO VIRTUAL DETENIDO") {
+        hidStarting = false
+        hidActive = false
+        hidWaitingForDevice = false
+        mainHandler.removeCallbacks(hidRegistrationTimeout)
+        unregisterHidInputListener()
+        setHidStatus("Deteniendo mando virtual…", muted = true)
+        hidButton.text = tr("CONECTAR MANDO VIRTUAL")
+        val remote = hidService
+        hidService = null
+        Thread({
+            try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
+            try { remote?.stopDevice() } catch (_: Exception) {}
+            try {
+                if (Shizuku.pingBinder() && hidBound) {
+                    Shizuku.unbindUserService(hidUserServiceArgs, hidServiceConnection, true)
+                }
+            } catch (_: Exception) {
+            }
+            hidBound = false
+            runOnUiThread { setHidStatus(finalStatus, muted = true) }
+        }, "3DS-HID-Stop").start()
+    }
+
+    private fun cleanupHidController() {
+        hidWaitingForDevice = false
+        mainHandler.removeCallbacks(hidRegistrationTimeout)
+        unregisterHidInputListener()
+        val remote = hidService
+        hidService = null
+        hidActive = false
+        try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
+        try { remote?.stopDevice() } catch (_: Exception) {}
+        try {
+            if (Shizuku.pingBinder() && hidBound) {
+                Shizuku.unbindUserService(hidUserServiceArgs, hidServiceConnection, true)
+            }
+        } catch (_: Exception) {
+        }
+        hidBound = false
+    }
+
+    private fun registerHidInputListener() {
+        if (hidInputListenerRegistered) return
+        inputManager.registerInputDeviceListener(hidInputDeviceListener, mainHandler)
+        hidInputListenerRegistered = true
+    }
+
+    private fun unregisterHidInputListener() {
+        if (!hidInputListenerRegistered) return
+        try {
+            inputManager.unregisterInputDeviceListener(hidInputDeviceListener)
+        } catch (_: Exception) {
+        }
+        hidInputListenerRegistered = false
+        hidDeviceId = null
+    }
+
+    private fun handleHidInputDeviceUpdate() {
+        if (!hidWaitingForDevice || hidActive) return
+        val device = inputManager.inputDeviceIds
+            .asSequence()
+            .mapNotNull { InputDevice.getDevice(it) }
+            .firstOrNull { it.name == virtualGamepadName }
+            ?: return
+
+        hidDeviceId = device.id
+        hidWaitingForDevice = false
+        hidStarting = false
+        hidActive = true
+        mainHandler.removeCallbacks(hidRegistrationTimeout)
+        if (::hidButton.isInitialized) hidButton.text = tr("DETENER MANDO VIRTUAL")
+        setHidStatus("ANDROID DETECTA EL MANDO · ${device.name} (ID ${device.id})", muted = false)
+    }
+
+    private fun setHidStatus(message: String, muted: Boolean) {
+        currentHidStatusText = message
+        currentHidStatusMuted = muted
+        if (!::hidStatusView.isInitialized) return
+        hidStatusView.text = tr(message)
+        hidStatusView.setTextColor(if (muted) mutedColor else activeColor)
+    }
+
+    private fun setControlMode(mode: ControlMode) {
+        if (controlMode == mode) {
+            updateControlModeUi()
+            return
+        }
+        KeyboardInputBridge.releaseAll()
+        if (mode == ControlMode.KEYBOARD && (hidActive || hidStarting || hidBound)) {
+            stopHidController()
+        }
+        controlMode = mode
+        getPreferences(MODE_PRIVATE).edit().putString("control_mode", mode.name).apply()
+        updateControlModeUi()
+        if (listening) updateControllerStatusService()
+    }
+
+    private fun updateControlModeUi() {
+        if (!::modeStatusView.isInitialized) return
+        val isGamepad = controlMode == ControlMode.GAMEPAD
+        gamepadModeButton.setBackground(tintBackground(if (isGamepad) accentColor else cardColor, 14))
+        keyboardModeButton.setBackground(tintBackground(if (!isGamepad) accentColor else cardColor, 14))
+        hidButton.isEnabled = isGamepad
+        hidButton.alpha = if (isGamepad) 1f else 0.45f
+        modeStatusView.text = tr(if (isGamepad) {
+            "Mando HID real para Android. Requiere Shizuku activo y conectar el mando virtual."
+        } else {
+            val info = keyboardImeState()
+            val setup = when {
+                !info.first -> "Sin Shizuku ni root. Pulsa CONFIGURAR y habilita «WAWIctrl Keyboard»."
+                !info.second -> "Método habilitado. Pulsa SELECCIONAR y elige «WAWIctrl Keyboard»."
+                else -> "Teclado 3DS seleccionado. La app destino debe aceptar eventos de un método de entrada."
+            }
+            "$setup\nLas teclas se pueden personalizar con MAPEAR TECLAS. Cruceta y Circle Pad comparten asignación."
+        })
+        modeStatusView.setTextColor(if (isGamepad) mutedColor else activeColor)
+        if (isGamepad) {
+            configureKeyboardButton.isEnabled = false
+            selectKeyboardButton.isEnabled = false
+            mapKeyboardButton.isEnabled = false
+            configureKeyboardButton.alpha = 0.45f
+            selectKeyboardButton.alpha = 0.45f
+            mapKeyboardButton.alpha = 0.45f
+        } else {
+            configureKeyboardButton.isEnabled = true
+            selectKeyboardButton.isEnabled = true
+            mapKeyboardButton.isEnabled = true
+            configureKeyboardButton.alpha = 1f
+            selectKeyboardButton.alpha = 1f
+            mapKeyboardButton.alpha = 1f
+        }
+    }
+
+    private fun showKeyboardMappingDialog() {
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+        }
+        val scroll = ScrollView(this).apply { addView(list) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(tr("Asignación de teclas"))
+            .setView(scroll)
+            .setNegativeButton(tr("Cerrar"), null)
+            .setNeutralButton(tr("Restaurar"), null)
+            .create()
+
+        KeyboardMappingStore.entries.forEach { entry ->
+            val current = KeyboardMappingStore.get(this, entry.id)
+            val row = Button(this).apply {
+                text = "${tr(entry.label)}  →  ${KeyboardMappingStore.keyName(current)}"
+                setTextColor(Color.WHITE)
+                setOnClickListener {
+                    dialog.dismiss()
+                    showKeyboardKeyEditor(entry)
+                }
+            }
+            list.addView(row, verticalParams(bottom = 4))
+        }
+
+        val profilesButton = Button(this).apply {
+            text = tr("GESTIONAR PERFILES")
+            setTextColor(Color.WHITE)
+            setOnClickListener {
+                dialog.dismiss()
+                showControllerProfilesDialog()
+            }
+        }
+        list.addView(profilesButton, verticalParams(top = 7))
+
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                KeyboardMappingStore.reset(this)
+                KeyboardInputBridge.reloadMapping()
+                Toast.makeText(this, tr("Asignación predeterminada restaurada."), Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                showKeyboardMappingDialog()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showControllerProfilesDialog() {
+        val options = (1..ControllerProfileStore.SLOT_COUNT).map { slot ->
+            val status = if (ControllerProfileStore.hasProfile(this, slot)) tr("guardado") else tr("vacío")
+            "${tr("Perfil")} $slot · $status"
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(tr("Perfiles por juego"))
+            .setItems(options) { _, index ->
+                val slot = index + 1
+                val actions = if (ControllerProfileStore.hasProfile(this, slot)) {
+                    arrayOf(tr("Guardar configuración actual"), tr("Cargar este perfil"))
+                } else {
+                    arrayOf(tr("Guardar configuración actual"))
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("${tr("Perfil")} $slot")
+                    .setItems(actions) { _, action ->
+                        if (action == 0) {
+                            ControllerProfileStore.save(this, slot)
+                            Toast.makeText(this, tr("Configuración guardada en Perfil $slot."), Toast.LENGTH_SHORT).show()
+                        } else if (ControllerProfileStore.load(this, slot)) {
+                            KeyboardInputBridge.reloadMapping()
+                            Toast.makeText(this, tr("Perfil $slot cargado."), Toast.LENGTH_SHORT).show()
+                        }
+                        showKeyboardMappingDialog()
+                    }
+                    .setNegativeButton(tr("Cancelar"), null)
+                    .show()
+            }
+            .setNegativeButton(tr("Volver")) { _, _ -> showKeyboardMappingDialog() }
+            .show()
+    }
+
+    private fun showKeyboardKeyEditor(entry: KeyboardMappingStore.Entry) {
+        val editor = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            setSingleLine(true)
+            hint = tr("Ej. F, J, SPACE, ENTER, ESC, F1 o NONE")
+            setText(KeyboardMappingStore.keyName(KeyboardMappingStore.get(this@MainActivity, entry.id)))
+            selectAll()
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("${tr(entry.label)}: ${tr("nueva tecla")}")
+            .setMessage(tr("Escribe la tecla Android que debe enviar este control. Usa NONE para desactivarlo."))
+            .setView(editor)
+            .setNegativeButton(tr("Cancelar"), null)
+            .setPositiveButton(tr("Guardar"), null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val keyCode = KeyboardMappingStore.parseKeyName(editor.text.toString())
+                if (keyCode == null) {
+                    editor.error = tr("Tecla no reconocida. Prueba F, SPACE, ENTER, ESC o F1.")
+                    return@setOnClickListener
+                }
+                KeyboardMappingStore.set(this, entry.id, keyCode)
+                KeyboardInputBridge.reloadMapping()
+                Toast.makeText(this, "${tr(entry.label)} → ${KeyboardMappingStore.keyName(keyCode)}", Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+                showKeyboardMappingDialog()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showControllerTuningDialog() {
+        val current = ControllerTuningStore.current
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), dp(4))
+        }
+        val deadzoneLabel = label("Zona muerta: ${current.deadzonePercent}%", 14f, Color.WHITE, true)
+        val deadzone = SeekBar(this).apply {
+            max = 50
+            progress = current.deadzonePercent
+        }
+        val sensitivityLabel = label("Sensibilidad: ${current.sensitivityPercent}%", 14f, Color.WHITE, true)
+        val sensitivity = SeekBar(this).apply {
+            max = 100
+            progress = current.sensitivityPercent - 50
+        }
+        container.addView(deadzoneLabel)
+        container.addView(deadzone, verticalParams(bottom = 15))
+        container.addView(sensitivityLabel)
+        container.addView(sensitivity)
+        deadzone.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                deadzoneLabel.text = tr("Zona muerta: $value%")
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        sensitivity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                sensitivityLabel.text = tr("Sensibilidad: ${value + 50}%")
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        AlertDialog.Builder(this)
+            .setTitle(tr("Ajustes del Circle Pad"))
+            .setMessage(tr("Se aplican al mando virtual y al umbral del modo teclado."))
+            .setView(container)
+            .setNegativeButton(tr("Cancelar"), null)
+            .setPositiveButton(tr("Guardar")) { _, _ ->
+                ControllerTuningStore.save(
+                    this,
+                    ControllerTuningStore.Settings(deadzone.progress, sensitivity.progress + 50)
+                )
+                Toast.makeText(this, tr("Ajustes del Circle Pad guardados."), Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
+    private fun releaseAllControls() {
+        if (controlMode == ControlMode.GAMEPAD) {
+            sendHidReport(HidReportEncoder.neutral())
+        }
+        KeyboardInputBridge.releaseAll()
+    }
+
+    private fun keyboardImeState(): Pair<Boolean, Boolean> {
+        val component = ComponentName(this, ControllerKeyboardService::class.java)
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        val enabled = imm.enabledInputMethodList.any {
+            it.packageName == packageName && it.serviceName == component.className
+        }
+        val selected = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) == component.flattenToString()
+        return Pair(enabled, selected)
+    }
+
+    private fun openKeyboardSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+        } catch (_: Exception) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
+    }
+
+    private fun showKeyboardPicker() {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showInputMethodPicker()
+        mainHandler.postDelayed({ updateControlModeUi() }, 1200L)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 3402 && grantResults.isNotEmpty() && grantResults[0] != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, tr("Permite las notificaciones para ver «WAWIctrl for Android · Servicio activo»."), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3402)
+        }
+    }
+
+    private fun startControllerStatusService() {
+        val intent = Intent(this, ControllerStatusService::class.java).apply {
+            action = ControllerStatusService.ACTION_START
+            putExtra(ControllerStatusService.EXTRA_MODE, controlMode.name)
+            putExtra(ControllerStatusService.EXTRA_LANGUAGE, languageCode)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        } catch (e: Exception) {
+            setStatus("RECEPTOR ACTIVO, PERO NO SE PUDO MOSTRAR LA NOTIFICACIÓN: ${e.message}", muted = true)
+        }
+    }
+
+    private fun updateControllerStatusService() {
+        val intent = Intent(this, ControllerStatusService::class.java).apply {
+            action = ControllerStatusService.ACTION_UPDATE
+            putExtra(ControllerStatusService.EXTRA_MODE, controlMode.name)
+            putExtra(ControllerStatusService.EXTRA_LANGUAGE, languageCode)
+        }
+        try { startService(intent) } catch (_: Exception) { }
+    }
+
+    private fun stopControllerStatusService() {
+        try {
+            stopService(Intent(this, ControllerStatusService::class.java))
+        } catch (_: Exception) { }
+    }
+
+    private fun refreshLocalAddresses() {
+        val candidates = try {
+            val interfaces = Collections.list(NetworkInterface.getNetworkInterfaces())
+            val found = mutableListOf<Triple<Int, String, String>>()
+            for (networkInterface in interfaces) {
+                try {
+                    if (!networkInterface.isUp || networkInterface.isLoopback) continue
+                    val name = networkInterface.name.lowercase()
+                    if (name.startsWith("rmnet") || name.startsWith("ccmni") ||
+                        name.startsWith("tun") || name.startsWith("tap") ||
+                        name.startsWith("lo") || name.contains("dummy")) continue
+                    val rank = when {
+                        name.startsWith("wlan") -> 0
+                        name.startsWith("ap") || name.contains("softap") -> 1
+                        name.contains("swlan") -> 2
+                        else -> 3
+                    }
+                    for (address in Collections.list(networkInterface.inetAddresses)) {
+                        if (address !is Inet4Address || address.isLoopbackAddress || address.isLinkLocalAddress) continue
+                        found.add(Triple(rank, networkInterface.name, address.hostAddress ?: continue))
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            found.sortedBy { it.first }.distinctBy { it.third }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        addressText = if (candidates.isEmpty()) {
+            "No se detectó. Enciende el hotspot y actualiza."
+        } else {
+            candidates.joinToString("\n") { "${it.second}: ${it.third}" }
+        }
+        if (::addressView.isInitialized) addressView.text = tr(addressText)
+    }
+}

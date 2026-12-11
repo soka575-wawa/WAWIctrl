@@ -1,0 +1,39 @@
+# Android / Gradle
+.gradle/
+.kotlin/
+**/build/
+.idea/
+*.iml
+local.properties
+.externalNativeBuild/
+.cxx/
+
+# Android build outputs and signing material
+*.apk
+*.aab
+*.ap_
+*.jks
+*.keystore
+
+# Nintendo 3DS generated outputs
+*.3dsx
+*.cia
+*.elf
+*.smdh
+*.map
+*.o
+*.d
+*.bnr
+*.icn
+*.lst
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# OS/editor noise
+.DS_Store
+Thumbs.db
+*.swp
+*.swo

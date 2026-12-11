@@ -1,0 +1,1041 @@
+#include <3ds.h>
+#include <3ds/env.h>
+#include <3ds/services/soc.h>
+#include <3ds/services/gsplcd.h>
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <malloc.h>
+#include <netinet/in.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <sys/stat.h>
+
+#include "config.h"
+
+#define SOC_ALIGN       0x1000
+#define SOC_BUFFER_SIZE 0x100000
+#define PACKET_SIZE     20
+#define ACK_SIZE        8
+#define RECEIVER_TIMEOUT_MS 1500
+#define UI_REFRESH_EVERY_N_FRAMES 12  /* 5 Hz aprox.; el envio UDP sigue a 60 Hz. */
+#define CONFIG_DIR       "sdmc:/3ds/WAWIctrl"
+#define LEGACY_CONFIG_DIR "sdmc:/3ds/3DSController"
+#define IP_CONFIG_FILE   CONFIG_DIR "/ip.txt"
+#define PORT_CONFIG_FILE CONFIG_DIR "/port.txt"
+#define COMBO_CONFIG_FILE CONFIG_DIR "/shortcuts.txt"
+#define LANG_CONFIG_FILE CONFIG_DIR "/language.txt"
+#define COMBO_KEY_MASK (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_START | KEY_SELECT | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT)
+
+/* Bits del protocolo propio. No dependen de los valores internos de libctru. */
+enum ControllerButton {
+    BTN_A      = 1u << 0,
+    BTN_B      = 1u << 1,
+    BTN_X      = 1u << 2,
+    BTN_Y      = 1u << 3,
+    BTN_L      = 1u << 4,
+    BTN_R      = 1u << 5,
+    BTN_START  = 1u << 6,
+    BTN_SELECT = 1u << 7,
+    BTN_UP     = 1u << 8,
+    BTN_DOWN   = 1u << 9,
+    BTN_LEFT   = 1u << 10,
+    BTN_RIGHT  = 1u << 11
+};
+
+static u32 *socBuffer = NULL;
+static int udpSocket = -1;
+static bool socReady = false;
+static bool lcdReady = false;
+static bool screensOff = false;
+static PrintConsole topConsole;
+static PrintConsole bottomConsole;
+
+typedef enum { LANG_ES = 0, LANG_EN = 1 } UiLanguage;
+static UiLanguage currentLanguage = LANG_ES;
+#define UI_TEXT(es, en) (currentLanguage == LANG_ES ? (es) : (en))
+
+static bool resetPending = false;
+static unsigned int resetPendingUntilFrame = 0;
+static bool returnToCaller = false;
+static bool launchedFromHomebrew = false;
+static bool receiverConnected = false;
+static u64 lastReceiverAckMs = 0;
+
+#define UI_CACHE_ROWS 24
+#define UI_CACHE_WIDTH 160
+
+/* Geometria tactil compartida: consola inferior de 40x30 celdas (8x8 px).
+ * Los botones dibujados empiezan en estas filas y columnas exactas.
+ */
+#define UI_CELL_SIZE 8
+#define TOUCH_LEFT_COL 1
+#define TOUCH_RIGHT_COL 23
+#define TOUCH_BUTTON_COLS 16
+#define TOUCH_ROW_IP_PORT 4
+#define TOUCH_ROW_SCREEN_IP 10
+#define TOUCH_ROW_SHORTCUTS 16
+#define TOUCH_ROW_RESET 21
+#define TOUCH_ROW_CAPTURE 9
+static char topUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
+static char bottomUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
+static bool drawingBottomUi = false;
+static unsigned int drawingUiRow = 1;
+
+static void invalidate_ui_cache(void) {
+    memset(topUiCache, 0, sizeof(topUiCache));
+    memset(bottomUiCache, 0, sizeof(bottomUiCache));
+}
+
+typedef enum {
+    CAPTURE_NONE = 0,
+    CAPTURE_IP_COMBO,
+    CAPTURE_SCREEN_COMBO
+} ComboCaptureMode;
+
+static ComboCaptureMode comboCaptureMode = CAPTURE_NONE;
+static u32 configuredIpCombo = KEY_L | KEY_R | KEY_DUP | KEY_X | KEY_START | KEY_SELECT;
+static u32 configuredScreenCombo = KEY_L | KEY_R | KEY_DDOWN | KEY_B | KEY_START | KEY_SELECT;
+
+static bool configMigrationDone = false;
+
+static void migrate_config_file(const char *legacyPath, const char *newPath) {
+    if (access(newPath, F_OK) == 0) return;
+
+    FILE *source = fopen(legacyPath, "rb");
+    if (!source) return;
+
+    FILE *destination = fopen(newPath, "wb");
+    if (!destination) {
+        fclose(source);
+        return;
+    }
+
+    char buffer[128];
+    size_t count;
+    bool ok = true;
+    while ((count = fread(buffer, 1, sizeof(buffer), source)) > 0) {
+        if (fwrite(buffer, 1, count, destination) != count) {
+            ok = false;
+            break;
+        }
+    }
+    if (ferror(source)) ok = false;
+    if (fclose(source) != 0) ok = false;
+    if (fclose(destination) != 0) ok = false;
+    if (!ok) remove(newPath);
+}
+
+static void ensure_config_dir(void) {
+    mkdir("sdmc:/3ds", 0777);
+    mkdir(CONFIG_DIR, 0777);
+    if (configMigrationDone) return;
+
+    /* Conserva automaticamente los ajustes creados por versiones anteriores. */
+    static const char *legacyNames[] = { "ip.txt", "port.txt", "shortcuts.txt", "language.txt" };
+    static const char *newPaths[] = { IP_CONFIG_FILE, PORT_CONFIG_FILE, COMBO_CONFIG_FILE, LANG_CONFIG_FILE };
+    char legacyPath[96];
+    for (size_t i = 0; i < sizeof(legacyNames) / sizeof(legacyNames[0]); ++i) {
+        snprintf(legacyPath, sizeof(legacyPath), "%s/%s", LEGACY_CONFIG_DIR, legacyNames[i]);
+        migrate_config_file(legacyPath, newPaths[i]);
+    }
+    configMigrationDone = true;
+}
+
+static void load_saved_language(void) {
+    FILE *file = fopen(LANG_CONFIG_FILE, "r");
+    char value[8] = "";
+    currentLanguage = LANG_ES;
+    if (!file) return;
+    if (fgets(value, sizeof(value), file)) {
+        value[strcspn(value, "\r\n")] = '\0';
+        if (strcmp(value, "en") == 0) currentLanguage = LANG_EN;
+    }
+    fclose(file);
+}
+
+static bool save_language(void) {
+    ensure_config_dir();
+    FILE *file = fopen(LANG_CONFIG_FILE, "w");
+    if (!file) return false;
+    bool ok = fprintf(file, "%s\n", currentLanguage == LANG_EN ? "en" : "es") > 0;
+    if (fclose(file) != 0) ok = false;
+    return ok;
+}
+
+static void toggle_language(char statusMessage[96]) {
+    currentLanguage = currentLanguage == LANG_ES ? LANG_EN : LANG_ES;
+    if (save_language())
+        snprintf(statusMessage, 96, "%s", UI_TEXT("Idioma guardado.", "Language saved."));
+    else
+        snprintf(statusMessage, 96, "%s", UI_TEXT("Idioma aplicado, pero no guardado.", "Language applied but not saved."));
+}
+
+static void put_u16_be(uint8_t *dst, uint16_t value) {
+    dst[0] = (uint8_t)((value >> 8) & 0xff);
+    dst[1] = (uint8_t)(value & 0xff);
+}
+
+static void put_u32_be(uint8_t *dst, uint32_t value) {
+    dst[0] = (uint8_t)((value >> 24) & 0xff);
+    dst[1] = (uint8_t)((value >> 16) & 0xff);
+    dst[2] = (uint8_t)((value >> 8) & 0xff);
+    dst[3] = (uint8_t)(value & 0xff);
+}
+
+/* Comprueba IPv4 decimal estricta y devuelve una version normalizada. */
+static bool parse_ipv4(const char *text, char normalized[INET_ADDRSTRLEN],
+                       struct in_addr *address) {
+    unsigned int octets[4] = {0, 0, 0, 0};
+    unsigned int part = 0;
+    unsigned int digits = 0;
+    unsigned int value = 0;
+
+    if (!text || !*text) return false;
+
+    for (const char *p = text; ; ++p) {
+        if (*p >= '0' && *p <= '9') {
+            value = value * 10u + (unsigned int)(*p - '0');
+            digits++;
+            if (digits > 3 || value > 255) return false;
+        } else if (*p == '.' || *p == '\0') {
+            if (digits == 0 || part >= 4) return false;
+            octets[part++] = value;
+            value = 0;
+            digits = 0;
+            if (*p == '\0') break;
+        } else {
+            return false;
+        }
+    }
+
+    if (part != 4) return false;
+    if (octets[0] == 0 && octets[1] == 0 &&
+        octets[2] == 0 && octets[3] == 0) return false;
+
+    snprintf(normalized, INET_ADDRSTRLEN, "%u.%u.%u.%u",
+             octets[0], octets[1], octets[2], octets[3]);
+    return inet_aton(normalized, address) != 0;
+}
+
+static void load_saved_ip(char targetIp[INET_ADDRSTRLEN],
+                          struct in_addr *targetAddress) {
+    FILE *file = fopen(IP_CONFIG_FILE, "r");
+    char input[32];
+    char normalized[INET_ADDRSTRLEN];
+    struct in_addr parsed;
+
+    if (!file) return;
+
+    if (fgets(input, sizeof(input), file)) {
+        input[strcspn(input, "\r\n")] = '\0';
+        if (parse_ipv4(input, normalized, &parsed)) {
+            snprintf(targetIp, INET_ADDRSTRLEN, "%s", normalized);
+            *targetAddress = parsed;
+        }
+    }
+
+    fclose(file);
+}
+
+static bool save_ip(const char *targetIp) {
+    ensure_config_dir();
+    FILE *file = fopen(IP_CONFIG_FILE, "w");
+    if (!file) return false;
+
+    bool ok = fprintf(file, "%s\n", targetIp) > 0;
+    if (fclose(file) != 0) ok = false;
+    return ok;
+}
+
+static void load_saved_port(int *port) {
+    FILE *file = fopen(PORT_CONFIG_FILE, "r");
+    int value = 0;
+    if (!file) return;
+    if (fscanf(file, "%d", &value) == 1 && value >= 1024 && value <= 65535) {
+        *port = value;
+    }
+    fclose(file);
+}
+
+static bool save_port(int port) {
+    ensure_config_dir();
+    FILE *file = fopen(PORT_CONFIG_FILE, "w");
+    if (!file) return false;
+    bool ok = fprintf(file, "%d\n", port) > 0;
+    if (fclose(file) != 0) ok = false;
+    return ok;
+}
+
+static bool valid_combo_mask(u32 mask) {
+    return (mask & ~COMBO_KEY_MASK) == 0 && __builtin_popcount(mask) >= 2;
+}
+
+static bool ambiguous_combo_pair(u32 first, u32 second) {
+    u32 shared = first & second;
+    return shared == first || shared == second;
+}
+
+static void load_saved_combos(void) {
+    FILE *file = fopen(COMBO_CONFIG_FILE, "r");
+    unsigned int ipMask = 0;
+    unsigned int screenMask = 0;
+    if (!file) return;
+    if (fscanf(file, "%u %u", &ipMask, &screenMask) == 2 &&
+        valid_combo_mask((u32)ipMask) && valid_combo_mask((u32)screenMask) &&
+        !ambiguous_combo_pair((u32)ipMask, (u32)screenMask)) {
+        configuredIpCombo = (u32)ipMask;
+        configuredScreenCombo = (u32)screenMask;
+    }
+    fclose(file);
+}
+
+static bool save_combos(void) {
+    ensure_config_dir();
+    FILE *file = fopen(COMBO_CONFIG_FILE, "w");
+    if (!file) return false;
+    bool ok = fprintf(file, "%u %u\n",
+                      (unsigned int)configuredIpCombo,
+                      (unsigned int)configuredScreenCombo) > 0;
+    if (fclose(file) != 0) ok = false;
+    return ok;
+}
+
+static void change_target_port(int *targetPort, struct sockaddr_in *destination,
+                               char statusMessage[96]) {
+    SwkbdState keyboard;
+    char input[8];
+    snprintf(input, sizeof(input), "%d", *targetPort);
+    swkbdInit(&keyboard, SWKBD_TYPE_NUMPAD, 2, 5);
+    swkbdSetFeatures(&keyboard, SWKBD_DARKEN_TOP_SCREEN | SWKBD_FIXED_WIDTH);
+    swkbdSetValidation(&keyboard, SWKBD_NOTEMPTY, 0, 0);
+    swkbdSetHintText(&keyboard, UI_TEXT("Puerto UDP (1024 a 65535)", "UDP port (1024 to 65535)"));
+    swkbdSetInitialText(&keyboard, input);
+
+    SwkbdButton button = swkbdInputText(&keyboard, input, sizeof(input));
+    invalidate_ui_cache();
+    if (button != SWKBD_BUTTON_RIGHT) return;
+
+    char *end = NULL;
+    long value = strtol(input, &end, 10);
+    if (end == input || *end != '\0' || value < 1024 || value > 65535) {
+        snprintf(statusMessage, 96, UI_TEXT("Puerto invalido (1024-65535). Se mantiene %d.", "Invalid port (1024-65535). Keeping %d."), *targetPort);
+        return;
+    }
+
+    *targetPort = (int)value;
+    destination->sin_port = htons((uint16_t)*targetPort);
+    if (save_port(*targetPort)) {
+        snprintf(statusMessage, 96, UI_TEXT("Puerto UDP actualizado: %d", "UDP port updated: %d"), *targetPort);
+    } else {
+        snprintf(statusMessage, 96, UI_TEXT("Puerto aplicado, pero no guardado en SD: %d", "Port applied but not saved to SD: %d"), *targetPort);
+    }
+}
+
+static void begin_combo_capture(ComboCaptureMode mode, char statusMessage[96]) {
+    comboCaptureMode = mode;
+    statusMessage[0] = '\0';
+}
+
+static bool finish_combo_capture(u32 held, char statusMessage[96]) {
+    u32 captured = held & COMBO_KEY_MASK;
+    if (!valid_combo_mask(captured)) {
+        snprintf(statusMessage, 96, UI_TEXT("Usa al menos dos botones fisicos y vuelve a guardar.", "Hold at least two physical buttons, then save again."));
+        return false;
+    }
+
+    if (comboCaptureMode == CAPTURE_IP_COMBO) {
+        if (ambiguous_combo_pair(captured, configuredScreenCombo)) {
+            snprintf(statusMessage, 96, UI_TEXT("El atajo debe tener botones propios, distintos al de pantalla.", "The shortcut must have buttons not shared with the screen shortcut."));
+            return false;
+        }
+        configuredIpCombo = captured;
+    } else if (comboCaptureMode == CAPTURE_SCREEN_COMBO) {
+        if (ambiguous_combo_pair(captured, configuredIpCombo)) {
+            snprintf(statusMessage, 96, UI_TEXT("El atajo debe tener botones propios, distintos al de IP.", "The shortcut must have buttons not shared with the IP shortcut."));
+            return false;
+        }
+        configuredScreenCombo = captured;
+    } else {
+        return false;
+    }
+
+    comboCaptureMode = CAPTURE_NONE;
+    if (save_combos()) {
+        snprintf(statusMessage, 96, UI_TEXT("Combinacion guardada en la SD.", "Shortcut saved to SD."));
+    } else {
+        snprintf(statusMessage, 96, UI_TEXT("Combinacion aplicada, pero no guardada en SD.", "Shortcut applied but not saved to SD."));
+    }
+    return true;
+}
+
+static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
+                                struct sockaddr_in *destination, char statusMessage[96]) {
+    (void)targetIp; /* La IP depende de la red local; se conserva para evitar perder el destino valido. */
+    *targetPort = TARGET_PORT;
+    destination->sin_port = htons((uint16_t)TARGET_PORT);
+    configuredIpCombo = KEY_L | KEY_R | KEY_DUP | KEY_X | KEY_START | KEY_SELECT;
+    configuredScreenCombo = KEY_L | KEY_R | KEY_DDOWN | KEY_B | KEY_START | KEY_SELECT;
+    currentLanguage = LANG_ES;
+    resetPending = false;
+    bool portOk = save_port(*targetPort);
+    bool comboOk = save_combos();
+    bool langOk = save_language();
+    if (portOk && comboOk && langOk)
+        snprintf(statusMessage, 96, "%s", UI_TEXT("Configuracion restaurada. IP conservada.", "Settings restored. IP kept."));
+    else
+        snprintf(statusMessage, 96, "%s", UI_TEXT("Valores restaurados; hubo un error al guardar en SD.", "Settings restored; there was an error saving to SD."));
+}
+
+static uint32_t map_buttons(u32 held) {
+    uint32_t result = 0;
+    if (held & KEY_A)      result |= BTN_A;
+    if (held & KEY_B)      result |= BTN_B;
+    if (held & KEY_X)      result |= BTN_X;
+    if (held & KEY_Y)      result |= BTN_Y;
+    if (held & KEY_L)      result |= BTN_L;
+    if (held & KEY_R)      result |= BTN_R;
+    if (held & KEY_START)  result |= BTN_START;
+    if (held & KEY_SELECT) result |= BTN_SELECT;
+    if (held & KEY_DUP)    result |= BTN_UP;
+    if (held & KEY_DDOWN)  result |= BTN_DOWN;
+    if (held & KEY_DLEFT)  result |= BTN_LEFT;
+    if (held & KEY_DRIGHT) result |= BTN_RIGHT;
+    return result;
+}
+
+/* Formato exacto de 20 bytes (big-endian):
+ * 0..3  "3DCP" (identificador)
+ * 4     version del protocolo (1)
+ * 5     flags: bit 0 = pantalla tactil activa
+ * 6..7  numero de secuencia (uint16)
+ * 8..11 botones (uint32)
+ * 12..13 Circle Pad X (int16)
+ * 14..15 Circle Pad Y (int16)
+ * 16..17 Touch X (uint16)
+ * 18..19 Touch Y (uint16)
+ */
+static void build_packet(uint8_t packet[PACKET_SIZE], uint16_t sequence,
+                         uint32_t buttons, int16_t circleX, int16_t circleY,
+                         bool touchActive, uint16_t touchX, uint16_t touchY) {
+    packet[0] = '3';
+    packet[1] = 'D';
+    packet[2] = 'C';
+    packet[3] = 'P';
+    packet[4] = 1;
+    packet[5] = touchActive ? 1 : 0;
+    put_u16_be(&packet[6], sequence);
+    put_u32_be(&packet[8], buttons);
+    put_u16_be(&packet[12], (uint16_t)circleX);
+    put_u16_be(&packet[14], (uint16_t)circleY);
+    put_u16_be(&packet[16], touchX);
+    put_u16_be(&packet[18], touchY);
+}
+
+/* ACK 3DCA v1: confirma que Android recibio y valido un paquete 3DCP. */
+static bool is_receiver_ack(const uint8_t *packet, ssize_t length) {
+    return length == ACK_SIZE &&
+           packet[0] == '3' && packet[1] == 'D' &&
+           packet[2] == 'C' && packet[3] == 'A' &&
+           packet[4] == 1 && packet[5] == 0;
+}
+
+static void poll_receiver_ack(const struct sockaddr_in *destination,
+                              uint16_t nextSequence) {
+    uint8_t ack[ACK_SIZE];
+    struct sockaddr_in source;
+    socklen_t sourceLength;
+
+    for (;;) {
+        memset(&source, 0, sizeof(source));
+        sourceLength = sizeof(source);
+        ssize_t received = recvfrom(udpSocket, ack, sizeof(ack), 0,
+                                    (struct sockaddr *)&source, &sourceLength);
+        if (received < 0) {
+            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) break;
+            break;
+        }
+
+        if (!is_receiver_ack(ack, received)) continue;
+        if (source.sin_addr.s_addr != destination->sin_addr.s_addr ||
+            ntohs(source.sin_port) != ntohs(destination->sin_port)) continue;
+
+        uint16_t ackSequence = (uint16_t)(((uint16_t)ack[6] << 8) | ack[7]);
+        uint16_t age = (uint16_t)(nextSequence - ackSequence);
+        if (age >= 120) continue;
+
+        receiverConnected = true;
+        lastReceiverAckMs = osGetTime();
+    }
+}
+
+static void cleanup(void) {
+    /* Nunca dejar las pantallas apagadas al cerrar el homebrew. */
+    if (lcdReady) {
+        if (screensOff) {
+            GSPLCD_PowerOnAllBacklights();
+            screensOff = false;
+        }
+        gspLcdExit();
+        lcdReady = false;
+    }
+    if (udpSocket >= 0) {
+        close(udpSocket);
+        udpSocket = -1;
+    }
+    if (socReady) {
+        socExit();
+        socReady = false;
+    }
+    if (socBuffer) {
+        free(socBuffer);
+        socBuffer = NULL;
+    }
+}
+
+static void wait_for_b_exit(void) {
+    consoleSelect(&topConsole);
+    printf("\n\n%s\n", UI_TEXT("Pulsa B para salir del mensaje de error.", "Press B to leave this error screen."));
+    while (aptMainLoop()) {
+        if (aptCheckHomePressRejected()) {
+            returnToCaller = launchedFromHomebrew;
+            break;
+        }
+        hidScanInput();
+        if (hidKeysDown() & KEY_B) break;
+        gspWaitForVBlank();
+    }
+}
+
+static void set_screens_off(bool turnOff, char statusMessage[96]) {
+    if (!lcdReady) {
+        snprintf(statusMessage, 96, UI_TEXT("Control de pantalla LCD no disponible.", "LCD backlight control is unavailable."));
+        return;
+    }
+
+    Result result = turnOff
+        ? GSPLCD_PowerOffAllBacklights()
+        : GSPLCD_PowerOnAllBacklights();
+
+    if (R_FAILED(result)) {
+        snprintf(statusMessage, 96, UI_TEXT("Error LCD: 0x%08X", "LCD error: 0x%08X"), (unsigned int)result);
+        return;
+    }
+
+    screensOff = turnOff;
+    if (!turnOff) invalidate_ui_cache();
+    statusMessage[0] = '\0';
+}
+
+static void toggle_screens(char statusMessage[96]) {
+    set_screens_off(!screensOff, statusMessage);
+}
+
+static bool initialize_network(struct sockaddr_in *destination,
+                               char localIp[INET_ADDRSTRLEN],
+                               const struct in_addr *targetAddress,
+                               int targetPort) {
+    int result;
+    struct in_addr localAddress;
+    struct in_addr netmask;
+    struct in_addr broadcast;
+
+    socBuffer = (u32 *)memalign(SOC_ALIGN, SOC_BUFFER_SIZE);
+    if (!socBuffer) {
+        printf(UI_TEXT("ERROR: no se pudo reservar\nmemoria para la red.\n", "ERROR: could not allocate\nnetwork memory.\n"));
+        return false;
+    }
+
+    result = socInit(socBuffer, SOC_BUFFER_SIZE);
+    if (result != 0) {
+        printf(UI_TEXT("ERROR al iniciar SOC: 0x%08X\n", "SOC init error: 0x%08X\n"), (unsigned int)result);
+        return false;
+    }
+    socReady = true;
+
+    if (SOCU_GetIPInfo(&localAddress, &netmask, &broadcast) == 0) {
+        const char *ipText = inet_ntoa(localAddress);
+        snprintf(localIp, INET_ADDRSTRLEN, "%s", ipText ? ipText : UI_TEXT("desconocida", "unknown"));
+    } else {
+        snprintf(localIp, INET_ADDRSTRLEN, UI_TEXT("no disponible", "unavailable"));
+    }
+
+    udpSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (udpSocket < 0) {
+        printf(UI_TEXT("ERROR al crear socket: %d\n%s\n", "Socket creation error: %d\n%s\n"), errno, strerror(errno));
+        return false;
+    }
+
+    int socketFlags = fcntl(udpSocket, F_GETFL, 0);
+    if (socketFlags < 0 || fcntl(udpSocket, F_SETFL, socketFlags | O_NONBLOCK) < 0) {
+        printf(UI_TEXT("ERROR: no se pudo configurar la recepcion UDP.\n",
+                       "ERROR: could not configure UDP reception.\n"));
+        return false;
+    }
+
+    memset(destination, 0, sizeof(*destination));
+    destination->sin_family = AF_INET;
+    destination->sin_port = htons((uint16_t)targetPort);
+    destination->sin_addr = *targetAddress;
+    return true;
+}
+
+static void change_target_ip(char targetIp[INET_ADDRSTRLEN],
+                             struct in_addr *targetAddress,
+                             struct sockaddr_in *destination,
+                             char statusMessage[96]) {
+    SwkbdState keyboard;
+    char input[INET_ADDRSTRLEN];
+    char normalized[INET_ADDRSTRLEN];
+    struct in_addr parsed;
+
+    snprintf(input, sizeof(input), "%s", targetIp);
+    swkbdInit(&keyboard, SWKBD_TYPE_NUMPAD, 2, 15);
+    swkbdSetNumpadKeys(&keyboard, L'.', 0);
+    swkbdSetFeatures(&keyboard, SWKBD_DARKEN_TOP_SCREEN | SWKBD_FIXED_WIDTH);
+    swkbdSetValidation(&keyboard, SWKBD_NOTEMPTY, 0, 0);
+    swkbdSetHintText(&keyboard, UI_TEXT("IP del receptor (ej. 192.168.1.10)", "Receiver IP (e.g. 192.168.1.10)"));
+    swkbdSetInitialText(&keyboard, input);
+
+    SwkbdButton button = swkbdInputText(&keyboard, input, sizeof(input));
+    invalidate_ui_cache();
+    if (button != SWKBD_BUTTON_RIGHT) {
+        snprintf(statusMessage, 96, UI_TEXT("Cambio de IP cancelado; se mantiene %s.", "IP change cancelled; keeping %s."), targetIp);
+        return;
+    }
+
+    if (!parse_ipv4(input, normalized, &parsed)) {
+        snprintf(statusMessage, 96, UI_TEXT("IP no valida. Se mantiene %s.", "Invalid IP. Keeping %s."), targetIp);
+        return;
+    }
+
+    snprintf(targetIp, INET_ADDRSTRLEN, "%s", normalized);
+    *targetAddress = parsed;
+    destination->sin_addr = parsed;
+
+    if (save_ip(targetIp))
+        snprintf(statusMessage, 96, UI_TEXT("IP actualizada y guardada: %s", "IP updated and saved: %s"), targetIp);
+    else
+        snprintf(statusMessage, 96, UI_TEXT("IP aplicada, pero no se pudo guardar en SD: %s", "IP applied but could not be saved to SD: %s"), targetIp);
+}
+
+static void print_ui_line(int width, const char *format, ...) {
+    if (drawingUiRow > UI_CACHE_ROWS) return;
+
+    char line[UI_CACHE_WIDTH];
+    char rendered[UI_CACHE_WIDTH];
+    va_list args;
+    va_start(args, format);
+    vsnprintf(line, sizeof(line), format, args);
+    va_end(args);
+
+    if (width < 0) width = 0;
+    if (width >= UI_CACHE_WIDTH) width = UI_CACHE_WIDTH - 1;
+    snprintf(rendered, sizeof(rendered), "%-*.*s", width, width, line);
+    /* Sin borrado previo: sobrescribe la fila y rellena su resto con espacios. */
+    char (*cache)[UI_CACHE_WIDTH] = drawingBottomUi ? bottomUiCache : topUiCache;
+    if (strcmp(cache[drawingUiRow - 1], rendered) != 0) {
+        printf("\x1b[%u;1H%s", drawingUiRow, rendered);
+        snprintf(cache[drawingUiRow - 1], UI_CACHE_WIDTH, "%s", rendered);
+    }
+    drawingUiRow++;
+}
+
+static void print_ui_wrapped(int width, const char *text) {
+    if (!text || !text[0]) {
+        print_ui_line(width, "");
+        return;
+    }
+
+    while (*text && drawingUiRow <= UI_CACHE_ROWS) {
+        size_t remaining = strlen(text);
+        size_t take = remaining < (size_t)width ? remaining : (size_t)width;
+        if (remaining > (size_t)width) {
+            size_t split = take;
+            while (split > 0 && text[split] != ' ') split--;
+            if (split > 0) take = split;
+        }
+        print_ui_line(width, "%.*s", (int)take, text);
+        text += take;
+        while (*text == ' ') text++;
+    }
+}
+
+static void draw_status(const char *localIp, const char *targetIp, int targetPort,
+                        uint32_t buttons, int16_t circleX, int16_t circleY,
+                        bool touchActive, uint16_t touchX, uint16_t touchY,
+                        unsigned long sent, unsigned long errors,
+                        int lastError, const char *connectionStatus,
+                        const char *statusMessage) {
+    consoleSelect(&topConsole);
+    drawingBottomUi = false;
+    drawingUiRow = 1;
+    print_ui_line(50, "WAWIctrl for 3DS                    UDP / 3DCP V1");
+    print_ui_line(50, "--------------------------------------------------");
+    print_ui_line(50, "%s", UI_TEXT("RED Y RECEPTOR", "NETWORK AND RECEIVER"));
+    print_ui_line(50, "%s: %s", UI_TEXT("IP 3DS", "3DS IP"), localIp);
+    print_ui_line(50, "%s: %s:%d", UI_TEXT("RECEPTOR", "RECEIVER"), targetIp, targetPort);
+    print_ui_line(50, "%s: %s", UI_TEXT("ENVIO", "SENDING"),
+                  lastError ? UI_TEXT("ERROR UDP", "UDP ERROR") : UI_TEXT("UDP ACTIVO", "UDP ACTIVE"));
+    print_ui_line(50, "");
+    print_ui_line(50, "%s", UI_TEXT("ENTRADAS", "INPUTS"));
+    print_ui_line(50, "A:%c B:%c X:%c Y:%c  L:%c R:%c",
+           (buttons & BTN_A) ? 'X' : '-', (buttons & BTN_B) ? 'X' : '-',
+           (buttons & BTN_X) ? 'X' : '-', (buttons & BTN_Y) ? 'X' : '-',
+           (buttons & BTN_L) ? 'X' : '-', (buttons & BTN_R) ? 'X' : '-');
+    print_ui_line(50, "START:%c SELECT:%c",
+           (buttons & BTN_START) ? 'X' : '-', (buttons & BTN_SELECT) ? 'X' : '-');
+    print_ui_line(50, "%s  UP:%c DOWN:%c LEFT:%c RIGHT:%c",
+           UI_TEXT("CRUCETA", "D-PAD"),
+           (buttons & BTN_UP) ? 'X' : '-', (buttons & BTN_DOWN) ? 'X' : '-',
+           (buttons & BTN_LEFT) ? 'X' : '-', (buttons & BTN_RIGHT) ? 'X' : '-');
+    print_ui_line(50, "CIRCLE PAD  X:%4d  Y:%4d", circleX, circleY);
+    print_ui_line(50, "%s  X:%03u  Y:%03u",
+                  touchActive ? UI_TEXT("TOQUE ACTIVO", "TOUCH ACTIVE") : UI_TEXT("TOQUE INACTIVO", "TOUCH INACTIVE"),
+                  (unsigned int)touchX, (unsigned int)touchY);
+    print_ui_line(50, "%s: %lu   %s: %lu", UI_TEXT("PAQUETES", "PACKETS"), sent,
+                  UI_TEXT("ERRORES", "ERRORS"), errors);
+    if (lastError)
+        print_ui_line(50, "%s: %d (%s)", UI_TEXT("ULTIMO ERROR", "LAST ERROR"), lastError, strerror(lastError));
+    else
+        print_ui_line(50, "%s: 60 Hz", UI_TEXT("FRECUENCIA", "RATE"));
+    print_ui_line(50, "%s: %s", UI_TEXT("ESTADO", "STATUS"),
+                  connectionStatus ? connectionStatus : UI_TEXT("Iniciando...", "Starting..."));
+    if (statusMessage && statusMessage[0]) {
+        print_ui_wrapped(50, statusMessage);
+    }
+}
+
+static void draw_touch_button_pair(const char *leftLabel, const char *rightLabel) {
+    /* Cada cuadro ocupa 16 columnas; hay 6 columnas libres entre ambos. */
+    print_ui_line(40, " +--------------+      +--------------+ ");
+    print_ui_line(40, " |%-14.14s|      |%-14.14s| ", leftLabel, rightLabel);
+    print_ui_line(40, " |              |      |              | ");
+    print_ui_line(40, " +--------------+      +--------------+ ");
+}
+
+static void draw_touch_button_full(const char *label) {
+    print_ui_line(40, " +------------------------------------+");
+    print_ui_line(40, " |%-36.36s|", label);
+    print_ui_line(40, " |                                    |");
+    print_ui_line(40, " +------------------------------------+");
+}
+
+static bool touch_in_column(uint16_t touchX, bool rightButton) {
+    unsigned int firstColumn = rightButton ? TOUCH_RIGHT_COL : TOUCH_LEFT_COL;
+    unsigned int left = firstColumn * UI_CELL_SIZE;
+    unsigned int right = (firstColumn + TOUCH_BUTTON_COLS) * UI_CELL_SIZE;
+    return touchX >= left && touchX < right;
+}
+
+static bool touch_in_rows(uint16_t touchY, unsigned int firstRow, unsigned int rowCount) {
+    unsigned int top = (firstRow - 1) * UI_CELL_SIZE;
+    unsigned int bottom = (firstRow + rowCount - 1) * UI_CELL_SIZE;
+    return touchY >= top && touchY < bottom;
+}
+
+static bool touch_on_pair_button(const touchPosition *touch, unsigned int firstRow, bool rightButton) {
+    return touch_in_column(touch->px, rightButton) && touch_in_rows(touch->py, firstRow, 4);
+}
+
+static bool touch_on_reset_button(const touchPosition *touch) {
+    const unsigned int left = TOUCH_LEFT_COL * UI_CELL_SIZE;
+    const unsigned int right = 39 * UI_CELL_SIZE;
+    return touch->px >= left && touch->px < right && touch_in_rows(touch->py, TOUCH_ROW_RESET, 4);
+}
+
+static void draw_bottom_controls(void) {
+    consoleSelect(&bottomConsole);
+    drawingBottomUi = true;
+    drawingUiRow = 1;
+    if (comboCaptureMode != CAPTURE_NONE) {
+        print_ui_line(40, "             WAWIctrl for 3DS");
+        print_ui_line(40, "%s", UI_TEXT("CONFIGURAR ATAJO", "CONFIGURE SHORTCUT"));
+        print_ui_line(40, "");
+        print_ui_line(40, "%s", UI_TEXT("Mantiene pulsados los botones", "Hold the buttons you want"));
+        print_ui_line(40, "%s", UI_TEXT("que quieras asignar y toca", "to assign, then tap"));
+        print_ui_line(40, "%s", UI_TEXT("GUARDAR ATAJO. Minimo: dos.", "SAVE SHORTCUT. Minimum: two."));
+        print_ui_line(40, "");
+        print_ui_line(40, "");
+        draw_touch_button_pair(UI_TEXT("GUARDAR", "SAVE SHORTCUT"), UI_TEXT("CANCELAR", "CANCEL"));
+        while (drawingUiRow <= 24) print_ui_line(40, "");
+        return;
+    }
+
+    print_ui_line(40, "             WAWIctrl for 3DS");
+    print_ui_line(40, "%s", UI_TEXT("CONFIGURACION TACTIL", "TOUCH CONTROLS"));
+    print_ui_line(40, "");
+    draw_touch_button_pair(UI_TEXT("CAMBIAR IP", "CHANGE IP"), UI_TEXT("CAMBIAR PUERTO", "CHANGE PORT"));
+    print_ui_line(40, "");
+    print_ui_line(40, "");
+    draw_touch_button_pair(UI_TEXT("LUZ ON/OFF", "BACKLIGHT"), UI_TEXT("ATAJO PARA IP", "IP SHORTCUT"));
+    print_ui_line(40, "");
+    print_ui_line(40, "");
+    draw_touch_button_pair(UI_TEXT("ATAJO PANTALLA", "SCREEN COMBO"),
+                           currentLanguage == LANG_ES ? "IDIOMA: ES" : "LANGUAGE: EN");
+    print_ui_line(40, "");
+    draw_touch_button_full(resetPending
+        ? UI_TEXT("TOCA OTRA VEZ PARA CONFIRMAR RESET", "TAP AGAIN TO CONFIRM RESET")
+        : UI_TEXT("RESTABLECER CONFIGURACION", "RESET CONFIGURATION"));
+    while (drawingUiRow <= 24) print_ui_line(40, "");
+}
+
+int main(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+
+    gfxInitDefault();
+    /*
+     * Evitamos la transicion interna JumpToHome de libctru, que en esta CIA
+     * deja bloqueada la consola. HOME se convierte en una salida ordenada:
+     * - 3DSX: chainload al lanzador (comportamiento original de homebrew).
+     * - CIA: cierre normal de APT, que devuelve al HOME Menu sin chainload.
+     */
+    launchedFromHomebrew = envIsHomebrew();
+    aptSetHomeAllowed(false);
+    consoleInit(GFX_TOP, &topConsole);
+    consoleInit(GFX_BOTTOM, &bottomConsole);
+    consoleSelect(&topConsole);
+    consoleClear();
+    consoleSelect(&bottomConsole);
+    consoleClear();
+    consoleSelect(&topConsole);
+    atexit(cleanup);
+
+    Result lcdResult = gspLcdInit();
+    if (R_SUCCEEDED(lcdResult)) {
+        lcdReady = true;
+    }
+
+    ensure_config_dir();
+    load_saved_language();
+    int targetPort = TARGET_PORT;
+    load_saved_port(&targetPort);
+    load_saved_combos();
+
+    char targetIp[INET_ADDRSTRLEN] = TARGET_IP;
+    char normalizedDefault[INET_ADDRSTRLEN];
+    struct in_addr targetAddress;
+    if (!parse_ipv4(TARGET_IP, normalizedDefault, &targetAddress)) {
+        printf(UI_TEXT("ERROR: TARGET_IP no es una IPv4 valida.\n", "ERROR: TARGET_IP is not a valid IPv4 address.\n"));
+        wait_for_b_exit();
+        cleanup();
+        gfxExit();
+        if (returnToCaller) aptSetChainloaderToCaller();
+        return 1;
+    }
+    snprintf(targetIp, sizeof(targetIp), "%s", normalizedDefault);
+    load_saved_ip(targetIp, &targetAddress);
+
+    printf("WAWIctrl for 3DS\n\n");
+    printf("%s\n", UI_TEXT("Conectando con la red Wi-Fi guardada...", "Connecting to the saved Wi-Fi network..."));
+    printf("%s\n", UI_TEXT("La 3DS debe estar conectada al mismo", "The 3DS must be connected to the same"));
+    printf("%s\n\n", UI_TEXT("hotspot que el receptor.", "hotspot as the receiver."));
+
+    struct sockaddr_in destination;
+    char localIp[INET_ADDRSTRLEN];
+    snprintf(localIp, sizeof(localIp), "%s", UI_TEXT("no disponible", "unavailable"));
+    if (!initialize_network(&destination, localIp, &targetAddress, targetPort)) {
+        wait_for_b_exit();
+        cleanup();
+        gfxExit();
+        if (returnToCaller) aptSetChainloaderToCaller();
+        return 1;
+    }
+
+    char statusMessage[96] = "";
+    if (!lcdReady) {
+        snprintf(statusMessage, sizeof(statusMessage), UI_TEXT("Aviso: control de LCD no disponible.", "Warning: LCD backlight control unavailable."));
+    }
+
+    uint16_t sequence = 0;
+    unsigned long sentPackets = 0;
+    unsigned long sendErrors = 0;
+    int lastError = 0;
+    unsigned int frame = 0;
+    bool ipComboWasActive = false;
+    bool screenComboWasActive = false;
+    bool touchWasActive = false;
+
+    while (aptMainLoop()) {
+        if (aptCheckHomePressRejected()) {
+            returnToCaller = launchedFromHomebrew;
+            break;
+        }
+        hidScanInput();
+        u32 held = hidKeysHeld();
+
+        /* Atajos de sistema: se activan una sola vez al completar la combinacion. */
+        const u32 ipComboMask = configuredIpCombo;
+        const u32 screenComboMask = configuredScreenCombo;
+        bool captureModeAtFrameStart = comboCaptureMode != CAPTURE_NONE;
+        bool ipComboCandidate = comboCaptureMode == CAPTURE_NONE && (held & ipComboMask) == ipComboMask;
+        bool screenComboCandidate = comboCaptureMode == CAPTURE_NONE && (held & screenComboMask) == screenComboMask;
+        bool comboConflict = ipComboCandidate && screenComboCandidate;
+        bool ipCombo = ipComboCandidate && !comboConflict;
+        bool screenCombo = screenComboCandidate && !comboConflict;
+        bool forceUiRefresh = false;
+        if (resetPending && (int)(frame - resetPendingUntilFrame) > 0) {
+            resetPending = false;
+            statusMessage[0] = '\0';
+            forceUiRefresh = true;
+        }
+
+        if (ipCombo && !ipComboWasActive) {
+            change_target_ip(targetIp, &targetAddress, &destination, statusMessage);
+            forceUiRefresh = true;
+        }
+        if (screenCombo && !screenComboWasActive) {
+            toggle_screens(statusMessage);
+            forceUiRefresh = !screensOff;
+        }
+        ipComboWasActive = ipCombo;
+        screenComboWasActive = screenCombo;
+
+        circlePosition circle;
+        hidCircleRead(&circle);
+
+        touchPosition touch;
+        bool touchActive = (held & KEY_TOUCH) != 0;
+        uint16_t touchX = 0;
+        uint16_t touchY = 0;
+        if (touchActive) {
+            hidTouchRead(&touch);
+            touchX = touch.px;
+            touchY = touch.py;
+        }
+
+        /* La pantalla tactil puede volver a encender la retroiluminacion desde cualquier punto. */
+        bool touchPressed = touchActive && !touchWasActive;
+        touchWasActive = touchActive;
+        if (screensOff && touchPressed) {
+            set_screens_off(false, statusMessage);
+            forceUiRefresh = true;
+        } else if (!screensOff && touchPressed) {
+            touchPosition pressedTouch;
+            pressedTouch.px = touchX;
+            pressedTouch.py = touchY;
+            if (comboCaptureMode != CAPTURE_NONE) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_CAPTURE, false)) {
+                    bool saved = finish_combo_capture(held, statusMessage);
+                    if (saved) {
+                        ipComboWasActive = (held & configuredIpCombo) == configuredIpCombo;
+                        screenComboWasActive = (held & configuredScreenCombo) == configuredScreenCombo;
+                    }
+                    forceUiRefresh = true;
+                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_CAPTURE, true)) {
+                    comboCaptureMode = CAPTURE_NONE;
+                    statusMessage[0] = '\0';
+                    ipComboWasActive = (held & configuredIpCombo) == configuredIpCombo;
+                    screenComboWasActive = (held & configuredScreenCombo) == configuredScreenCombo;
+                    forceUiRefresh = true;
+                }
+            } else if (touch_in_rows(touchY, TOUCH_ROW_IP_PORT, 4)) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_IP_PORT, false)) {
+                    change_target_ip(targetIp, &targetAddress, &destination, statusMessage);
+                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_IP_PORT, true)) {
+                    change_target_port(&targetPort, &destination, statusMessage);
+                }
+                forceUiRefresh = true;
+            } else if (touch_in_rows(touchY, TOUCH_ROW_SCREEN_IP, 4)) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SCREEN_IP, false)) {
+                    toggle_screens(statusMessage);
+                    forceUiRefresh = !screensOff;
+                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SCREEN_IP, true)) {
+                    begin_combo_capture(CAPTURE_IP_COMBO, statusMessage);
+                    ipComboWasActive = false;
+                    screenComboWasActive = false;
+                    forceUiRefresh = true;
+                }
+            } else if (touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {
+                    begin_combo_capture(CAPTURE_SCREEN_COMBO, statusMessage);
+                    ipComboWasActive = false;
+                    screenComboWasActive = false;
+                    forceUiRefresh = true;
+                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, true)) {
+                    toggle_language(statusMessage);
+                    forceUiRefresh = true;
+                }
+            } else if (touch_on_reset_button(&pressedTouch)) {
+                if (!resetPending) {
+                    resetPending = true;
+                    resetPendingUntilFrame = frame + 240;
+                    snprintf(statusMessage, sizeof(statusMessage), "%s",
+                             UI_TEXT("Toca otra vez para confirmar el reset.", "Tap again to confirm the reset."));
+                } else {
+                    reset_configuration(targetIp, &targetPort, &destination, statusMessage);
+                    ipComboWasActive = false;
+                    screenComboWasActive = false;
+                }
+                forceUiRefresh = true;
+            }
+        }
+
+        uint32_t buttons = map_buttons(held);
+        /* Durante la captura y al ejecutar atajos configurados, no se filtran botones normales. */
+        if (captureModeAtFrameStart || comboCaptureMode != CAPTURE_NONE) {
+            buttons = 0;
+        } else {
+            if (ipCombo) buttons &= ~ipComboMask;
+            if (screenCombo) buttons &= ~screenComboMask;
+            if (comboConflict) buttons &= ~(ipComboMask | screenComboMask);
+        }
+
+        uint8_t packet[PACKET_SIZE];
+        build_packet(packet, sequence++, buttons,
+                     (int16_t)circle.dx, (int16_t)circle.dy,
+                     touchActive, touchX, touchY);
+
+        if ((frame % SEND_EVERY_N_FRAMES) == 0) {
+            ssize_t result = sendto(udpSocket, packet, sizeof(packet), 0,
+                                    (struct sockaddr *)&destination,
+                                    sizeof(destination));
+            if (result == (ssize_t)sizeof(packet)) {
+                sentPackets++;
+                lastError = 0;
+            } else {
+                sendErrors++;
+                lastError = errno;
+            }
+        }
+
+        poll_receiver_ack(&destination, sequence);
+        if (receiverConnected && osGetTime() - lastReceiverAckMs > RECEIVER_TIMEOUT_MS) {
+            receiverConnected = false;
+        }
+
+        const char *connectionStatus;
+        if (lastError) {
+            connectionStatus = UI_TEXT("Error al enviar UDP", "UDP send error");
+        } else if (receiverConnected) {
+            connectionStatus = UI_TEXT("Conectado: receptor confirmado", "Connected: receiver confirmed");
+        } else if (sentPackets > 0) {
+            connectionStatus = UI_TEXT("Esperando respuesta del receptor...", "Waiting for receiver response...");
+        } else {
+            connectionStatus = UI_TEXT("Iniciando envio UDP...", "Starting UDP transmission...");
+        }
+
+        if (!screensOff && (forceUiRefresh || (frame % UI_REFRESH_EVERY_N_FRAMES) == 0)) {
+            draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
+                        (int16_t)circle.dy, touchActive, touchX, touchY,
+                        sentPackets, sendErrors, lastError, connectionStatus, statusMessage);
+            draw_bottom_controls();
+        }
+
+        frame++;
+        gspWaitForVBlank();
+    }
+
+    cleanup();
+    gfxExit();
+    if (returnToCaller) aptSetChainloaderToCaller();
+    return 0;
+}

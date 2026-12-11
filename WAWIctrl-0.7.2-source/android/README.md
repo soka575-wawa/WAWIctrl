@@ -1,0 +1,75 @@
+# WAWIctrl for Android
+
+Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displays the received controls and can forward them through one of two input modes.
+
+## Modes
+
+### Virtual gamepad (HID)
+
+- Creates a virtual HID gamepad using Android's `/system/bin/hid` command.
+- Requires Shizuku to be installed, started and granted permission to WAWIctrl.
+- Availability depends on the Android ROM. If `/system/bin/hid` is absent or blocked, this mode cannot start on that device.
+- Android input enumeration is checked before the app starts forwarding controller reports.
+
+### Keyboard input method
+
+- Uses WAWIctrl Keyboard as an Android input method (IME).
+- Does not require Shizuku or root.
+- Maps controller inputs to the selected keys/profile.
+- This is not a system-wide hardware gamepad. It works only in apps that expose a compatible `InputConnection`; some games will not accept IME-generated key input.
+
+## Requirements
+
+- Android 8.0 (API 26) or later.
+- JDK 17 or newer.
+- Android SDK Platform 35 and Android Build Tools compatible with Android Gradle Plugin 8.13.2.
+- Gradle 8.13 is provided through the included wrapper.
+
+## Build
+
+Open this `android/` directory in Android Studio, or run:
+
+```bash
+./gradlew testDebugUnitTest
+./gradlew assembleDebug
+```
+
+The debug APK is generated at:
+
+```text
+app/build/outputs/apk/debug/app-debug.apk
+```
+
+For a signed release APK, configure signing locally or through a secure CI secret. Never commit a keystore, signing password or `local.properties` file.
+
+## Connect to the 3DS
+
+1. Connect the Android device and the Nintendo 3DS to the same Wi-Fi network or hotspot.
+2. Open WAWIctrl. The UDP receiver starts automatically on port `4950` by default.
+3. Read the local IPv4 address displayed by the app. Use the address belonging to the Wi-Fi/hotspot network that the 3DS can reach.
+4. Configure that address and the same UDP port in WAWIctrl for 3DS.
+5. Confirm that valid packet and packet-rate statistics increase.
+6. Select **Virtual gamepad** and connect through Shizuku, or select **Keyboard** and enable WAWIctrl Keyboard in Android's input-method settings.
+
+The app does not need Internet access for controller traffic; it needs local network access between the two devices. Router guest isolation or hotspot client isolation can prevent this communication. The UDP protocol has no authentication or encryption: use it only on a trusted network.
+
+## Configuration and protocol
+
+- UDP listening port defaults to `4950` and can be changed in the app.
+- Protocol: `3DCP` v1, 20 bytes, big-endian. See [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md).
+- Android sends an 8-byte `3DCA` acknowledgement for each accepted packet.
+
+## Testing
+
+The local JVM tests cover packet decode/ACK encoding and controller-to-HID translation:
+
+```bash
+./gradlew testDebugUnitTest
+```
+
+A device test is still required for Shizuku permissions, `/system/bin/hid`, InputManager enumeration, foreground service behavior and compatibility with actual games. Do not describe the app as universally compatible until it has been tested across multiple Android versions and ROMs.
+
+
+### HID service lifecycle fix (0.7.2 candidate)
+
+The Shizuku UserService AIDL declares `destroy()` with transaction code `16777114`. This reserved transaction is required by Shizuku to invoke service cleanup and terminate the privileged `:hid` process when the service is unbound. The UserService version is incremented to prevent reuse of instances created by the previous candidate. Device testing is still required on each ROM.

@@ -1,0 +1,82 @@
+# WAWIctrl for Nintendo 3DS 0.7.1
+
+Nintendo 3DS homebrew that samples the console's physical controls and sends them to WAWIctrl for Android over UDP.
+
+## Features
+
+- Sends the `3DCP` v1 packet format at approximately one packet per frame (up to about 60 packets per second).
+- Receives `3DCA` acknowledgements from Android and displays receiver connectivity.
+- Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad and touchscreen coordinates.
+- Saves receiver IP, UDP port, language and shortcut combinations on the SD card.
+- Migrates old settings from `sdmc:/3ds/3DSController` to `sdmc:/3ds/WAWIctrl`.
+- Spanish and English interface.
+- Can be built as a `.3dsx` for Homebrew Launcher or as an installable `.cia`.
+
+## Requirements
+
+For `.3dsx`:
+- devkitPro with devkitARM.
+- libctru and the 3DS development environment configured.
+
+For `.cia`, also install:
+- `bannertool`.
+- `makerom`.
+
+## Build a 3DSX
+
+From this directory:
+
+```bash
+make clean
+make
+```
+
+This generates `WAWIctrl.3dsx` and `WAWIctrl.smdh`. Copy both into:
+
+```text
+sdmc:/3ds/WAWIctrl/
+```
+
+Then launch WAWIctrl from Homebrew Launcher.
+
+## Build a CIA
+
+After installing `makerom` and `bannertool` and making both commands available in `PATH`:
+
+```bash
+make clean
+make cia
+```
+
+This generates `WAWIctrl.cia`. Copy it to the SD card and install it with FBI.
+
+**Before distributing a CIA:** choose and verify a unique Title ID in `assets/WAWIctrl.rsf`. The current `UniqueId` is a development value and may collide with another homebrew title. Keep the chosen ID stable for future updates of the same installation.
+
+## First connection
+
+1. Connect the 3DS and Android device to the same Wi-Fi network or phone hotspot.
+2. Open WAWIctrl for Android and note the local IPv4 address shown in the app.
+3. Set that address as the 3DS receiver IP. The source default `192.168.1.100` is only an example and will usually need to be changed.
+4. Keep the Android UDP port and 3DS destination port set to the same value (default `4950`).
+5. Verify that the Android app receives packets and the 3DS status changes to receiver confirmed.
+
+### Default shortcuts
+
+- Change receiver IP: hold **L + R + D-pad Up + X + Start + Select**.
+- Toggle LCD backlight: hold **L + R + D-pad Down + B + Start + Select**.
+
+Both shortcuts can be customized from the touchscreen controls. Do not confuse the IP shortcut with the on-screen menu buttons.
+
+## Settings
+
+The app stores its settings under `sdmc:/3ds/WAWIctrl/`. Changing the receiver IP from the console persists it on the SD card. The reset action restores the default port, language and shortcuts but intentionally preserves the receiver IP.
+
+## Python diagnostic receiver
+
+A desktop can be used to verify the 3DS network packet stream:
+
+```bash
+python3 tools/udp_receiver.py --port 4950
+```
+
+It prints decoded inputs and sends the same `3DCA` acknowledgements as the Android receiver.
