@@ -273,7 +273,7 @@ class MainActivity : Activity() {
     private var lastUiPacketRefreshAt = 0L
     private var rateBaselineAt = 0L
     private var rateBaselineCount = 0L
-    private var listening = false
+    @Volatile private var listening = false
     private var udpPort = 4950
     private var addressText = "Buscando dirección IPv4…"
     private var currentStatusText = "INICIANDO RECEPTOR…"
@@ -287,7 +287,7 @@ class MainActivity : Activity() {
     @Volatile private var hidService: IHidUserService? = null
     @Volatile private var hidActive = false
     private var hidStarting = false
-    private var hidBound = false
+    @Volatile private var hidBound = false
     private var hidWaitingForDevice = false
     private var hidInputListenerRegistered = false
     private var hidDeviceId: Int? = null
