@@ -2,7 +2,7 @@
 
 **Use a Nintendo 3DS as a wireless controller for an Android device.** WAWIctrl is a two-part homebrew project: the 3DS reads its physical controls and sends them over the local network; the Android app receives those inputs and can expose them as a virtual HID gamepad or a keyboard input method.
 
-> **Status:** WAWIctrl 0.7.2 has been tested by the maintainer with a physical Nintendo 3DS and a Xiaomi device running Android 15 (API 35), including the Shizuku HID gamepad path. This confirms that test setup, not universal compatibility. The `release-prep` branch contains additional lifecycle and UDP-session changes that still need a fresh build and regression test. Compatibility with other Android ROMs and games is not claimed.
+> **Status:** WAWIctrl 0.7.2 has been tested by the maintainer with a physical Nintendo 3DS and a Xiaomi device running Android 15 (API 35), including the Shizuku HID gamepad path. This confirms that test setup, not universal compatibility. The `release-prep` branch contains additional lifecycle and UDP-session changes. GitHub Actions has passed the Python tests, Android unit tests, and debug APK build for the code changes; physical-device regression testing of this branch is still pending. Compatibility with other Android ROMs and games is not claimed.
 
 ## What it does
 
