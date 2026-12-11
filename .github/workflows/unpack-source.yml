@@ -1,0 +1,30 @@
+name: Temporary source extraction for audit
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/unpack-source.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out private audit repository
+        uses: actions/checkout@v4
+      - name: Extract source archive
+        run: |
+          test -f todo2.zip
+          mkdir -p unpacked
+          unzip -q todo2.zip -d unpacked
+          find unpacked -type f | sort > unpacked/FILE-MANIFEST.txt
+      - name: Upload extracted source
+        uses: actions/upload-artifact@v4
+        with:
+          name: WAWIctrl-audit-source
+          path: unpacked/
+          if-no-files-found: error
+          retention-days: 1
