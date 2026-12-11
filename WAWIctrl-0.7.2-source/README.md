@@ -77,3 +77,8 @@ AI-generated code was integrated and tested by the maintainer. The project is ma
 ## Languages
 
 La documentación de usuario y parte de los mensajes de la aplicación están en español; el protocolo y el código fuente incluyen comentarios técnicos en ambos idiomas.
+
+## Third-party notices
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for the inventory
+of third-party dependencies, build tools and their applicable licenses.
