@@ -50,7 +50,11 @@ make cia
 
 This generates `WAWIctrl.cia`. Copy it to the SD card and install it with FBI.
 
-**Before distributing a CIA:** choose and verify a unique Title ID in `assets/WAWIctrl.rsf`. The current `UniqueId` is a development value and may collide with another homebrew title. Keep the chosen ID stable for future updates of the same installation.
+**Before distributing a CIA:** the configured `UniqueId` is `0xF0A01` (full Title ID `000400000F0A0100`). It did not appear in the public TID-DB homebrew or NUS title lists checked on 11 December 2026, but this is not a global uniqueness guarantee. Check the current homebrew Title ID database and the target console's installed titles before distribution. Keep the ID stable for future updates of the same installation.
+
+## Banner and audio assets
+
+`assets/banner.png` and `assets/banner.wav` are provisional assets. The custom banner artwork and sound are still pending and can be replaced before the polished public CIA release; this does not affect the UDP protocol or Android app.
 
 ## First connection
 
