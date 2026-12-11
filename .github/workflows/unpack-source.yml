@@ -3,8 +3,6 @@ name: Temporary source extraction for audit
 on:
   push:
     branches: [main]
-    paths:
-      - ".github/workflows/unpack-source.yml"
 
 permissions:
   contents: read
