@@ -2,7 +2,7 @@
 
 **Use a Nintendo 3DS as a wireless controller for an Android device.** WAWIctrl is a two-part homebrew project: the 3DS reads its physical controls and sends them over the local network; the Android app receives those inputs and can expose them as a virtual HID gamepad or a keyboard input method.
 
-> **Status:** WAWIctrl 0.7.2 has been tested by the maintainer with a physical Nintendo 3DS and a Xiaomi device running Android 15 (API 35), including the Shizuku HID gamepad path. This confirms that test setup, not universal compatibility. The `release-prep` branch contains additional lifecycle and UDP-session changes. GitHub Actions has passed the Python tests, Android unit tests, and debug APK build for the code changes; physical-device regression testing of this branch is still pending. Compatibility with other Android ROMs and games is not claimed.
+> **Status:** WAWIctrl 0.7.2 has been tested by the maintainer with a physical Nintendo 3DS and a Xiaomi device running Android 15 (API 35), including the Shizuku HID gamepad path. The `release-prep` branch's lifecycle and UDP-session changes were also rebuilt and tested on the physical setup, including closing and quickly reopening the 3DS homebrew while the Android receiver remained active. This confirms that test setup, not universal compatibility. GitHub Actions has passed the Python tests, Android unit tests, and debug APK build. Compatibility with other Android ROMs and games is not claimed.
 
 ## What it does
 
@@ -67,6 +67,12 @@ The Android unit tests cover packet decoding, ACK encoding, HID button placement
 - Build outputs, debug APKs, CI intermediates, personal SDK paths and local IDE state are intentionally excluded from source control. Attach tested APK/3DSX/CIA files to a GitHub Release instead of committing generated build folders.
 - The 3DS CIA uses `UniqueId: 0xF0A01` (full Title ID `000400000F0A0100`). This identifier did not appear in the public TID-DB homebrew or NUS title lists checked on 11 December 2026, but that is not a guarantee of global uniqueness. Check it against the target console's installed titles and the current homebrew Title ID database before distributing a CIA; keep the chosen ID stable across updates.
 - **License: GNU General Public License v3.0 or later (`GPL-3.0-or-later`).** See the repository-root [`LICENSE`](../LICENSE) file. Contributions and distributed modified versions must comply with the GPL.
+
+## Development and attribution
+
+WAWIctrl was developed primarily with the assistance of artificial intelligence (AI) tools, which generated most of the project's source code. The maintainer contributed the project concept, requirements, direction, integration, testing, debugging, review, and minor code changes.
+
+AI-generated code was integrated and tested by the maintainer. The project is maintained under the pseudonym **soka575-wawa**. This attribution describes the development process; it does not replace or alter the copyright notices or licenses of third-party components.
 
 ## Languages
 
