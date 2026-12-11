@@ -440,6 +440,9 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(statusTicker)
+        // Mark the activity as stopped before closing the socket. A queued onListening
+        // callback must not start the foreground notification after this Activity exits.
+        listening = false
         receiver?.stop()
         receiver = null
         stopControllerStatusService()
