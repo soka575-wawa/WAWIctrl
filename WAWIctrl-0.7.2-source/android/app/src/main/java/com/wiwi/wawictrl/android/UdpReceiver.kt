@@ -39,9 +39,9 @@ class UdpReceiver(
 
     private fun receiveLoop() {
         var localSocket: DatagramSocket? = null
-        var lastSource: String? = null
-        var lastSequence = -1
-        var lastAcceptedAt = 0L
+        // Include the UDP source port: a restarted 3DS process normally gets a new
+        // ephemeral port, which lets us recognize its fresh sequence immediately.
+        val sequenceTracker = UdpSequenceTracker()
         try {
             localSocket = DatagramSocket(null)
             localSocket.reuseAddress = false
@@ -55,6 +55,7 @@ class UdpReceiver(
                 val datagram = DatagramPacket(buffer, buffer.size)
                 try {
                     localSocket.receive(datagram)
+                    if (!running) break
                     val source = datagram.address?.hostAddress ?: "desconocida"
                     val decoded = ControllerPacket.decode(datagram.data, datagram.length)
                     if (decoded == null) {
@@ -63,24 +64,13 @@ class UdpReceiver(
                     }
 
                     val now = SystemClock.elapsedRealtime()
-                    // Accept a fresh session when the sender changes or after a real timeout.
-                    if (source != lastSource || lastAcceptedAt == 0L || now - lastAcceptedAt > 1800L) {
-                        lastSource = source
-                        lastSequence = -1
+                    val senderEndpoint = "${source}:${datagram.port}"
+                    // The endpoint identifies a sender session. If a device reuses the same
+                    // endpoint, the idle timeout still permits recovery after a restart.
+                    if (!sequenceTracker.accept(senderEndpoint, decoded.sequence, now)) {
+                        onStalePacket(source, decoded.sequence)
+                        continue
                     }
-
-                    if (lastSequence >= 0) {
-                        val delta = (decoded.sequence - lastSequence + 65536) % 65536
-                        // A 16-bit counter wraps naturally. Zero is a duplicate; the upper
-                        // half of the range indicates an old/out-of-order datagram.
-                        if (delta == 0 || delta >= 32768) {
-                            onStalePacket(source, decoded.sequence)
-                            continue
-                        }
-                    }
-
-                    lastSequence = decoded.sequence
-                    lastAcceptedAt = now
 
                     // Responde al puerto de origen del 3DS para que este pueda
                     // distinguir un receptor Android activo de un simple sendto exitoso.
