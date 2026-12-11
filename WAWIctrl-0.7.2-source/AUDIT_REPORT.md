@@ -59,7 +59,7 @@ The standalone Kotlin harness compiles and executes the protocol and HID encoder
 
 ## Items required before a public release
 
-1. **Choose and add an open-source license.** None has been selected in this candidate. Until a `LICENSE` file is added, do not present the repository as licensed for public reuse.
+1. **Choose and add the requested license.** The requested restrictions (no closed-source use and no commercial use without written authorization) are not compatible with an OSI-approved Open Source license. The likely fit is a custom noncommercial, reciprocal, source-available license. Do not describe it as OSI-approved open source, and do not publish until its terms are settled and a `LICENSE` file is added.
 2. **Finish local Title ID verification.** `UniqueId: 0xF0A01` (full ID `000400000F0A0100`) was not found in the public TID-DB homebrew or NUS title lists checked on 11 December 2026. That is not a global or console-local guarantee; check the current homebrew ID generator and the target console's installed titles before release, then keep the ID stable.
 3. **Keep CI green on the public default branch.** GitHub Actions passed on `release-prep`: Python protocol tests and syntax checks, Android unit tests, and debug APK compilation. Re-check after merging into the public repository.
 4. **Rebuild and re-test the release-prep branch on hardware.** The maintainer already tested the original 0.7.2 Android/3DS pair successfully. After pulling this branch, rebuild `.3dsx` and CIA with devkitPro, then verify launch/close, immediate 3DS restart/reconnect, input mapping, sleep/wake, and settings migration.
