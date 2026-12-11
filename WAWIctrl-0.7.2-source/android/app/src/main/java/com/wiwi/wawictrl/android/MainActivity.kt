@@ -944,6 +944,7 @@ class MainActivity : Activity() {
             },
             onInvalidPacket = { source, length ->
                 runOnUiThread {
+                    if (!listening) return@runOnUiThread
                     invalidCount++
                     invalidCountView.text = invalidCount.toString()
                     senderView.text = tr("$source · formato incorrecto ($length bytes)")
