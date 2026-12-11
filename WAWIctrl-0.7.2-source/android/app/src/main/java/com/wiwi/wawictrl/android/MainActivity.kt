@@ -936,7 +936,10 @@ class MainActivity : Activity() {
                 // at 20 Hz instead of redrawing the screen for every 60 Hz input packet.
                 if (now - lastUiPacketRefreshAt >= 50L) {
                     lastUiPacketRefreshAt = now
-                    runOnUiThread { showPacket(source, packet) }
+                    runOnUiThread {
+                        if (!listening) return@runOnUiThread
+                        showPacket(source, packet)
+                    }
                 }
             },
             onInvalidPacket = { source, length ->
