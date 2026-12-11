@@ -35,6 +35,10 @@ This report describes a cleaned **release candidate**. It does not claim that ev
 - Removed duplicate branding artwork; retained the launcher-branding exports.
 - Documented that UDP packets are unauthenticated and unencrypted and should only be used on a trusted local network.
 
+## Maintainer validation after the initial audit
+
+After the initial audit environment checks, the maintainer ran `./gradlew clean testDebugUnitTest assembleDebug` locally and reported `BUILD SUCCESSFUL`, then tested the Android and physical 3DS components successfully. The test results above describe what this audit container could run; they do not invalidate the later local build and hardware report. The additional edits on the `release-prep` branch (UDP session tracking, shutdown guards and new regression tests) still require a fresh local build and CI run.
+
 ## Test results in this audit environment
 
 | Check | Result |
@@ -76,4 +80,4 @@ The standalone Kotlin harness compiles and executes the protocol and HID encoder
 
 The user's Xiaomi Android 15 test showed that EventHub created `WAWIctrl Gamepad`, while the app's eight-second InputManager name check did not activate. The same capture showed many orphaned Shizuku UserService processes (`com.wiwi.wawictrl.android:hid` and the legacy `com.wiwi.controller3ds:hid`). Inspection found that `IHidUserService.aidl` declared `destroy()` as an ordinary AIDL transaction. Shizuku requires the reserved transaction ID `16777114` in AIDL so that `unbindUserService(..., true)` can invoke the service's cleanup and terminate its process. This candidate now uses that ID, increments the Shizuku UserService version from 2 to 3, and increments the Android app version to 0.7.2 (versionCode 9).
 
-This is a source-level correction. It has not yet been confirmed on the user's Xiaomi device. Rebooting the phone is recommended before testing the new APK to clear the already-orphaned processes and stale virtual UHID devices.
+The maintainer subsequently confirmed that the 0.7.2 APK works on the Xiaomi Android 15 (API 35) device: Shizuku HID starts, Android enumerates `WAWIctrl Gamepad`, the HID service process remains active during use, and the controller functions alongside the physical 3DS. This field test confirms the reported device only; it is not a compatibility guarantee for other ROMs.
