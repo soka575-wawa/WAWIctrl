@@ -23,7 +23,7 @@ This report describes a cleaned **release candidate**. It does not claim that ev
 
 - Removed compiled `.3dsx`, `.cia`, `.elf`, `.smdh` files and the generated `build/` directory. These are release artifacts, not source files.
 - Replaced a machine/network-specific initial target address with the documented example `192.168.1.100`.
-- Aligned the CIA version in the Makefile with the Android app and documentation at `0.7.1`.
+- Aligned the CIA version in the Makefile with Android `0.7.2`. The 3DS README also identifies version `0.7.2`.
 - Updated the Python receiver to send `3DCA` acknowledgements as well as decode `3DCP` packets. It validates the requested UDP port.
 - Added tests for packet decoding, invalid packet rejection, and ACK encoding/sequence wrapping.
 
@@ -37,7 +37,11 @@ This report describes a cleaned **release candidate**. It does not claim that ev
 
 ## Maintainer validation after the initial audit
 
-After the initial audit environment checks, the maintainer ran `./gradlew clean testDebugUnitTest assembleDebug` locally and reported `BUILD SUCCESSFUL`, then tested the Android and physical 3DS components successfully. The test results above describe what this audit container could run; they do not invalidate the later local build and hardware report. The additional edits on the `release-prep` branch (UDP session tracking, shutdown guards and new regression tests) still require a fresh local build and CI run.
+After the initial audit environment checks, the maintainer ran `./gradlew clean testDebugUnitTest assembleDebug` locally and reported `BUILD SUCCESSFUL`, then tested the Android and physical 3DS components successfully. The test results above describe what this audit container could run; they do not invalidate the later local build and hardware report. The `release-prep` branch adds UDP sender-endpoint session tracking, Android shutdown guards, volatile lifecycle flags, and six UDP sequence regression tests. GitHub Actions passed Python tests, Android unit tests, and debug APK compilation for these code changes; a physical-device regression test is still required.
+
+## Release-prep branch CI verification
+
+GitHub Actions completed successfully for commit `bbe8ea0dfb2bc72775a580903ccc706a2d5c3137`: Python diagnostic receiver tests and syntax checks passed, Android unit tests passed, and `assembleDebug` succeeded. The later `6464e8ce78468efb58a6aa285c5488863a72a2fe` commit updated protocol documentation only. CI does not compile the Nintendo 3DS C target; a local devkitPro build and post-change hardware regression test remain necessary.
 
 ## Test results in this audit environment
 
@@ -51,16 +55,17 @@ After the initial audit environment checks, the maintainer ran `./gradlew clean 
 | 3DS native build | Not run: devkitPro/devkitARM/libctru, `makerom`, and `bannertool` are not installed here |
 | Hardware compatibility matrix | Not run in this environment |
 
-The standalone Kotlin harness compiles and executes the protocol and HID encoder source with a small test-only stub for the Android preferences class. It is useful verification of those pure Kotlin units, but it is **not** a substitute for Gradle/Android compilation. The CI workflow is included so the full Android build can be checked on GitHub-hosted runners.
+The standalone Kotlin harness compiles and executes the protocol and HID encoder source with a small test-only stub for the Android preferences class. It is useful verification of those pure Kotlin units, but it is **not** a substitute for Gradle/Android compilation. The root-level CI workflow now runs from GitHub Actions. Its initial Android setup failed because the old setup action attempted to install the retired `tools` SDK package; updating to `android-actions/setup-android@v4` resolved that setup error.
 
 ## Items required before a public release
 
 1. **Choose and add an open-source license.** None has been selected in this candidate. Until a `LICENSE` file is added, do not present the repository as licensed for public reuse.
-2. **Choose a unique, stable 3DS CIA Title ID.** `3ds/assets/WAWIctrl.rsf` still contains a development ID (`0xF0A01`). Verify it does not collide before distributing a CIA.
-3. **Run CI successfully on GitHub.** The Android Gradle build and tests could not be executed in this offline audit environment.
-4. **Build with devkitPro and test on physical hardware.** At minimum test Homebrew Launcher `.3dsx`, CIA installation/launch/close, UDP reconnects, input mapping, sleep/wake, and SD-card settings migration.
+2. **Finish local Title ID verification.** `UniqueId: 0xF0A01` (full ID `000400000F0A0100`) was not found in the public TID-DB homebrew or NUS title lists checked on 11 December 2026. That is not a global or console-local guarantee; check the current homebrew ID generator and the target console's installed titles before release, then keep the ID stable.
+3. **Keep CI green on the public default branch.** GitHub Actions passed on `release-prep`: Python protocol tests and syntax checks, Android unit tests, and debug APK compilation. Re-check after merging into the public repository.
+4. **Rebuild and re-test the release-prep branch on hardware.** The maintainer already tested the original 0.7.2 Android/3DS pair successfully. After pulling this branch, rebuild `.3dsx` and CIA with devkitPro, then verify launch/close, immediate 3DS restart/reconnect, input mapping, sleep/wake, and settings migration.
 5. **Test a representative Android matrix.** Test at least one stock ROM and each intended custom ROM family, with Shizuku and `/system/bin/hid`; test supported Android versions and actual target games. Keyboard mode must be tested separately because it relies on app-provided `InputConnection` support.
-6. **Attach only tested release binaries** (APK, 3DSX, CIA) to a GitHub Release. Do not restore compiled files to the source tree.
+6. **Finish the custom 3DS banner and audio later.** The current `banner.png` and `banner.wav` are provisional; replace them before the polished CIA release. This is a presentation task, not a blocker for source review.
+7. **Attach only tested release binaries** (APK, 3DSX, CIA) to a GitHub Release. Do not restore compiled files to the source tree.
 
 ## Known design limitations
 
