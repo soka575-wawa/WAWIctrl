@@ -10,7 +10,7 @@ TOPDIR ?= $(CURDIR)
 
 TARGET := WAWIctrl
 APP_TITLE := WAWIctrl for 3DS
-APP_AUTHOR := WAWIctrl
+APP_AUTHOR := soka575-wawa
 APP_DESCRIPTION := UDP gamepad controller for Android
 ICON := assets/icon.png
 APP_ICON := $(TOPDIR)/$(ICON)
