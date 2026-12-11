@@ -11,8 +11,26 @@ WAWIctrl's GPL license does not replace or relicense them.
 - Version: 2.7.0
 - License: Custom permissive license (identified upstream as `custom`).
 - Use: Nintendo 3DS homebrew development.
-- The upstream license terms apply. Consult the libctru distribution for
-  the complete license text.
+The complete upstream license notice follows:
+
+> This software is provided 'as-is', without any express or implied
+> warranty. In no event will the authors be held liable for any
+> damages arising from the use of this software.
+>
+> Permission is granted to anyone to use this software for any
+> purpose, including commercial applications, and to alter it and
+> redistribute it freely, subject to the following restrictions:
+>
+> 1. The origin of this software must not be misrepresented; you
+>    must not claim that you wrote the original software. If you use
+>    this software in a product, an acknowledgment in the product
+>    documentation would be appreciated but is not required.
+> 2. Altered source versions must be plainly marked as such, and
+>    must not be misrepresented as being the original software.
+> 3. This notice may not be removed or altered from any source
+>    distribution.
+
+Source: https://github.com/devkitPro/libctru/blob/v2.7.0/README.md
 
 ## Android runtime dependencies
 
