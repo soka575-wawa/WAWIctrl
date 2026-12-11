@@ -920,7 +920,9 @@ class MainActivity : Activity() {
                     startControllerStatusService()
                 }
             },
-            onPacket = { source, packet ->
+            onPacket = packetCallback@{ source, packet ->
+                // A datagram may already be in flight while stopReceiver()/onDestroy() runs.
+                if (!listening) return@packetCallback
                 neutralSentForDisconnect = false
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (lastPacketAt > 0L) lastInterPacketIntervalMs = (now - lastPacketAt).coerceAtLeast(0L)
