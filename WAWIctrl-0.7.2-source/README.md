@@ -66,7 +66,7 @@ The Android unit tests cover packet decoding, ACK encoding, HID button placement
 
 - Build outputs, debug APKs, CI intermediates, personal SDK paths and local IDE state are intentionally excluded from source control. Attach tested APK/3DSX/CIA files to a GitHub Release instead of committing generated build folders.
 - The 3DS CIA uses `UniqueId: 0xF0A01` (full Title ID `000400000F0A0100`). This identifier did not appear in the public TID-DB homebrew or NUS title lists checked on 11 December 2026, but that is not a guarantee of global uniqueness. Check it against the target console's installed titles and the current homebrew Title ID database before distributing a CIA; keep the chosen ID stable across updates.
-- **No open-source license has been selected yet.** Until the maintainer chooses and adds a `LICENSE` file, people should not assume they have permission to redistribute or modify the source. Choose the license before making the repository public.
+- **License: GNU General Public License v3.0 or later (`GPL-3.0-or-later`).** See the repository-root [`LICENSE`](../LICENSE) file. Contributions and distributed modified versions must comply with the GPL.
 
 ## Languages
 
