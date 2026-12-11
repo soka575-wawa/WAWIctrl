@@ -952,6 +952,7 @@ class MainActivity : Activity() {
             },
             onStalePacket = { _, _ ->
                 runOnUiThread {
+                    if (!listening) return@runOnUiThread
                     staleCount++
                     staleCountView.text = staleCount.toString()
                 }
