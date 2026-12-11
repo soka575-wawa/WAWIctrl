@@ -2,7 +2,7 @@
 
 **Use a Nintendo 3DS as a wireless controller for an Android device.** WAWIctrl is a two-part homebrew project: the 3DS reads its physical controls and sends them over the local network; the Android app receives those inputs and can expose them as a virtual HID gamepad or a keyboard input method.
 
-> **Status:** experimental, community-ready source candidate. The source has been cleaned and static/unit tests have been added, but the Android and 3DS builds still need to be rebuilt and tested on real hardware before tagging a public release. Compatibility with every Android ROM or game is not claimed.
+> **Status:** WAWIctrl 0.7.2 has been tested by the maintainer with a physical Nintendo 3DS and a Xiaomi device running Android 15 (API 35), including the Shizuku HID gamepad path. This confirms that test setup, not universal compatibility. The `release-prep` branch contains additional lifecycle and UDP-session changes that still need a fresh build and regression test. Compatibility with other Android ROMs and games is not claimed.
 
 ## What it does
 
@@ -65,7 +65,7 @@ The Android unit tests cover packet decoding, ACK encoding, HID button placement
 ## Release and licensing notes
 
 - Build outputs, debug APKs, CI intermediates, personal SDK paths and local IDE state are intentionally excluded from source control. Attach tested APK/3DSX/CIA files to a GitHub Release instead of committing generated build folders.
-- The 3DS CIA title ID in `3ds/assets/WAWIctrl.rsf` is currently a development value. Confirm a unique ID before distributing a prebuilt CIA; each fork/distributor must avoid title-ID collisions and keep its ID stable across updates.
+- The 3DS CIA uses `UniqueId: 0xF0A01` (full Title ID `000400000F0A0100`). This identifier did not appear in the public TID-DB homebrew or NUS title lists checked on 11 December 2026, but that is not a guarantee of global uniqueness. Check it against the target console's installed titles and the current homebrew Title ID database before distributing a CIA; keep the chosen ID stable across updates.
 - **No open-source license has been selected yet.** Until the maintainer chooses and adds a `LICENSE` file, people should not assume they have permission to redistribute or modify the source. Choose the license before making the repository public.
 
 ## Languages
