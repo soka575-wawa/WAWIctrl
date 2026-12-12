@@ -7,12 +7,39 @@ android {
     namespace = "com.wiwi.wawictrl.android"
     compileSdk = 35
 
+    val releaseStoreFile = providers.gradleProperty("WAWICTRL_STORE_FILE").orNull
+    val releaseStorePassword = providers.gradleProperty("WAWICTRL_STORE_PASSWORD").orNull
+    val releaseKeyAlias = providers.gradleProperty("WAWICTRL_KEY_ALIAS").orNull
+    val releaseKeyPassword = providers.gradleProperty("WAWICTRL_KEY_PASSWORD").orNull
+    val releaseSigningConfigured = listOf(
+        releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword
+    ).all { !it.isNullOrBlank() }
+
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword!!
+                keyAlias = releaseKeyAlias!!
+                keyPassword = releaseKeyPassword!!
+            }
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
     defaultConfig {
         applicationId = "com.wiwi.wawictrl.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.7.2"
+        versionCode = 10
+        versionName = "1.0.0"
     }
 
     compileOptions {

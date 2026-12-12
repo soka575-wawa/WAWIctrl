@@ -67,9 +67,9 @@ The local JVM tests cover packet decode/ACK encoding and controller-to-HID trans
 ./gradlew testDebugUnitTest
 ```
 
-A device test is still required for Shizuku permissions, `/system/bin/hid`, InputManager enumeration, foreground service behavior and compatibility with actual games. Do not describe the app as universally compatible until it has been tested across multiple Android versions and ROMs.
+Physical testing has verified the Android receiver and HID operation with a Xiaomi device running Android 15 (API 35), and the Shizuku compatibility fallback with an Infinix X6855 running Shizuku 13.6.0. The local JVM tests do not replace device testing. Other Android versions, ROMs and games still require independent compatibility testing.
 
 
-### HID service lifecycle fix (0.7.2 candidate)
+### HID service lifecycle and compatibility fallback
 
-The Shizuku UserService AIDL declares `destroy()` with transaction code `16777114`. This reserved transaction is required by Shizuku to invoke service cleanup and terminate the privileged `:hid` process when the service is unbound. The UserService version is incremented to prevent reuse of instances created by the previous candidate. Device testing is still required on each ROM.
+The Shizuku UserService AIDL declares `destroy()` with transaction code `16777114`. This reserved transaction is required by Shizuku to invoke service cleanup and terminate the privileged `:hid` process when the service is unbound. The UserService version is incremented to prevent reuse of instances created by the previous candidate. The lifecycle fix and compatibility fallback have been tested on the physical configurations documented in the v1.0.0 release notes. Other ROMs still require independent testing.
