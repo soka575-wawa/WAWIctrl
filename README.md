@@ -2,39 +2,60 @@
 
 **Use a Nintendo 3DS as a wireless controller for an Android device.**
 
-WAWIctrl is an open-source project that connects a Nintendo 3DS to an Android device over a local Wi-Fi network. The 3DS sends controller inputs over UDP, while the Android app can expose them as a virtual HID gamepad through Shizuku or as keyboard input through an Android input method.
+WAWIctrl connects a Nintendo 3DS to Android over your local Wi-Fi network. The 3DS sends its button and Circle Pad inputs; the Android app receives them and turns them into gamepad or keyboard input.
 
-## Project status
+## Install and use
 
-Physical testing includes a Nintendo 3DS paired with a Xiaomi device running Android 15 (API 35). The Shizuku compatibility fallback was separately tested successfully on an Infinix X6855 with Shizuku 13.6.0.
+### What you need
+- A Nintendo 3DS that can run homebrew.
+- An Android device running Android 8.0 (API 26) or later.
+- Both devices connected to the same Wi-Fi network or phone hotspot. The network must allow the devices to communicate with each other.
 
-Compatibility with other Android devices, ROMs and games is not guaranteed.
+### Install
+1. Download the Android APK and the 3DS version from the [latest release](https://github.com/soka575-wawa/WAWIctrl/releases/latest).
+2. Install `WAWIctrl-Android-1.0.0.apk` on Android.
+3. On the 3DS, install `WAWIctrl.cia` with FBI, or copy `WAWIctrl.3dsx` and `WAWIctrl.smdh` to `sdmc:/3ds/WAWIctrl/` and launch it from Homebrew Launcher.
 
-## Source code
+### Connect the 3DS to Android
+1. Open WAWIctrl on Android. The UDP receiver starts on port **4950** by default. Note the local IP address shown in the app.
+2. In WAWIctrl on the 3DS, set the receiver IP to the Android address and make sure both devices use the same UDP port.
+3. Open the controller on the 3DS. The Android packet counter and the 3DS connection indicator should confirm that they are communicating.
 
-The complete source code is located in [`WAWIctrl-0.7.2-source/`](WAWIctrl-0.7.2-source/).
+### Choose an input mode on Android
 
-## Documentation
+**Virtual Gamepad (HID)**
+- Makes Android see the 3DS as a virtual game controller.
+- Supports A/B/X/Y, L/R, Start/Select, D-pad and Circle Pad.
+- Requires Shizuku to be installed, running and authorized. WAWIctrl first tries its UserService method and automatically tries a compatibility fallback if that startup fails.
+- Also requires an Android ROM that supports `/system/bin/hid`. Compatibility varies by device; root is not required.
 
-- [Main project documentation](WAWIctrl-0.7.2-source/README.md)
-- [Android build and usage instructions](WAWIctrl-0.7.2-source/android/README.md)
-- [Nintendo 3DS build and usage instructions](WAWIctrl-0.7.2-source/3ds/README.md)
-- [UDP protocol specification](WAWIctrl-0.7.2-source/docs/PROTOCOL.md)
-- [Project audit report](WAWIctrl-0.7.2-source/AUDIT_REPORT.md)
+**Keyboard**
+- Sends the 3DS controls as configurable keyboard keys.
+- Enable **WAWIctrl Keyboard** in Android's input-method settings, select it as the active keyboard, and configure the key mappings in WAWIctrl.
+- Does not require Shizuku or root.
+- This is not a hardware gamepad: the game or app must accept input from an Android keyboard/input method. Some games do not.
 
-## Important limitations
+The 3DS touchscreen coordinates are currently sent as connection telemetry; they are not injected as touchscreen gestures on Android.
 
-- Virtual HID gamepad mode requires Shizuku and Android ROM support for `/system/bin/hid`.
-- Keyboard mode depends on the foreground application supporting a compatible input connection.
-- Both devices must be able to communicate over the same local network.
-- UDP traffic is not encrypted or authenticated. Use WAWIctrl only on a trusted network.
+## Compatibility and important notes
 
-## License
+- Gamepad mode may not work on Android ROMs that do not provide or allow `/system/bin/hid`.
+- Keyboard mode depends on the game or app accepting input-method events.
+- Guest Wi-Fi isolation, hotspot client isolation or firewall settings can prevent the devices from communicating.
+- UDP traffic is not encrypted or authenticated. Use WAWIctrl only on a trusted local network.
+- Physical testing has covered a Nintendo 3DS with a Xiaomi device running Android 15, and the Shizuku fallback on an Infinix X6855 with Shizuku 13.6.0. Compatibility with other devices, ROMs and games is not guaranteed.
 
-WAWIctrl is distributed under the **GNU General Public License v3.0 or later**. See [LICENSE](LICENSE).
+## Source code and documentation
 
-## Development and attribution
+The source code is in [`WAWIctrl-0.7.2-source/`](WAWIctrl-0.7.2-source/); the folder retains its original name, but contains the v1.0.0 source.
 
-Most of WAWIctrl's source code was generated with the assistance of AI tools. The maintainer, using the pseudonym **soka575-wawa**, defined the project concept, requirements and direction, and contributed integration, review, debugging, testing and smaller code changes.
+- [Android build and usage](WAWIctrl-0.7.2-source/android/README.md)
+- [Nintendo 3DS build and usage](WAWIctrl-0.7.2-source/3ds/README.md)
+- [UDP protocol](WAWIctrl-0.7.2-source/docs/PROTOCOL.md)
+- [v1.0.0 validation report](WAWIctrl-0.7.2-source/AUDIT_REPORT.md)
 
-AI tools are acknowledged as development tools, not as copyright holders. Third-party components retain their original notices and applicable licenses.
+## License and development
+
+WAWIctrl is licensed under **GNU GPL-3.0-or-later**; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+Most of the source code was generated with AI assistance. The maintainer defined the project and its requirements, and handled integration, review, debugging and testing.
