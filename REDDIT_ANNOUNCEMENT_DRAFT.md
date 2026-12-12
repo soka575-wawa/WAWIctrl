@@ -1,4 +1,4 @@
-# WAWIctrl 0.7.2 — Use a Nintendo 3DS as a wireless Android controller
+# WAWIctrl 1.0.0 — Use a Nintendo 3DS as a wireless Android controller
 
 Hi everyone!
 
@@ -20,7 +20,7 @@ The 3DS sends its physical controls over the local Wi-Fi network, and the Androi
 
 HID compatibility depends on the Android ROM exposing `/system/bin/hid`. Keyboard mode depends on whether the target app accepts input-method events.
 
-The project has been tested with a physical Nintendo 3DS and a Xiaomi device running Android 15. Compatibility with other devices and games is not guaranteed.
+The project has been tested with a physical Nintendo 3DS and Android devices. The Shizuku HID fallback was confirmed working on an Infinix X6855 with Shizuku 13.6.0. Compatibility with other devices, ROMs and games is not guaranteed.
 
 Most of the source code was generated with AI assistance. I defined the project concept, requirements and direction, and handled integration, testing, debugging, review and smaller code changes.
 

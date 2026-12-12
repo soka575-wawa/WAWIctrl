@@ -1,4 +1,4 @@
-# WAWIctrl for Nintendo 3DS 0.7.2
+# WAWIctrl for Nintendo 3DS 1.0.0
 
 Nintendo 3DS homebrew that samples the console's physical controls and sends them to WAWIctrl for Android over UDP.
 
@@ -54,7 +54,7 @@ This generates `WAWIctrl.cia`. Copy it to the SD card and install it with FBI.
 
 ## Banner and audio assets
 
-`assets/banner.png` and `assets/banner.wav` are provisional assets. The custom banner artwork and sound are still pending and can be replaced before the polished public CIA release; this does not affect the UDP protocol or Android app.
+`assets/banner.png` and `assets/banner.wav` contain the custom banner artwork and audio included with this release.
 
 ## First connection
 
