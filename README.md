@@ -6,9 +6,9 @@ WAWIctrl is an open-source project that connects a Nintendo 3DS to an Android de
 
 ## Project status
 
-Version 0.7.2 has been tested by the maintainer with a physical Nintendo 3DS and a Xiaomi device running Android 15 (API 35), including the Shizuku HID gamepad mode.
+Physical testing includes a Nintendo 3DS paired with a Xiaomi device running Android 15 (API 35). The Shizuku compatibility fallback was separately tested successfully on an Infinix X6855 with Shizuku 13.6.0.
 
-The release-prep branch also includes lifecycle and UDP-session changes tested on that physical setup. These results do not establish universal compatibility with other Android devices, ROMs or games.
+Compatibility with other Android devices, ROMs and games is not guaranteed.
 
 ## Source code
 
