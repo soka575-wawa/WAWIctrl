@@ -36,16 +36,22 @@ it is unavailable; the preferred UserService backend remains unaffected.
   Transsion OS with Shizuku 13.6.0; the reporter says 13.5.4 works.
 - WAWIctrl was physically tested with Shizuku 13.5.4 on the Infinix X6855 and
   the virtual HID gamepad worked.
-- The same WAWIctrl build was tested with Shizuku 13.6.0 on a Redmi Note 13.
-- The new remote-process fallback is a compatibility implementation and must
-  still be physically tested on the Infinix X6855 with Shizuku 13.6.0 before
-  claiming that this combination is fixed.
+- The earlier WAWIctrl build was tested with Shizuku 13.6.0 on a Redmi Note 13.
+- **2026-12-12:** the remote-process fallback was physically tested on the
+  Infinix X6855 with Shizuku 13.6.0. The user confirmed that the virtual HID
+  gamepad works correctly with this combination.
+- GitHub Actions passed the 3DS diagnostic protocol tests, Android unit tests,
+  and Android debug APK build for the tested fallback commit.
 
-## Required regression tests
+## Remaining hardware regression tests
 
-1. Infinix X6855 + Shizuku 13.6.0: UserService should time out and fallback
-   should register the virtual HID gamepad.
-2. Infinix X6855 + Shizuku 13.5.4: UserService should still start normally.
-3. Redmi Note 13 + Shizuku 13.6.0: UserService should still start normally.
-4. On both backends, verify button reports, D-pad hat values, analog axes,
-   disconnect handling, and clean unregister when stopping WAWIctrl.
+1. Infinix X6855 + Shizuku 13.5.4: verify the current branch still uses
+   UserService successfully.
+2. Redmi Note 13 + Shizuku 13.6.0: verify the current branch still uses
+   UserService successfully.
+3. On both backends, verify button reports, D-pad hat values, analog axes,
+   background/reconnect behavior, disconnect handling, and clean unregister
+   when stopping WAWIctrl.
+
+The Infinix + Shizuku 13.6.0 fallback test is complete; the two regression
+combinations above have not yet been repeated on this branch.
