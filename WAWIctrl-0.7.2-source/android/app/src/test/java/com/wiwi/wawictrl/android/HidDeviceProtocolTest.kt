@@ -13,7 +13,7 @@ class HidDeviceProtocolTest {
         assertTrue(command.contains("WAWIctrl Gamepad"))
         assertTrue(command.contains("0x18d1"))
         assertTrue(command.contains("0x3d01"))
-        assertTrue(command.contains("0x05,0x1"))
+        assertTrue(command.contains("0x5,0x1"))
     }
 
     @Test
