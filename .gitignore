@@ -1,4 +1,41 @@
+# Android Studio / IntelliJ
+.idea/
+*.iml
 
-# Archivos locales de auditoría y copias de trabajo
+# Gradle and generated build output
+.gradle/
+**/build/
+
+# Local Android SDK configuration
+local.properties
+
+# Signing material and private credentials (never commit these)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Generated release/build binaries
+*.apk
+*.aab
+*.cia
+*.3dsx
+*.elf
+*.smdh
+
+# Operating-system files
+.DS_Store
+Thumbs.db
+
+# Local audit archives and working copies
 todo2.zip
 WAWIctrl-0.7.2-audit.zip
