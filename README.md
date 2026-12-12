@@ -18,7 +18,7 @@ WAWIctrl connects a Nintendo 3DS to Android over your local Wi-Fi network. The 3
 
 ### Connect the 3DS to Android
 1. Open WAWIctrl on Android. The UDP receiver starts on port **4950** by default. Note the local IP address shown in the app.
-2. In WAWIctrl on the 3DS, set the receiver IP to the Android address and make sure both devices use the same UDP port.
+2. In WAWIctrl on the 3DS, set the receiver IP to the Android address (the default IP-change shortcut is **L + R + D-pad Up + X + Start + Select**) and make sure both devices use the same UDP port.
 3. Open the controller on the 3DS. The Android packet counter and the 3DS connection indicator should confirm that they are communicating.
 
 ### Choose an input mode on Android
