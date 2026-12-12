@@ -6,6 +6,7 @@ import java.io.BufferedWriter
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.lang.reflect.InvocationTargetException
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -28,7 +29,7 @@ internal class ShizukuRemoteProcessHidController {
     @Synchronized
     fun startDevice(): String {
         val existing = hidProcess
-        if (existing != null && existing.isAlive) {
+        if (existing != null && isRemoteProcessAlive(existing)) {
             return "El proceso HID ya está iniciado."
         }
 
@@ -46,7 +47,7 @@ internal class ShizukuRemoteProcessHidController {
         writer.flush()
 
         Thread.sleep(350)
-        if (!process.isAlive) {
+        if (!isRemoteProcessAlive(process)) {
             hidWriter = null
             hidProcess = null
             throw IllegalStateException(
@@ -118,12 +119,71 @@ internal class ShizukuRemoteProcessHidController {
     fun sendReport(report: ByteArray) {
         val process = hidProcess
         val writer = hidWriter
-        if (process == null || !process.isAlive || writer == null) {
+        if (process == null || !isRemoteProcessAlive(process) || writer == null) {
             throw IllegalStateException("El dispositivo HID remoto no está activo.")
         }
         writer.write(HidDeviceProtocol.reportCommand(report))
         writer.newLine()
         writer.flush()
+    }
+
+    /**
+     * Query ShizukuRemoteProcess through its explicit remote-binder methods.
+     * The inherited Process helpers call exitValue(), which can propagate
+     * "process hasn't exited" across Binder instead of returning local state.
+     */
+    private fun isRemoteProcessAlive(process: Process): Boolean {
+        return invokeRemoteProcessMethod(
+            process,
+            "alive",
+            emptyArray(),
+            emptyArray()
+        ) as? Boolean ?: throw IllegalStateException(
+            "Shizuku no devolvió un estado válido para el proceso remoto."
+        )
+    }
+
+    private fun waitForRemoteProcess(
+        process: Process,
+        timeout: Long,
+        unit: TimeUnit
+    ): Boolean {
+        return invokeRemoteProcessMethod(
+            process,
+            "waitForTimeout",
+            arrayOf(java.lang.Long.TYPE, TimeUnit::class.java),
+            arrayOf(timeout, unit)
+        ) as? Boolean ?: throw IllegalStateException(
+            "Shizuku no devolvió un resultado válido al esperar el proceso remoto."
+        )
+    }
+
+    private fun invokeRemoteProcessMethod(
+        process: Process,
+        methodName: String,
+        parameterTypes: Array<Class<*>>,
+        arguments: Array<Any>
+    ): Any? {
+        try {
+            val method = process.javaClass.getMethod(methodName, *parameterTypes)
+            return method.invoke(process, *arguments)
+        } catch (e: InvocationTargetException) {
+            val cause = e.targetException ?: e
+            throw IllegalStateException(
+                "Falló la operación $methodName del proceso remoto de Shizuku: ${cause.message ?: cause.javaClass.simpleName}",
+                cause
+            )
+        } catch (e: ReflectiveOperationException) {
+            throw IllegalStateException(
+                "La implementación de Shizuku no ofrece la operación remota $methodName.",
+                e
+            )
+        } catch (e: SecurityException) {
+            throw IllegalStateException(
+                "Android bloqueó el acceso a la operación remota $methodName.",
+                e
+            )
+        }
     }
 
     @Synchronized
@@ -138,13 +198,13 @@ internal class ShizukuRemoteProcessHidController {
         } catch (_: Exception) {
         }
         try {
-            if (process != null && !process.waitFor(1500, TimeUnit.MILLISECONDS)) {
+            if (process != null && !waitForRemoteProcess(process, 1500, TimeUnit.MILLISECONDS)) {
                 process.destroy()
-                if (!process.waitFor(500, TimeUnit.MILLISECONDS)) process.destroyForcibly()
+                waitForRemoteProcess(process, 500, TimeUnit.MILLISECONDS)
             }
         } catch (_: Exception) {
             try {
-                process?.destroyForcibly()
+                process?.destroy()
             } catch (_: Exception) {
             }
         }
