@@ -122,6 +122,8 @@ class MainActivity : Activity() {
         "Versión de Shizuku no compatible. Actualízala." to "This Shizuku version is not supported. Update it.",
         "Solicitando permiso de Shizuku…" to "Requesting Shizuku permission…",
         "Conectando con el servicio privilegiado…" to "Connecting to privileged service…",
+        "UserService no respondió; probando proceso remoto…" to "UserService did not respond; trying the remote-process fallback…",
+        "Probando vía alternativa de Shizuku…" to "Trying the Shizuku fallback…",
         "SHIZUKU: conexión inválida" to "SHIZUKU: invalid connection",
         "SHIZUKU: permiso denegado" to "SHIZUKU: permission denied",
         "SHIZUKU: servicio desconectado" to "SHIZUKU: service disconnected",
@@ -285,6 +287,7 @@ class MainActivity : Activity() {
     @Volatile private var controlMode = ControlMode.GAMEPAD
 
     @Volatile private var hidService: IHidUserService? = null
+    @Volatile private var hidRemoteProcessController: ShizukuRemoteProcessHidController? = null
     @Volatile private var hidActive = false
     private var hidStarting = false
     @Volatile private var hidBound = false
@@ -298,6 +301,11 @@ class MainActivity : Activity() {
     private val hidRegistrationTimeout = Runnable {
         if (hidWaitingForDevice && !hidActive) {
             stopHidController("ERROR HID: Android no enumeró el mando en 8 segundos.")
+        }
+    }
+    private val hidUserServiceBindTimeout = Runnable {
+        if (hidStarting && hidBound && hidService == null && hidRemoteProcessController == null) {
+            startRemoteProcessFallback("UserService no respondió durante el inicio.")
         }
     }
     private val hidInputDeviceListener = object : InputManager.InputDeviceListener {
@@ -329,6 +337,21 @@ class MainActivity : Activity() {
 
     private val hidServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            mainHandler.removeCallbacks(hidUserServiceBindTimeout)
+
+            // A late UserService callback must not start a second HID device after
+            // the remote-process fallback has already taken over.
+            if (hidRemoteProcessController != null || !hidStarting) {
+                try {
+                    if (Shizuku.pingBinder()) {
+                        Shizuku.unbindUserService(hidUserServiceArgs, this, true)
+                    }
+                } catch (_: Exception) {
+                }
+                hidBound = false
+                return
+            }
+
             if (binder == null || !binder.pingBinder()) {
                 stopHidController("SHIZUKU: conexión inválida")
                 return
@@ -339,7 +362,7 @@ class MainActivity : Activity() {
                 try {
                     val result = remote.startDevice()
                     runOnUiThread {
-                        if (!hidActive) {
+                        if (!hidActive && hidRemoteProcessController == null) {
                             setHidStatus("HID: $result", muted = true)
                             handleHidInputDeviceUpdate()
                             if (hidWaitingForDevice && !hidActive) {
@@ -350,22 +373,36 @@ class MainActivity : Activity() {
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
-                        stopHidController("ERROR HID: ${e.message ?: e.javaClass.simpleName}")
+                        if (hidRemoteProcessController == null && Shizuku.pingBinder()) {
+                            hidService = null
+                            startRemoteProcessFallback(
+                                "UserService no pudo inicializar HID: ${e.message ?: e.javaClass.simpleName}"
+                            )
+                        } else {
+                            stopHidController("ERROR HID: ${e.message ?: e.javaClass.simpleName}")
+                        }
                     }
                 }
             }, "3DS-HID-Register").start()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
+            val shouldFallback = hidBound && hidRemoteProcessController == null
             hidService = null
             hidActive = false
-            hidStarting = false
+            hidStarting = shouldFallback
             hidWaitingForDevice = false
+            hidBound = false
+            mainHandler.removeCallbacks(hidUserServiceBindTimeout)
             mainHandler.removeCallbacks(hidRegistrationTimeout)
             unregisterHidInputListener()
             runOnUiThread {
-                if (::hidButton.isInitialized) hidButton.text = tr("CONECTAR MANDO VIRTUAL")
-                setHidStatus("SHIZUKU: servicio desconectado", muted = true)
+                if (shouldFallback && Shizuku.pingBinder()) {
+                    startRemoteProcessFallback("UserService se desconectó.")
+                } else {
+                    if (::hidButton.isInitialized) hidButton.text = tr("CONECTAR MANDO VIRTUAL")
+                    setHidStatus("SHIZUKU: servicio desconectado", muted = true)
+                }
             }
         }
     }
@@ -1050,18 +1087,92 @@ class MainActivity : Activity() {
             hidWaitingForDevice = true
             hidBound = true
             Shizuku.bindUserService(hidUserServiceArgs, hidServiceConnection)
+            mainHandler.removeCallbacks(hidUserServiceBindTimeout)
+            mainHandler.postDelayed(hidUserServiceBindTimeout, 7_000L)
         } catch (e: Exception) {
             hidBound = false
             hidStarting = false
             hidWaitingForDevice = false
             unregisterHidInputListener()
-            setHidStatus("No se pudo conectar con Shizuku: ${e.message ?: e.javaClass.simpleName}", muted = true)
+            startRemoteProcessFallback(
+                "No se pudo enlazar UserService: ${e.message ?: e.javaClass.simpleName}"
+            )
         }
     }
 
+    private fun startRemoteProcessFallback(reason: String) {
+        mainHandler.removeCallbacks(hidUserServiceBindTimeout)
+        if (hidRemoteProcessController != null) return
+
+        if (!Shizuku.pingBinder()) {
+            stopHidController("SHIZUKU: se perdió la conexión antes del proceso remoto.")
+            return
+        }
+        try {
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                stopHidController("SHIZUKU: permiso no disponible para el proceso remoto.")
+                return
+            }
+            registerHidInputListener()
+        } catch (e: Exception) {
+            stopHidController("ERROR HID: no se pudo preparar el proceso remoto: ${e.message}")
+            return
+        }
+
+        hidStarting = true
+        hidActive = false
+        hidWaitingForDevice = true
+        setHidStatus("UserService no respondió; probando proceso remoto…", muted = true)
+
+        val controller = ShizukuRemoteProcessHidController()
+        hidRemoteProcessController = controller
+        Thread({
+            try {
+                val result = controller.startDevice()
+                runOnUiThread {
+                    if (hidRemoteProcessController !== controller) {
+                        controller.stopDevice()
+                        return@runOnUiThread
+                    }
+                    if (!hidActive) {
+                        setHidStatus("HID: proceso remoto iniciado. $result", muted = true)
+                        handleHidInputDeviceUpdate()
+                        if (hidWaitingForDevice && !hidActive) {
+                            mainHandler.removeCallbacks(hidRegistrationTimeout)
+                            mainHandler.postDelayed(hidRegistrationTimeout, 8_000L)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                controller.stopDevice()
+                runOnUiThread {
+                    if (hidRemoteProcessController === controller) {
+                        hidRemoteProcessController = null
+                        stopHidController(
+                            "ERROR HID: fallaron UserService y el proceso remoto ($reason): ${e.message ?: e.javaClass.simpleName}"
+                        )
+                    }
+                }
+            }
+        }, "3DS-HID-RemoteProcess").start()
+    }
+
     private fun sendHidReport(report: ByteArray) {
-        val remote = hidService ?: return
         if (!hidActive) return
+
+        val remoteProcess = hidRemoteProcessController
+        if (remoteProcess != null) {
+            try {
+                remoteProcess.sendReport(report)
+            } catch (e: Exception) {
+                runOnUiThread {
+                    stopHidController("HID: se perdió el proceso remoto: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+            return
+        }
+
+        val remote = hidService ?: return
         try {
             remote.sendReport(report)
         } catch (_: RemoteException) {
@@ -1079,42 +1190,59 @@ class MainActivity : Activity() {
         hidStarting = false
         hidActive = false
         hidWaitingForDevice = false
+        mainHandler.removeCallbacks(hidUserServiceBindTimeout)
         mainHandler.removeCallbacks(hidRegistrationTimeout)
         unregisterHidInputListener()
         setHidStatus("Deteniendo mando virtual…", muted = true)
-        hidButton.text = tr("CONECTAR MANDO VIRTUAL")
+        if (::hidButton.isInitialized) hidButton.text = tr("CONECTAR MANDO VIRTUAL")
+
         val remote = hidService
         hidService = null
+        val remoteProcess = hidRemoteProcessController
+        hidRemoteProcessController = null
+        val hadUserServiceBinding = hidBound
+        hidBound = false
+
         Thread({
             try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
             try { remote?.stopDevice() } catch (_: Exception) {}
+            try { remoteProcess?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
+            try { remoteProcess?.stopDevice() } catch (_: Exception) {}
             try {
-                if (Shizuku.pingBinder() && hidBound) {
+                if (Shizuku.pingBinder() && hadUserServiceBinding) {
                     Shizuku.unbindUserService(hidUserServiceArgs, hidServiceConnection, true)
                 }
             } catch (_: Exception) {
             }
-            hidBound = false
             runOnUiThread { setHidStatus(finalStatus, muted = true) }
         }, "3DS-HID-Stop").start()
     }
 
     private fun cleanupHidController() {
         hidWaitingForDevice = false
+        hidStarting = false
+        mainHandler.removeCallbacks(hidUserServiceBindTimeout)
         mainHandler.removeCallbacks(hidRegistrationTimeout)
         unregisterHidInputListener()
+
         val remote = hidService
         hidService = null
+        val remoteProcess = hidRemoteProcessController
+        hidRemoteProcessController = null
         hidActive = false
+        val hadUserServiceBinding = hidBound
+        hidBound = false
+
         try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
         try { remote?.stopDevice() } catch (_: Exception) {}
+        try { remoteProcess?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
+        try { remoteProcess?.stopDevice() } catch (_: Exception) {}
         try {
-            if (Shizuku.pingBinder() && hidBound) {
+            if (Shizuku.pingBinder() && hadUserServiceBinding) {
                 Shizuku.unbindUserService(hidUserServiceArgs, hidServiceConnection, true)
             }
         } catch (_: Exception) {
         }
-        hidBound = false
     }
 
     private fun registerHidInputListener() {
