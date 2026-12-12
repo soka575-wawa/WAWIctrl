@@ -353,7 +353,7 @@ class MainActivity : Activity() {
             }
 
             if (binder == null || !binder.pingBinder()) {
-                stopHidController("SHIZUKU: conexión inválida")
+                startRemoteProcessFallback("Shizuku devolvió una conexión UserService inválida.")
                 return
             }
             val remote = IHidUserService.Stub.asInterface(binder)
@@ -372,6 +372,7 @@ class MainActivity : Activity() {
                         }
                     }
                 } catch (e: Exception) {
+                    try { remote.stopDevice() } catch (_: Exception) {}
                     runOnUiThread {
                         if (hidRemoteProcessController == null && Shizuku.pingBinder()) {
                             hidService = null
@@ -1178,8 +1179,13 @@ class MainActivity : Activity() {
         } catch (_: RemoteException) {
             hidActive = false
             runOnUiThread {
-                if (::hidButton.isInitialized) hidButton.text = tr("CONECTAR MANDO VIRTUAL")
-                setHidStatus("HID: se perdió la conexión con Shizuku", muted = true)
+                hidService = null
+                if (Shizuku.pingBinder()) {
+                    startRemoteProcessFallback("Se perdió el binder del UserService mientras el mando estaba activo.")
+                } else {
+                    if (::hidButton.isInitialized) hidButton.text = tr("CONECTAR MANDO VIRTUAL")
+                    setHidStatus("HID: se perdió la conexión con Shizuku", muted = true)
+                }
             }
         } catch (_: Exception) {
             // The connection/status callback reports the failure; avoid interrupting UDP reception.
