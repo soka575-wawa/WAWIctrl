@@ -48,3 +48,10 @@ jobs:
       - name: Build debug APK
         working-directory: WAWIctrl-0.7.2-source/android
         run: ./gradlew assembleDebug --no-daemon
+      - name: Upload debug APK for device testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: wawictrl-shizuku-fallback-debug
+          path: WAWIctrl-0.7.2-source/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
