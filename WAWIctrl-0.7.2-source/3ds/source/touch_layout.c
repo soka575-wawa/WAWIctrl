@@ -20,6 +20,42 @@ static const TouchLayoutControl *find_control(
     return NULL;
 }
 
+
+static bool control_rectangles_overlap(
+    const TouchLayoutControl *a,
+    const TouchLayoutControl *b
+) {
+    if (!a || !b || !a->visible || !b->visible) return false;
+    return (unsigned int)a->x < (unsigned int)b->x + b->w &&
+           (unsigned int)b->x < (unsigned int)a->x + a->w &&
+           (unsigned int)a->y < (unsigned int)b->y + b->h &&
+           (unsigned int)b->y < (unsigned int)a->y + a->h;
+}
+
+static bool layout_has_visible_overlaps(const TouchLayout *layout) {
+    if (!layout) return false;
+    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+        for (unsigned int j = i + 1; j < TOUCH_LAYOUT_CONTROL_COUNT; ++j) {
+            if (control_rectangles_overlap(&layout->controls[i], &layout->controls[j])) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static void repair_overlapping_layout(TouchLayout *layout) {
+    if (!layout || !layout_has_visible_overlaps(layout)) return;
+    TouchLayout repaired;
+    touch_layout_init_defaults(&repaired);
+    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+        repaired.controls[i].visible = layout->controls[i].visible;
+        repaired.controls[i].mode = layout->controls[i].mode;
+        repaired.controls[i].buttonMask = layout->controls[i].buttonMask;
+    }
+    *layout = repaired;
+}
+
 static bool valid_control(const TouchLayoutControl *control, unsigned int expectedId) {
     if (!control) return false;
     if (control->id != expectedId || control->visible > 1) return false;
@@ -62,7 +98,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
     if (!file) return false;
 
     unsigned int version = 0;
-    if (fscanf(file, "WAWICTRL_LAYOUT %u", &version) != 1 || (version != 1 && version != 2)) {
+    if (fscanf(file, "WAWICTRL_LAYOUT %u", &version) != 1 || version < 1 || version > 3) {
         fclose(file);
         return false;
     }
@@ -121,10 +157,11 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
         }
     }
 
+    repair_overlapping_layout(&loaded);
     *layout = loaded;
 
-    /* Guarda la migración sin perder el resto de las preferencias. */
-    if (version == 1) {
+    /* v3 conserva preferencias y corrige automaticamente solapamientos. */
+    if (version != 3) {
         (void)touch_layout_save(layout, path);
     }
     return true;
@@ -140,7 +177,7 @@ bool touch_layout_save(const TouchLayout *layout, const char *path) {
     FILE *file = fopen(path, "w");
     if (!file) return false;
 
-    bool ok = fprintf(file, "WAWICTRL_LAYOUT 2\n") > 0;
+    bool ok = fprintf(file, "WAWICTRL_LAYOUT 3\n") > 0;
 
     for (unsigned int i = 0; ok && i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         const TouchLayoutControl *control = &layout->controls[i];
@@ -160,6 +197,21 @@ bool touch_layout_save(const TouchLayout *layout, const char *path) {
     return ok;
 }
 
+static void right_stick_geometry(
+    const TouchLayoutControl *control,
+    float *centerX,
+    float *centerY,
+    float *radius
+) {
+    float left = (float)control->x * TOUCH_LAYOUT_CELL_SIZE;
+    float top = (float)control->y * TOUCH_LAYOUT_CELL_SIZE;
+    float width = (float)control->w * TOUCH_LAYOUT_CELL_SIZE;
+    float height = (float)control->h * TOUCH_LAYOUT_CELL_SIZE;
+    *centerX = left + width * 0.5f;
+    *centerY = top + height * 0.5f;
+    *radius = fminf(width, height) * 0.5f;
+}
+
 static bool contains_touch(
     const TouchLayoutControl *control,
     uint16_t touchX,
@@ -171,11 +223,12 @@ static bool contains_touch(
     float height = (float)control->h * TOUCH_LAYOUT_CELL_SIZE;
 
     if (control->id == TOUCH_CONTROL_RIGHT_STICK) {
-        float nx = ((float)touchX - (left + width * 0.5f)) / (width * 0.5f);
-        float ny = ((float)touchY - (top + height * 0.5f)) / (height * 0.5f);
-        return nx * nx + ny * ny <= 1.0f;
+        float centerX, centerY, radius;
+        right_stick_geometry(control, &centerX, &centerY, &radius);
+        float dx = (float)touchX - centerX;
+        float dy = (float)touchY - centerY;
+        return radius > 0.0f && dx * dx + dy * dy <= radius * radius;
     }
-
     return touchX >= left && touchX < left + width &&
            touchY >= top && touchY < top + height;
 }
@@ -230,20 +283,17 @@ void touch_layout_apply(
 
         switch (control->id) {
             case TOUCH_CONTROL_RIGHT_STICK: {
-                float width = (float)control->w * TOUCH_LAYOUT_CELL_SIZE;
-                float height = (float)control->h * TOUCH_LAYOUT_CELL_SIZE;
-                float left = (float)control->x * TOUCH_LAYOUT_CELL_SIZE;
-                float top = (float)control->y * TOUCH_LAYOUT_CELL_SIZE;
+                float centerX, centerY, radius;
+                right_stick_geometry(control, &centerX, &centerY, &radius);
+                if (radius <= 0.0f) break;
 
-                float nx = ((float)touchX - (left + width * 0.5f)) / (width * 0.5f);
-                float ny = ((float)touchY - (top + height * 0.5f)) / (height * 0.5f);
-
+                float nx = ((float)touchX - centerX) / radius;
+                float ny = ((float)touchY - centerY) / radius;
                 float magnitude = sqrtf(nx * nx + ny * ny);
                 if (magnitude > 1.0f) {
                     nx /= magnitude;
                     ny /= magnitude;
                 }
-
                 output->rightStickX = (int16_t)(nx * 156.0f);
                 output->rightStickY = (int16_t)(-ny * 156.0f);
                 break;

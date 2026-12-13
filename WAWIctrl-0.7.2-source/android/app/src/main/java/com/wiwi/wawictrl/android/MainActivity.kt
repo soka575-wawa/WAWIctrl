@@ -149,6 +149,10 @@ class MainActivity : Activity() {
         "aplicado." to "applied.",
         "actual" to "current",
         "IDIOMA" to "LANGUAGE",
+        "IDIOMA Y APARIENCIA" to "LANGUAGE AND APPEARANCE",
+        "IDIOMA: ESPAÑOL" to "LANGUAGE: SPANISH",
+        "IDIOMA: INGLÉS" to "LANGUAGE: ENGLISH",
+        "CAMBIAR COLORES" to "CHANGE COLORS",
         "● SIN 3DS" to "● NO 3DS",
         "● 3DS RECIBIENDO" to "● 3DS RECEIVING",
         "Botón A" to "Button A", "Botón B" to "Button B", "Botón X" to "Button X", "Botón Y" to "Button Y",
@@ -267,6 +271,7 @@ class MainActivity : Activity() {
     private lateinit var touchValueView: TextView
     private lateinit var receiverButton: Button
     private lateinit var modeStatusView: TextView
+    private lateinit var keyboardActionsView: LinearLayout
     private lateinit var gamepadModeButton: Button
     private lateinit var keyboardModeButton: Button
     private lateinit var configureKeyboardButton: Button
@@ -533,7 +538,7 @@ class MainActivity : Activity() {
             insets
         }
 
-        // Encabezado y selector de color fijo en la esquina superior derecha.
+        // Encabezado principal. Idioma y apariencia se gestionan desde Ajustes.
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
@@ -545,36 +550,6 @@ class MainActivity : Activity() {
             setPadding(0, dp(3), 0, 0)
         })
         header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
-        val languageButton = Button(this).apply {
-            text = languageCode.uppercase()
-            textSize = 13f
-            setTextColor(accentColor)
-            setBackground(rounded(cardColor, 18))
-            contentDescription = if (languageCode == "es") tr("Cambiar idioma a ingles") else tr("Cambiar idioma a espanol")
-            minWidth = dp(44)
-            minHeight = dp(48)
-            setPadding(0, 0, 0, 0)
-            setOnClickListener {
-                languageCode = if (languageCode == "es") "en" else "es"
-                getPreferences(MODE_PRIVATE).edit().putString("ui_language", languageCode).apply()
-                buildScreen()
-                if (listening) updateControllerStatusService()
-            }
-        }
-        header.addView(languageButton, LinearLayout.LayoutParams(dp(48), dp(52)).apply { marginStart = dp(8) })
-
-        val themeButton = Button(this).apply {
-            text = "◉"
-            textSize = 21f
-            setTextColor(accentColor)
-            setBackground(rounded(cardColor, 18))
-            contentDescription = tr("Cambiar color del programa")
-            minWidth = dp(48)
-            minHeight = dp(48)
-            setPadding(0, 0, 0, 0)
-            setOnClickListener { showThemePicker() }
-        }
-        header.addView(themeButton, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(10) })
         content.addView(header, verticalParams(bottom = 16))
 
         // Navegación por secciones. Cambiar de sección no detiene UDP ni HID.
@@ -585,6 +560,29 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(sectionTitle("PREFERENCIAS"))
         }
+
+        val appearanceCard = card()
+        appearanceCard.addView(label("IDIOMA Y APARIENCIA", 11f, mutedColor, true))
+        val languageButton = Button(this).apply {
+            text = tr(if (languageCode == "es") "IDIOMA: ESPAÑOL" else "IDIOMA: INGLÉS")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener {
+                languageCode = if (languageCode == "es") "en" else "es"
+                getPreferences(MODE_PRIVATE).edit().putString("ui_language", languageCode).apply()
+                buildScreen()
+                if (listening) updateControllerStatusService()
+            }
+        }
+        appearanceCard.addView(languageButton, verticalParams(top = 7))
+        val themeButton = Button(this).apply {
+            text = tr("CAMBIAR COLORES")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showThemePicker() }
+        }
+        appearanceCard.addView(themeButton, verticalParams(top = 5))
+        settingsPage.addView(appearanceCard, verticalParams(bottom = 12))
 
         val pageContainers = linkedMapOf(
             "connection" to connectionPage,
@@ -700,7 +698,7 @@ class MainActivity : Activity() {
         }
         modeCard.addView(modeStatusView)
 
-        val keyboardActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        keyboardActionsView = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         configureKeyboardButton = Button(this).apply {
             text = "CONFIGURAR"
             setTextColor(Color.WHITE)
@@ -713,9 +711,9 @@ class MainActivity : Activity() {
             setBackground(tintBackground(cardColor, 14))
             setOnClickListener { showKeyboardPicker() }
         }
-        keyboardActions.addView(configureKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
-        keyboardActions.addView(selectKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
-        settingsPage.addView(keyboardActions, verticalParams(top = 6))
+        keyboardActionsView.addView(configureKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
+        keyboardActionsView.addView(selectKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
+        modeCard.addView(keyboardActionsView, verticalParams(top = 6))
 
         mapKeyboardButton = Button(this).apply {
             text = "MAPEAR TECLAS · PERFILES"
@@ -793,7 +791,7 @@ class MainActivity : Activity() {
         connectionPage.addView(ipCard, verticalParams(bottom = 14))
 
         // Estadísticas resumidas: se mantienen separadas del monitor de entradas.
-        content.addView(sectionTitle("ESTADÍSTICAS DE RECEPCIÓN"))
+        diagnosticsPage.addView(sectionTitle("ESTADÍSTICAS DE RECEPCIÓN"))
         val stats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         packetCountView = statCard(stats, "PAQUETES", packetCount.toString())
         invalidCountView = statCard(stats, "INVÁLIDOS", invalidCount.toString())
@@ -1509,6 +1507,7 @@ class MainActivity : Activity() {
             "$setup\nLas teclas se pueden personalizar con MAPEAR TECLAS. Cruceta y Circle Pad comparten asignación."
         })
         modeStatusView.setTextColor(if (isGamepad) mutedColor else activeColor)
+        keyboardActionsView.visibility = if (isGamepad) android.view.View.GONE else android.view.View.VISIBLE
         if (isGamepad) {
             configureKeyboardButton.isEnabled = false
             selectKeyboardButton.isEnabled = false
