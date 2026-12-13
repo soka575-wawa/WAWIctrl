@@ -633,6 +633,7 @@ class MainActivity : Activity() {
             val button = Button(this).apply {
                 text = title
                 textSize = 9f
+                typeface = Typeface.create(typeface, Typeface.BOLD)
                 minWidth = 0
                 minHeight = dp(45)
                 setPadding(dp(2), 0, dp(2), 0)
@@ -757,7 +758,8 @@ class MainActivity : Activity() {
             setCompoundDrawablesRelativeWithIntrinsicBounds(
                 resources.getDrawable(R.drawable.ic_github, getTheme()), null, null, null
             )
-            compoundDrawablePadding = dp(8)
+                        compoundDrawablePadding = dp(10)
+            setPadding(dp(18), paddingTop, dp(18), paddingBottom)
             setOnClickListener {
                 openExternalLink("https://github.com/soka575-wawa/WAWIctrl")
             }
@@ -770,7 +772,8 @@ class MainActivity : Activity() {
             setCompoundDrawablesRelativeWithIntrinsicBounds(
                 resources.getDrawable(R.drawable.ic_instagram, getTheme()), null, null, null
             )
-            compoundDrawablePadding = dp(8)
+                        compoundDrawablePadding = dp(10)
+            setPadding(dp(18), paddingTop, dp(18), paddingBottom)
             setOnClickListener {
                 openExternalLink("https://www.instagram.com/_soka575_/")
             }
