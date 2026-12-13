@@ -1182,10 +1182,9 @@ static void draw_config_tabs(void) {
 static int config_tab_from_touch(const touchPosition *touch) {
     if (!touch || touch->py >= 24 || touch->px >= 320) return -1;
     if (touch->px >= 288) return touch->py < 16 ? -2 : -1;
-    if (touch->px < 36) return -1;
-    if (touch->px < 116) return 0;
-    if (touch->px < 200) return 1;
-    if (touch->px < 284) return 2;
+    if (touch->px >= 36 && touch->px < 116) return 0;
+    if (touch->px >= 120 && touch->px < 200) return 1;
+    if (touch->px >= 204 && touch->px < 284) return 2;
     return -1;
 }
 
@@ -1929,7 +1928,7 @@ int main(int argc, char **argv) {
     snprintf(targetIp, sizeof(targetIp), "%s", normalizedDefault);
     load_saved_ip(targetIp, &targetAddress);
 
-    printf("WAWIctrl for 3DS\n\n");
+    printf("WAWIctrl for Android\n\n");
     printf("%s\n", UI_TEXT("Conectando con la red Wi-Fi guardada...", "Connecting to the saved Wi-Fi network..."));
     printf("%s\n", UI_TEXT("La 3DS debe estar conectada al mismo", "The 3DS must be connected to the same"));
     printf("%s\n\n", UI_TEXT("hotspot que el receptor.", "hotspot as the receiver."));
@@ -2152,10 +2151,14 @@ int main(int argc, char **argv) {
         );
 
         /* Repintar la perilla mientras se mueve y una vez al soltar para centrarla. */
-        if (renderedRightStickActive || touchInput.rightStickActive) {
+        bool nextRightStickActive = controllerMode && touchInput.rightStickActive;
+        if (renderedRightStickActive || nextRightStickActive) {
             bottomUiNeedsRedraw = true;
         }
-        renderedRightStickActive = controllerMode && touchInput.rightStickActive;
+        if (renderedRightStickActive != nextRightStickActive) {
+            forceUiRefresh = true;
+        }
+        renderedRightStickActive = nextRightStickActive;
         renderedRightStickX = renderedRightStickActive ? touchInput.rightStickX : 0;
         renderedRightStickY = renderedRightStickActive ? touchInput.rightStickY : 0;
 
