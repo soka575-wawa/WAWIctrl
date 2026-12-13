@@ -2156,6 +2156,14 @@ int main(int argc, char **argv) {
             &touchInput
         );
 
+        /* Repintar la perilla mientras se mueve y una vez al soltar para centrarla. */
+        if (renderedRightStickActive || touchInput.rightStickActive) {
+            bottomUiNeedsRedraw = true;
+        }
+        renderedRightStickActive = controllerMode && touchInput.rightStickActive;
+        renderedRightStickX = renderedRightStickActive ? touchInput.rightStickX : 0;
+        renderedRightStickY = renderedRightStickActive ? touchInput.rightStickY : 0;
+
         uint32_t buttons = map_buttons(held);
         /* Durante la captura y al ejecutar atajos configurados, no se filtran botones normales. */
         if (captureModeAtFrameStart || comboCaptureMode != CAPTURE_NONE) {
@@ -2205,10 +2213,12 @@ int main(int argc, char **argv) {
 
         if (forceUiRefresh) bottomUiNeedsRedraw = true;
         if (forceUiRefresh || (frame % UI_REFRESH_EVERY_N_FRAMES) == 0) {
-            draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
-                        (int16_t)circle.dy, touchActive, touchX, touchY,
-                        sentPackets, sendErrors, lastError, connectionStatus, statusMessage);
-            if (bottomUiNeedsRedraw) {
+            if (!topScreenOff) {
+                draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
+                            (int16_t)circle.dy, touchActive, touchX, touchY,
+                            sentPackets, sendErrors, lastError, connectionStatus, statusMessage);
+            }
+            if (!bottomScreenOff && bottomUiNeedsRedraw) {
                 if (controllerMode) {
                     draw_touch_gamepad();
                 } else if (layoutEditorMode) {
@@ -2222,8 +2232,8 @@ int main(int argc, char **argv) {
                 }
                 bottomUiNeedsRedraw = false;
             }
-            /* Una unica descarga tras componer ambas pantallas evita texto pendiente. */
-            gfxFlushBuffers();
+            /* El render sigue a 10 Hz; el envio UDP conserva sus 60 Hz. */
+            if (!topScreenOff || !bottomScreenOff) gfxFlushBuffers();
         }
 
         frame++;
