@@ -1655,53 +1655,66 @@ int main(int argc, char **argv) {
                     screenComboWasActive = (held & configuredScreenCombo) == configuredScreenCombo;
                     forceUiRefresh = true;
                 }
-            } else if (touch_in_rows(touchY, TOUCH_ROW_IP_PORT, 4)) {
+            } else if (touchY < 24) {
+                int requestedTab = config_tab_from_touch(&pressedTouch);
+                if (requestedTab >= 0 && requestedTab != configTab) {
+                    configTab = requestedTab;
+                    forceUiRefresh = true;
+                }
+            } else if (configTab == 0 && touch_in_rows(touchY, TOUCH_ROW_IP_PORT, 4)) {
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_IP_PORT, false)) {
                     change_target_ip(targetIp, &targetAddress, &destination, statusMessage);
                 } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_IP_PORT, true)) {
                     change_target_port(&targetPort, &destination, statusMessage);
                 }
                 forceUiRefresh = true;
-            } else if (touch_in_rows(touchY, TOUCH_ROW_SCREEN_IP, 4)) {
-                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SCREEN_IP, false)) {
+            } else if (configTab == 0 && touch_in_rows(touchY, TOUCH_ROW_SCREEN_IP, 4)) {
+                if (touch_on_full_width_row(&pressedTouch, TOUCH_ROW_SCREEN_IP, 4)) {
                     toggle_screens(statusMessage);
                     forceUiRefresh = !screensOff;
-                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SCREEN_IP, true)) {
+                }
+            } else if (configTab == 1 && touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {
                     begin_combo_capture(CAPTURE_IP_COMBO, statusMessage);
                     ipComboWasActive = false;
                     screenComboWasActive = false;
                     forceUiRefresh = true;
-                }
-            } else if (touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
-                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {
+                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, true)) {
                     begin_combo_capture(CAPTURE_SCREEN_COMBO, statusMessage);
                     ipComboWasActive = false;
                     screenComboWasActive = false;
                     forceUiRefresh = true;
-                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, true)) {
+                }
+            } else if (configTab == 2 && touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {
                     toggle_language(statusMessage);
                     forceUiRefresh = true;
-                }
-            } else if (touch_in_rows(touchY, TOUCH_ROW_RESET, 4)) {
-                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_RESET, false)) {
+                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, true)) {
                     layoutEditorMode = true;
                     layoutEditorDetail = false;
                     layoutMacroEditMode = false;
+                    layoutEditorDragActive = false;
                     layoutEditorStatus[0] = '\0';
                     modeChanged = true;
                     forceUiRefresh = true;
                     statusMessage[0] = '\0';
+                }
+            } else if (configTab == 2 && touch_in_rows(touchY, TOUCH_ROW_RESET, 4)) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_RESET, false)) {
+                    resetPending = true;
+                    resetPendingUntilFrame = frame + 240;
+                    snprintf(statusMessage, sizeof(statusMessage), "%s",
+                             UI_TEXT("Toca CONFIRMAR para restaurar.", "Tap CONFIRM to restore."));
                 } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_RESET, true)) {
-                    if (!resetPending) {
-                        resetPending = true;
-                        resetPendingUntilFrame = frame + 240;
-                        snprintf(statusMessage, sizeof(statusMessage), "%s",
-                                 UI_TEXT("Toca CONFIRMAR para restaurar.", "Tap CONFIRM to restore."));
-                    } else {
+                    if (resetPending) {
                         reset_configuration(targetIp, &targetPort, &destination, statusMessage);
+                        resetPending = false;
                         ipComboWasActive = false;
                         screenComboWasActive = false;
                         layoutEditorMode = false;
+                    } else {
+                        snprintf(statusMessage, sizeof(statusMessage), "%s",
+                                 UI_TEXT("Primero toca RESTABLECER.", "Tap RESET first."));
                     }
                 }
                 forceUiRefresh = true;
@@ -1710,22 +1723,34 @@ int main(int argc, char **argv) {
                 layoutEditorMode = false;
                 layoutEditorDetail = false;
                 layoutMacroEditMode = false;
+                layoutEditorDragActive = false;
                 modeChanged = true;
                 forceUiRefresh = true;
                 statusMessage[0] = '\0';
             }
         }
 
+        if (layoutEditorMode && !layoutEditorDetail && layoutEditorDragActive) {
+            if (touchActive) {
+                editor_update_drag(&touch, &forceUiRefresh);
+            } else {
+                layoutEditorDragActive = false;
+                if (layoutEditorDragMoved) {
+                    editor_save_layout();
+                } else {
+                    layoutEditorDetail = true;
+                    modeChanged = true;
+                }
+                forceUiRefresh = true;
+            }
+        }
+
         if (modeChanged) {
-            consoleSelect(&bottomConsole);
-            consoleClear();
-            invalidate_ui_cache();
+            invalidate_bottom_ui_cache();
         }
 
         bool configTouchActive = controllerMode && touchActive &&
-            touchX >= TOUCH_NAV_LEFT_COL * UI_CELL_SIZE &&
-            touchX < TOUCH_NAV_RIGHT_COL * UI_CELL_SIZE &&
-            touchY < UI_CELL_SIZE;
+            touchX >= 144 && touchX < 176 && touchY < 24;
 
         TouchLayoutInput touchInput;
         touch_layout_apply(
@@ -1783,19 +1808,25 @@ int main(int argc, char **argv) {
             connectionStatus = UI_TEXT("Iniciando envio UDP...", "Starting UDP transmission...");
         }
 
+        if (forceUiRefresh) bottomUiNeedsRedraw = true;
         if (!screensOff && (forceUiRefresh || (frame % UI_REFRESH_EVERY_N_FRAMES) == 0)) {
             draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
                         (int16_t)circle.dy, touchActive, touchX, touchY,
                         sentPackets, sendErrors, lastError, connectionStatus, statusMessage);
-            if (controllerMode) {
-                draw_touch_gamepad();
-            } else if (layoutEditorMode) {
-                if (!layoutEditorDetail) draw_layout_editor_list();
-                else if (layoutMacroEditMode) draw_layout_macro_editor();
-                else draw_layout_editor_detail();
-            } else {
-                draw_bottom_controls();
+            if (bottomUiNeedsRedraw) {
+                if (controllerMode) {
+                    draw_touch_gamepad();
+                } else if (layoutEditorMode) {
+                    if (!layoutEditorDetail) draw_layout_editor_list();
+                    else if (layoutMacroEditMode) draw_layout_macro_editor();
+                    else draw_layout_editor_detail();
+                } else {
+                    draw_bottom_controls(statusMessage);
+                }
+                bottomUiNeedsRedraw = false;
             }
+            /* Una unica descarga tras componer ambas pantallas evita texto pendiente. */
+            gfxFlushBuffers();
         }
 
         frame++;
