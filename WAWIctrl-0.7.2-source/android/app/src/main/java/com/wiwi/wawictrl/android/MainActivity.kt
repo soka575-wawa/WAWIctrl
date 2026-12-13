@@ -60,6 +60,7 @@ class MainActivity : Activity() {
         "RESTABLECER CONFIGURACIÓN" to "RESET CONFIGURATION",
         "RESTABLECER CONFIGURACION" to "RESET CONFIGURATION",
         "ESTADÍSTICAS DE RECEPCIÓN" to "RECEPTION STATISTICS",
+        "DIAGNÓSTICO DEL MANDO" to "CONTROLLER DIAGNOSTICS",
         "PAQUETES" to "PACKETS",
         "INVÁLIDOS" to "INVALID",
         "SECUENCIA" to "SEQUENCE",
@@ -358,6 +359,7 @@ class MainActivity : Activity() {
             }
             val remote = IHidUserService.Stub.asInterface(binder)
             hidService = remote
+            ControllerDiagnostics.setHidBackend("UserService")
             Thread({
                 try {
                     val result = remote.startDevice()
@@ -464,6 +466,7 @@ class MainActivity : Activity() {
         languageCode = getPreferences(MODE_PRIVATE).getString("ui_language", "es")?.takeIf { it == "en" } ?: "es"
         udpPort = getPreferences(MODE_PRIVATE).getInt("udp_port", 4950).takeIf { it in 1024..65535 } ?: 4950
         requestNotificationPermissionIfNeeded()
+        ControllerDiagnostics.setControlMode(controlMode.name)
         buildScreen()
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
         refreshLocalAddresses()
@@ -702,7 +705,20 @@ class MainActivity : Activity() {
         packetRateView = statCard(liveStats, "PAQ./SEG", "0/s")
         intervalView = statCard(liveStats, "INTERVALO", "—")
         staleCountView = statCard(liveStats, "ANTIGUOS", staleCount.toString())
-        content.addView(liveStats, verticalParams(bottom = 14))
+        content.addView(liveStats, verticalParams(bottom = 8))
+
+        val diagnosticsButton = Button(this).apply {
+            text = "DIAGNÓSTICO DEL MANDO"
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(accentColor, 14))
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, DiagnosticsActivity::class.java).apply {
+                    putExtra(DiagnosticsActivity.EXTRA_LANGUAGE, languageCode)
+                    putExtra(DiagnosticsActivity.EXTRA_THEME, themeIndex)
+                })
+            }
+        }
+        content.addView(diagnosticsButton, verticalParams(bottom = 14))
 
         // Monitor de botones, cruceta, Circle Pad y datos táctiles recibidos.
         val inputCard = card()
@@ -1125,6 +1141,7 @@ class MainActivity : Activity() {
         hidWaitingForDevice = true
         setHidStatus("UserService no respondió; probando proceso remoto…", muted = true)
 
+        ControllerDiagnostics.setHidBackend("RemoteProcess (fallback)")
         val controller = ShizukuRemoteProcessHidController()
         hidRemoteProcessController = controller
         Thread({
@@ -1193,6 +1210,8 @@ class MainActivity : Activity() {
     }
 
     private fun stopHidController(finalStatus: String = "MANDO VIRTUAL DETENIDO") {
+        ControllerDiagnostics.setHidBackend("No activo")
+        ControllerDiagnostics.setHidRecognized(false)
         hidStarting = false
         hidActive = false
         hidWaitingForDevice = false
@@ -1225,6 +1244,8 @@ class MainActivity : Activity() {
     }
 
     private fun cleanupHidController() {
+        ControllerDiagnostics.setHidBackend("No activo")
+        ControllerDiagnostics.setHidRecognized(false)
         hidWaitingForDevice = false
         hidStarting = false
         mainHandler.removeCallbacks(hidUserServiceBindTimeout)
@@ -1258,6 +1279,7 @@ class MainActivity : Activity() {
     }
 
     private fun unregisterHidInputListener() {
+        ControllerDiagnostics.setHidRecognized(false)
         if (!hidInputListenerRegistered) return
         try {
             inputManager.unregisterInputDeviceListener(hidInputDeviceListener)
@@ -1276,6 +1298,7 @@ class MainActivity : Activity() {
             ?: return
 
         hidDeviceId = device.id
+        ControllerDiagnostics.setHidRecognized(true)
         hidWaitingForDevice = false
         hidStarting = false
         hidActive = true
@@ -1285,6 +1308,7 @@ class MainActivity : Activity() {
     }
 
     private fun setHidStatus(message: String, muted: Boolean) {
+        ControllerDiagnostics.setHidStatus(message)
         currentHidStatusText = message
         currentHidStatusMuted = muted
         if (!::hidStatusView.isInitialized) return
@@ -1293,6 +1317,7 @@ class MainActivity : Activity() {
     }
 
     private fun setControlMode(mode: ControlMode) {
+        ControllerDiagnostics.setControlMode(mode.name)
         if (controlMode == mode) {
             updateControlModeUi()
             return
