@@ -755,6 +755,21 @@ static void enter_settings_mode(char statusMessage[96]) {
     renderedRightStickY = 0;
 }
 
+static void enter_gamepad_mode(char statusMessage[96]) {
+    controllerMode = true;
+    layoutEditorMode = false;
+    layoutEditorDetail = false;
+    layoutMacroEditMode = false;
+    layoutHiddenListMode = false;
+    layoutEditorDragActive = false;
+    comboCaptureMode = CAPTURE_NONE;
+    resetConfirmPending = false;
+    renderedRightStickActive = false;
+    renderedRightStickX = 0;
+    renderedRightStickY = 0;
+    (void)set_screen_power(false, false, statusMessage);
+}
+
 static bool initialize_network(struct sockaddr_in *destination,
                                char localIp[INET_ADDRSTRLEN],
                                const struct in_addr *targetAddress,
@@ -1968,18 +1983,12 @@ int main(int argc, char **argv) {
         bool screenCombo = screenComboCandidate && !comboConflict;
         bool forceUiRefresh = false;
         bool modeChanged = false;
-        if (resetPending && (int)(frame - resetPendingUntilFrame) > 0) {
-            resetPending = false;
-            statusMessage[0] = '\0';
-            forceUiRefresh = true;
-        }
-
         if (ipCombo && !ipComboWasActive) {
             change_target_ip(targetIp, &targetAddress, &destination, statusMessage);
             forceUiRefresh = true;
         }
         if (screenCombo && !screenComboWasActive) {
-            toggle_screens(statusMessage);
+            toggle_screen_power(statusMessage);
             forceUiRefresh = true;
         }
         ipComboWasActive = ipCombo;
@@ -1998,25 +2007,40 @@ int main(int argc, char **argv) {
             touchY = touch.py;
         }
 
-        /* La pantalla inferior permanece activa aunque se apague la superior. */
+        /* Un toque despierta ambas pantallas cuando el modo de menu las apago. */
         bool touchPressed = touchActive && !touchWasActive;
         touchWasActive = touchActive;
-        if (touchPressed) {
+        if (both_screens_off() && touchPressed) {
+            (void)set_screen_power(false, false, statusMessage);
+            forceUiRefresh = true;
+        } else if (touchPressed) {
             touchPosition pressedTouch;
             pressedTouch.px = touchX;
             pressedTouch.py = touchY;
-            if (controllerMode) {
+
+            /* El icono de pantalla esta arriba a la izquierda en todos los menus. */
+            if (touch_on_screen_power(&pressedTouch)) {
+                toggle_screen_power(statusMessage);
+                forceUiRefresh = true;
+            } else if (controllerMode) {
+                /* La flecha superior derecha sale del modo mando hacia las secciones. */
                 if (touch_on_game_config(&pressedTouch)) {
-                    controllerMode = false;
+                    enter_settings_mode(statusMessage);
                     modeChanged = true;
                     forceUiRefresh = true;
-                    statusMessage[0] = '\0';
-                } else if (touch_on_screen_power(&pressedTouch)) {
-                    toggle_screens(statusMessage);
-                    forceUiRefresh = true;
                 }
+            } else if (!layoutEditorMode &&
+                       touch_on_gamepad_mode_button(&pressedTouch)) {
+                enter_gamepad_mode(statusMessage);
+                modeChanged = true;
+                forceUiRefresh = true;
             } else if (layoutEditorMode) {
                 handle_layout_editor_touch(&pressedTouch, &modeChanged, &forceUiRefresh);
+            } else if (touch_on_game_config(&pressedTouch)) {
+                /* La misma flecha permite volver al mando desde Red, Atajos o Ajustes. */
+                enter_gamepad_mode(statusMessage);
+                modeChanged = true;
+                forceUiRefresh = true;
             } else if (comboCaptureMode != CAPTURE_NONE) {
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_CAPTURE, false)) {
                     bool saved = finish_combo_capture(held, statusMessage);
@@ -2034,12 +2058,7 @@ int main(int argc, char **argv) {
                 }
             } else if (touchY < 24) {
                 int requestedTab = config_tab_from_touch(&pressedTouch);
-                if (requestedTab == -2) {
-                    controllerMode = true;
-                    modeChanged = true;
-                    forceUiRefresh = true;
-                    statusMessage[0] = '\0';
-                } else if (requestedTab >= 0 && requestedTab != configTab) {
+                if (requestedTab >= 0 && requestedTab != configTab) {
                     configTab = requestedTab;
                     forceUiRefresh = true;
                 }
@@ -2062,7 +2081,22 @@ int main(int argc, char **argv) {
                     screenComboWasActive = false;
                     forceUiRefresh = true;
                 }
-            } else if (configTab == 2 && touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
+            } else if (configTab == 2 && resetConfirmPending &&
+                       touch_in_rows(touchY, TOUCH_ROW_CONFIRM, 4)) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_CONFIRM, false)) {
+                    reset_configuration(targetIp, &targetPort, &destination, statusMessage);
+                    resetConfirmPending = false;
+                    ipComboWasActive = false;
+                    screenComboWasActive = false;
+                    layoutEditorMode = false;
+                    layoutHiddenListMode = false;
+                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_CONFIRM, true)) {
+                    resetConfirmPending = false;
+                    statusMessage[0] = '\0';
+                }
+                forceUiRefresh = true;
+            } else if (configTab == 2 && !resetConfirmPending &&
+                       touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {
                     toggle_language(statusMessage);
                     forceUiRefresh = true;
@@ -2077,30 +2111,16 @@ int main(int argc, char **argv) {
                     forceUiRefresh = true;
                     statusMessage[0] = '\0';
                 }
-            } else if (configTab == 2 && touch_in_rows(touchY, TOUCH_ROW_RESET, 4)) {
-                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_RESET, false)) {
-                    resetPending = true;
-                    resetPendingUntilFrame = frame + 240;
-                    snprintf(statusMessage, sizeof(statusMessage), "%s",
-                             UI_TEXT("Toca CONFIRMAR para restaurar.", "Tap CONFIRM to restore."));
-                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_RESET, true)) {
-                    if (resetPending) {
-                        reset_configuration(targetIp, &targetPort, &destination, statusMessage);
-                        resetPending = false;
-                        ipComboWasActive = false;
-                        screenComboWasActive = false;
-                        layoutEditorMode = false;
-                        layoutHiddenListMode = false;
-                    } else {
-                        snprintf(statusMessage, sizeof(statusMessage), "%s",
-                                 UI_TEXT("Primero toca RESTABLECER.", "Tap RESET first."));
-                    }
-                }
-                forceUiRefresh = true;
-            } else if (configTab == 2 &&
+            } else if (configTab == 2 && !resetConfirmPending &&
                        touch_in_rows(touchY, TOUCH_ROW_THEME, 4) &&
                        touch_on_full_width_row(&pressedTouch, TOUCH_ROW_THEME, 4)) {
                 cycle_ui_theme(statusMessage);
+                forceUiRefresh = true;
+            } else if (configTab == 2 && !resetConfirmPending &&
+                       touch_in_rows(touchY, TOUCH_ROW_RESET, 4) &&
+                       touch_on_full_width_row(&pressedTouch, TOUCH_ROW_RESET, 4)) {
+                resetConfirmPending = true;
+                statusMessage[0] = '\0';
                 forceUiRefresh = true;
             }
         }
