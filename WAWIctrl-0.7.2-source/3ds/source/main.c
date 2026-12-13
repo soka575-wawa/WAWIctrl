@@ -1472,8 +1472,7 @@ static void editor_toggle_visibility(void) {
     candidate.visible = candidate.visible ? 0 : 1;
     if (!editor_candidate_fits(selectedLayoutControl, &candidate)) {
         snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
-                 UI_TEXT("No hay espacio libre para activarlo.",
-                         "There is no free space to activate this control."));
+                 UI_TEXT("Sin espacio libre.", "No free space."));
         return;
     }
     touchLayout.controls[selectedLayoutControl] = candidate;
@@ -1501,8 +1500,7 @@ static bool editor_restore_hidden(unsigned int index) {
         }
         if (!placed) {
             snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
-                     UI_TEXT("No hay espacio para recuperar este control.",
-                             "There is no room to restore this control."));
+                     UI_TEXT("Sin espacio para recuperarlo.", "Not enough room to restore."));
             return false;
         }
     }
