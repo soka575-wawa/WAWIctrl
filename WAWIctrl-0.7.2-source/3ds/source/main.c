@@ -172,8 +172,9 @@ static void apply_ui_theme(void) {
 #define TOUCH_BUTTON_COLS 16
 #define TOUCH_ROW_IP_PORT 7
 #define TOUCH_ROW_SHORTCUTS 7
-#define TOUCH_ROW_RESET 12
-#define TOUCH_ROW_THEME 17
+#define TOUCH_ROW_THEME 12
+#define TOUCH_ROW_RESET 17
+#define TOUCH_ROW_CONFIRM 12
 #define TOUCH_ROW_CAPTURE 7
 static char topUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static char bottomUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
@@ -1014,10 +1015,8 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
     drawingUiRow = 1;
 
     ui_set_text_style(UI_ACCENT, UI_PANEL_ALT);
-    print_ui_line(48, "WAWIctrl  /  3DS CONTROLLER");
+    print_ui_line(48, "WAWIctrl for Android");
     ui_set_text_style(UI_MUTED, UI_PANEL_ALT);
-    print_ui_line(48, "UDP 3DCP V2  |  MONITOR EN VIVO");
-    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
     print_ui_line(48, "");
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
@@ -1114,11 +1113,16 @@ static bool touch_on_full_width_row(const touchPosition *touch,
 }
 
 static bool touch_on_game_config(const touchPosition *touch) {
-    return touch && touch->px < 32 && touch->py < 16;
+    return touch && touch->px >= 288 && touch->px < 320 && touch->py < 16;
 }
 
 static bool touch_on_screen_power(const touchPosition *touch) {
-    return touch && touch->px >= 288 && touch->px < 320 && touch->py < 16;
+    return touch && touch->px < 32 && touch->py < 16;
+}
+
+static bool touch_on_gamepad_mode_button(const touchPosition *touch) {
+    return touch && touch->px >= 80 && touch->px < 240 &&
+           touch->py >= 208 && touch->py < 240;
 }
 
 static void draw_back_arrow_icon(void) {
@@ -1133,24 +1137,33 @@ static void draw_back_arrow_icon(void) {
 }
 
 static void draw_restore_icon(void) {
-    ui_draw_panel(&bottomConsole, 4, 0, 28, 16, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&bottomConsole, 36, 0, 28, 16, UI_PANEL_ALT, UI_BORDER);
     /* Bandeja con flecha ascendente: recuperar un control fuera de vista. */
-    ui_fill_rect(&bottomConsole, 9, 10, 18, 2, UI_ACCENT);
-    ui_fill_rect(&bottomConsole, 9, 7, 2, 5, UI_ACCENT);
-    ui_fill_rect(&bottomConsole, 25, 7, 2, 5, UI_ACCENT);
-    ui_fill_rect(&bottomConsole, 17, 3, 2, 7, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 14, 6, 3, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 19, 6, 3, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 41, 10, 18, 2, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 41, 7, 2, 5, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 57, 7, 2, 5, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 49, 3, 2, 7, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 46, 6, 3, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 51, 6, 3, 2, UI_TEXT_COLOR);
+}
+
+static void draw_screen_power_icon(void);
+
+static void draw_gamepad_mode_button(void) {
+    ui_draw_button(&bottomConsole, 80, 208, 160, 28,
+                   UI_TEXT("MODO MANDO", "GAMEPAD MODE"),
+                   ui_blend_color(UI_PANEL, UI_ACCENT, 24), false);
 }
 
 static void draw_config_tabs(void) {
-    ui_draw_button(&bottomConsole, 8, 1, 88, 22,
+    draw_screen_power_icon();
+    ui_draw_button(&bottomConsole, 36, 0, 80, 20,
                    UI_TEXT("RED", "NETWORK"), configTab == 0 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 0);
-    ui_draw_button(&bottomConsole, 104, 1, 88, 22,
+    ui_draw_button(&bottomConsole, 120, 0, 80, 20,
                    UI_TEXT("ATAJOS", "SHORTCUTS"), configTab == 1 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 1);
-    ui_draw_button(&bottomConsole, 200, 1, 88, 22,
+    ui_draw_button(&bottomConsole, 204, 0, 80, 20,
                    UI_TEXT("AJUSTES", "SETTINGS"), configTab == 2 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 2);
     draw_back_arrow_icon();
@@ -1159,9 +1172,10 @@ static void draw_config_tabs(void) {
 static int config_tab_from_touch(const touchPosition *touch) {
     if (!touch || touch->py >= 24 || touch->px >= 320) return -1;
     if (touch->px >= 288) return touch->py < 16 ? -2 : -1;
-    if (touch->px < 96) return 0;
-    if (touch->px < 192) return 1;
-    if (touch->px < 288) return 2;
+    if (touch->px < 36) return -1;
+    if (touch->px < 116) return 0;
+    if (touch->px < 200) return 1;
+    if (touch->px < 284) return 2;
     return -1;
 }
 
@@ -1174,15 +1188,18 @@ static void draw_bottom_controls(const char *statusMessage) {
     drawingUiRow = 4;
 
     if (comboCaptureMode != CAPTURE_NONE) {
+        draw_screen_power_icon();
+        draw_back_arrow_icon();
         ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
         print_ui_line(40, "%s", UI_TEXT("CONFIGURAR ATAJO", "CONFIGURE SHORTCUT"));
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-        print_ui_line(40, "%s", UI_TEXT("MANTEN PULSADOS LOS BOTONES.", "HOLD THE BUTTONS YOU WANT."));
-        print_ui_line(40, "%s", UI_TEXT("DESPUES TOCA GUARDAR.", "THEN TAP SAVE."));
-        drawingUiRow = 7;
+        print_ui_wrapped(40, UI_TEXT("Manten pulsados los botones que formaran el atajo.",
+                                      "Hold the buttons that will form the shortcut."));
+        drawingUiRow = 9;
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_pair(UI_TEXT("GUARDAR", "SAVE"),
                                UI_TEXT("CANCELAR", "CANCEL"));
+        draw_gamepad_mode_button();
         return;
     }
 
@@ -1192,45 +1209,63 @@ static void draw_bottom_controls(const char *statusMessage) {
     if (configTab == 0) {
         print_ui_line(40, "%s", UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION"));
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-        print_ui_line(40, "%s", UI_TEXT("Configura el destino Android y la red local.",
-                                         "Configure the Android receiver and local network."));
-        drawingUiRow = 7;
+        print_ui_wrapped(40, UI_TEXT("Configura el destino Android y la red local.",
+                                      "Configure the Android receiver and local network."));
+        drawingUiRow = 8;
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_pair(UI_TEXT("CAMBIAR IP", "CHANGE IP"),
                                UI_TEXT("CAMBIAR PUERTO", "CHANGE PORT"));
     } else if (configTab == 1) {
         print_ui_line(40, "%s", UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS"));
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-        print_ui_line(40, "%s", UI_TEXT("Captura la combinacion que mantengas pulsada.",
-                                         "Capture the button combination you hold."));
-        print_ui_line(40, "%s", UI_TEXT("Los atajos no se envian al juego.",
-                                         "Shortcuts are not sent to the game."));
-        drawingUiRow = 7;
+        print_ui_wrapped(40, UI_TEXT("Captura la combinacion que mantengas pulsada.",
+                                      "Capture the button combination you hold."));
+        print_ui_wrapped(40, UI_TEXT("Los atajos no se envian al juego.",
+                                      "Shortcuts are not sent to the game."));
+        drawingUiRow = 8;
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_pair(UI_TEXT("ATAJO PARA IP", "IP SHORTCUT"),
                                UI_TEXT("ATAJO PANTALLA", "SCREEN SHORTCUT"));
+    } else if (resetConfirmPending) {
+        print_ui_line(40, "%s", UI_TEXT("¿RESTABLECER CONFIGURACION?",
+                                        "RESET CONFIGURATION?"));
+        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        print_ui_wrapped(40, UI_TEXT(
+            "Se restauran idioma, paleta, puerto, asignaciones y diseno del mando. La IP se conserva.",
+            "Restores language, palette, port, button mappings and gamepad layout. The receiver IP is kept."));
+        if (statusMessage && statusMessage[0]) {
+            ui_set_text_style(UI_WARNING, UI_BACKGROUND);
+            print_ui_wrapped(40, statusMessage);
+        }
+        drawingUiRow = TOUCH_ROW_CONFIRM;
+        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+        draw_touch_button_pair(UI_TEXT("SI, RESTABLECER", "YES, RESET"),
+                               UI_TEXT("NO, CANCELAR", "NO, CANCEL"));
     } else {
         char themeLabel[32];
         snprintf(themeLabel, sizeof(themeLabel), UI_TEXT("COLOR: %s", "COLOR: %s"),
                  current_theme_name());
-        print_ui_line(40, "%s", UI_TEXT("AJUSTES GENERALES", "GENERAL SETTINGS"));
+        print_ui_line(40, "%s", UI_TEXT("AJUSTES", "SETTINGS"));
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-        print_ui_line(40, "%s", UI_TEXT("Idioma, diseno del mando y paleta.",
-                                         "Language, gamepad layout and color palette."));
-        if (statusMessage && statusMessage[0])
-            print_ui_line(40, "%s", statusMessage);
-        drawingUiRow = 7;
+        print_ui_wrapped(40, UI_TEXT("Idioma, diseno del mando y paleta.",
+                                      "Language, gamepad layout and color palette."));
+        if (statusMessage && statusMessage[0]) {
+            ui_set_text_style(UI_WARNING, UI_BACKGROUND);
+            print_ui_wrapped(40, statusMessage);
+        }
+        drawingUiRow = 8;
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_pair(currentLanguage == LANG_ES ? "IDIOMA: ESPANOL" : "LANG: ENGLISH",
                                UI_TEXT("EDITAR MANDO", "EDIT GAMEPAD"));
-        drawingUiRow = 12;
-        draw_touch_button_pair(UI_TEXT("RESTABLECER", "RESET"),
-                               UI_TEXT("CONFIRMAR", "CONFIRM"));
         drawingUiRow = TOUCH_ROW_THEME;
         draw_touch_button_full(themeLabel);
+        drawingUiRow = TOUCH_ROW_RESET;
+        draw_touch_button_full(UI_TEXT("RESTABLECER CONFIGURACION",
+                                       "RESET CONFIGURATION"));
     }
-}
 
+    draw_gamepad_mode_button();
+}
 static const char *touch_control_label(const TouchLayoutControl *control) {
     if (!control) return "?";
 
