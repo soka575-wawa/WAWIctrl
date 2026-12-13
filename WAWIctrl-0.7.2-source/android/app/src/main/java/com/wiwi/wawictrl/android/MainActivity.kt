@@ -758,7 +758,7 @@ class MainActivity : Activity() {
             setCompoundDrawablesRelativeWithIntrinsicBounds(
                 resources.getDrawable(R.drawable.ic_github, getTheme()), null, null, null
             )
-                        compoundDrawablePadding = dp(10)
+            compoundDrawablePadding = dp(10)
             setPadding(dp(18), paddingTop, dp(18), paddingBottom)
             setOnClickListener {
                 openExternalLink("https://github.com/soka575-wawa/WAWIctrl")
@@ -772,7 +772,7 @@ class MainActivity : Activity() {
             setCompoundDrawablesRelativeWithIntrinsicBounds(
                 resources.getDrawable(R.drawable.ic_instagram, getTheme()), null, null, null
             )
-                        compoundDrawablePadding = dp(10)
+            compoundDrawablePadding = dp(10)
             setPadding(dp(18), paddingTop, dp(18), paddingBottom)
             setOnClickListener {
                 openExternalLink("https://www.instagram.com/_soka575_/")
