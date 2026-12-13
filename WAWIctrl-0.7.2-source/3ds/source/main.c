@@ -637,10 +637,10 @@ static void poll_receiver_ack(const struct sockaddr_in *destination,
 }
 
 static void cleanup(void) {
-    /* Nunca dejar las pantallas apagadas al cerrar el homebrew. */
+    /* Nunca dejar la pantalla superior apagada al cerrar el homebrew. */
     if (lcdReady) {
         if (screensOff) {
-            GSPLCD_PowerOnAllBacklights();
+            GSPLCD_PowerOnBacklight(GSPLCD_SCREEN_TOP);
             screensOff = false;
         }
         gspLcdExit();
@@ -680,9 +680,10 @@ static void set_screens_off(bool turnOff, char statusMessage[96]) {
         return;
     }
 
+    /* El panel inferior debe permanecer encendido y utilizable como mando. */
     Result result = turnOff
-        ? GSPLCD_PowerOffAllBacklights()
-        : GSPLCD_PowerOnAllBacklights();
+        ? GSPLCD_PowerOffBacklight(GSPLCD_SCREEN_TOP)
+        : GSPLCD_PowerOnBacklight(GSPLCD_SCREEN_TOP);
 
     if (R_FAILED(result)) {
         snprintf(statusMessage, 96, UI_TEXT("Error LCD: 0x%08X", "LCD error: 0x%08X"), (unsigned int)result);
@@ -1273,10 +1274,18 @@ static void draw_settings_icon(void) {
 }
 
 static void draw_screen_power_icon(void) {
-    ui_draw_panel(&bottomConsole, 288, 0, 28, 16, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_panel(&bottomConsole, 294, 2, 16, 8, UI_PANEL, UI_ACCENT);
+    ui_draw_panel(&bottomConsole, 288, 0, 28, 16, UI_PANEL_ALT,
+                  screensOff ? UI_WARNING : UI_ACCENT);
+    ui_draw_panel(&bottomConsole, 294, 2, 16, 8, UI_PANEL,
+                  screensOff ? UI_WARNING : UI_ACCENT);
     ui_fill_rect(&bottomConsole, 300, 10, 4, 2, UI_TEXT_COLOR);
     ui_fill_rect(&bottomConsole, 297, 12, 10, 1, UI_TEXT_COLOR);
+    if (screensOff) {
+        ui_fill_rect(&bottomConsole, 296, 3, 2, 2, UI_WARNING);
+        ui_fill_rect(&bottomConsole, 298, 5, 2, 2, UI_WARNING);
+        ui_fill_rect(&bottomConsole, 300, 7, 2, 2, UI_WARNING);
+        ui_fill_rect(&bottomConsole, 302, 9, 2, 2, UI_WARNING);
+    }
 }
 
 #define LAYOUT_EDITOR_FIRST_ROW 3
@@ -1895,13 +1904,10 @@ int main(int argc, char **argv) {
             touchY = touch.py;
         }
 
-        /* La pantalla tactil puede volver a encender la retroiluminacion desde cualquier punto. */
+        /* La pantalla inferior permanece activa aunque se apague la superior. */
         bool touchPressed = touchActive && !touchWasActive;
         touchWasActive = touchActive;
-        if (screensOff && touchPressed) {
-            set_screens_off(false, statusMessage);
-            forceUiRefresh = true;
-        } else if (!screensOff && touchPressed) {
+        if (touchPressed) {
             touchPosition pressedTouch;
             pressedTouch.px = touchX;
             pressedTouch.py = touchY;
@@ -2084,7 +2090,7 @@ int main(int argc, char **argv) {
         }
 
         if (forceUiRefresh) bottomUiNeedsRedraw = true;
-        if (!screensOff && (forceUiRefresh || (frame % UI_REFRESH_EVERY_N_FRAMES) == 0)) {
+        if (forceUiRefresh || (frame % UI_REFRESH_EVERY_N_FRAMES) == 0) {
             draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
                         (int16_t)circle.dy, touchActive, touchX, touchY,
                         sentPackets, sendErrors, lastError, connectionStatus, statusMessage);
