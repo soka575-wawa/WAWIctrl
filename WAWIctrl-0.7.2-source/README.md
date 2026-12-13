@@ -2,14 +2,17 @@
 
 **Use a Nintendo 3DS as a wireless controller for an Android device.** WAWIctrl is a two-part homebrew project: the 3DS reads its physical controls and sends them over the local network; the Android app receives those inputs and can expose them as a virtual HID gamepad or a keyboard input method.
 
-> **Release candidate:** Android 1.1 (versionCode 17) and Nintendo 3DS 1.1.0. This candidate updates the 3DS screen identity, places the two Android stick monitors side by side at equal size, and retains the Android keyboard input-method registration fix. These latest UI/version changes still require physical verification before publication. Existing physical HID testing covers a Xiaomi device running Android 15 (API 35) and the Shizuku fallback on an Infinix X6855 with Shizuku 13.6.0; these results do not establish universal compatibility.
+> **Current public release: WAWIctrl 1.1** — Android 1.1 (versionCode 17) and Nintendo 3DS 1.1.0. The release was published on 13 December 2026. It includes the configurable 3DS touchscreen controller, extended Android HID inputs, live diagnostics and UDP 3DCP v2. See the [release notes](../RELEASE_NOTES_1.1.md) and [GitHub release](https://github.com/soka575-wawa/WAWIctrl/releases/tag/v1.1).
 
 ## What it does
 
-- Sends Nintendo 3DS buttons, D-pad, Circle Pad, right stick, L2/R2 and touchscreen coordinates to Android over UDP.
+- Sends physical 3DS buttons, D-pad and Circle Pad input, plus virtual right-stick, L2/R2, L3/R3, L/R and M1–M4 macro controls from the lower touchscreen.
+- The touchscreen layout editor supports moving, resizing, hiding, restoring and saving controls; L2/R2 have independent analog/digital modes.
+- Macro buttons emit configurable combinations of standard controller buttons.
 - The 3DS sends `3DCP` v2 packets and receives `3DCA` v1 acknowledgements; Android also accepts legacy `3DCP` v1 packets.
-- Android **Gamepad mode** creates a virtual HID controller through Shizuku and `/system/bin/hid`.
-- Android **Keyboard mode** exposes an input method that maps 3DS controls to configurable keyboard keys. It does not behave like a hardware gamepad and depends on the foreground app exposing a compatible text/input connection.
+- Android **Gamepad mode** exposes a virtual HID controller through Shizuku and `/system/bin/hid`, including the right stick, L3/R3 and analog or digital L2/R2.
+- Android **Keyboard mode** exposes an input method that maps controller inputs to configurable keyboard keys. It is not a hardware gamepad and depends on the foreground app accepting input-method events.
+- Android includes a movable floating controller panel and live connection/input diagnostics.
 - Includes a small Python UDP diagnostic receiver for desktop testing.
 
 ## Repository layout

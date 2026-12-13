@@ -2,11 +2,13 @@
 
 This checklist is for maintainers preparing a public Android + Nintendo 3DS release. A successful CI run is necessary, but it does not replace physical-device testing.
 
-## Candidate versions
+## Published v1.1 version identifiers
 
-- Android candidate: **1.1** (versionCode **17**).
-- Nintendo 3DS candidate: **1.1.0** (CIA version fields: major **1**, minor **1**, micro **0**).
+- Android: **1.1** (versionCode **17**).
+- Nintendo 3DS: **1.1.0** (CIA version fields: major **1**, minor **1**, micro **0**).
 - Both applications share the 1.1 release line; the Android versionCode and 3DS CIA version metadata remain platform-specific.
+
+**Publication status:** v1.1 was published on 13 December 2026. This checklist is retained as a record of release criteria and as a template for future releases. Unchecked items are not a live publication block and do not, by themselves, establish whether a test was or was not performed.
 
 ## Before building
 

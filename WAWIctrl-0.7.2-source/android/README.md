@@ -8,7 +8,10 @@ Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displ
 
 ### Virtual gamepad (HID)
 
-- Creates a virtual HID gamepad using Android's `/system/bin/hid` command.
+- Exposes a virtual HID gamepad using Android's `/system/bin/hid` command.
+- Supports the standard buttons, D-pad, Circle Pad, right stick, L3/R3 and L2/R2.
+- L2/R2 are sent as analog trigger axes or digital buttons according to the configured trigger mode.
+- M1–M4 macro buttons from the 3DS expand into their configured combinations of standard buttons; they are not separate HID button identifiers.
 - Requires Shizuku to be installed, started and granted permission to WAWIctrl.
 - Availability depends on the Android ROM. If `/system/bin/hid` is absent or blocked, this mode cannot start on that device.
 - Android input enumeration is checked before the app starts forwarding controller reports.
@@ -19,6 +22,13 @@ Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displ
 - Does not require Shizuku or root.
 - Maps controller inputs to the selected keys/profile.
 - This is not a system-wide hardware gamepad. It works only in apps that expose a compatible `InputConnection`; some games will not accept IME-generated key input.
+
+## Version 1.1 features
+
+- The **Inputs** section displays the Circle Pad and right-stick monitors side by side, together with extended button and trigger state.
+- A movable floating controller panel provides on-screen controls over other apps and games.
+- **Diagnostics** reports UDP packet counts, estimated loss, receive rate, timing/jitter, Shizuku and HID state, and WAWIctrl Keyboard status.
+- The diagnostic report can be copied without including IP or MAC addresses.
 
 ## Requirements
 

@@ -1,23 +1,39 @@
 # Changelog
 
-This file records user-visible changes. Release-candidate notes are provisional until the matching APK and 3DS assets pass physical regression testing and are published.
+This file records user-visible changes. Published releases are distinguished from earlier development candidates.
 
-## 1.1 — Android + Nintendo 3DS release candidate
+## 1.1 — 2026-12-13 (published)
 
-- Changes the Nintendo 3DS top-screen heading and startup text to **WAWIctrl for 3DS**, distinguishing it from the Android receiver.
-- Places the Android Circle Pad and right-stick monitors side by side in equal-width columns.
-- Gives both Android stick monitors the same view height and circular drawing geometry.
-- Aligns each circular fill with its outline instead of drawing a larger background disk behind the border.
-- Sets Android to **1.1** (versionCode **17**) and the Nintendo 3DS CIA metadata to **1.1.0**.
-- Retains the Android IME manifest registration fix, UDP v2 protocol and existing controller behavior.
+### Android
+- Reorganized the app into Connection, Inputs, Diagnostics and Settings sections.
+- Added a movable floating controller panel for on-screen input over other apps.
+- Added live receiver diagnostics: valid, invalid and stale packets, estimated loss, packet rate, average interval and jitter.
+- Added Shizuku, HID and WAWIctrl Keyboard status checks, plus a copyable diagnostic report that omits IP and MAC addresses.
+- Extended input monitoring and HID conversion for the right stick, L3/R3 and L2/R2 analog or digital operation.
+- Restored the Android input-method declaration and improved detection of whether WAWIctrl Keyboard is enabled and selected.
+- Placed the Circle Pad and right-stick monitors side by side with matching dimensions and aligned circular graphics.
 
-### Verification required before publication
+### Nintendo 3DS
+- Reworked the top-screen HUD and live physical-input monitor.
+- Added a configurable touchscreen controller with a right stick, L2/R2, L3/R3, L/R and four macro buttons (M1–M4).
+- Added a layout editor for moving, resizing, hiding, restoring and saving virtual controls.
+- Added configurable macro button combinations and independent analog/digital modes for L2 and R2.
+- Improved right-stick touch tracking and visual feedback.
+- Added five themes, persistent language/theme/shortcut/layout settings and the option to turn off the upper display while retaining lower-screen touch input.
+- Added a safer reset confirmation that preserves the receiver IP and updated the app identity to **WAWIctrl for 3DS**.
 
-- Install the Android candidate on physical hardware and compare the two stick monitors at different screen widths and orientations.
-- Confirm both circles have the same visible diameter, centered axes and accurate edge alignment.
-- Confirm the Circle Pad and right-stick values still update independently and correctly.
-- Verify the 3DS title on the top screen, CIA metadata version and stable Title ID.
-- Complete the physical regression checks in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+### Communication and validation
+- Introduced UDP protocol **3DCP v2**, including right-stick axes, L2/R2 pressure and modes, L3/R3 clicks and macro state.
+- Kept Android backward-compatible with **3DCP v1**.
+- Added receiver acknowledgements and improved sender-session recovery.
+- Expanded automated tests for packet decoding, input conversion, triggers and input-method registration.
+
+### Known limitations
+- Gamepad mode requires Shizuku and an Android ROM that supports `/system/bin/hid`.
+- Keyboard mode depends on each game or app accepting Android input-method events.
+- The 3DS touchscreen supports one active touch point; only one virtual control can be touched at a time.
+- Touch coordinates are telemetry and are not injected as Android touchscreen gestures.
+- UDP traffic is not encrypted or authenticated; use a trusted local network.
 
 ## 1.0.6 — Android release candidate
 

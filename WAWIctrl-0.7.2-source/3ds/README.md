@@ -12,6 +12,20 @@ Nintendo 3DS homebrew that samples the console's physical controls and sends the
 - Spanish and English interface.
 - Can be built as a `.3dsx` for Homebrew Launcher or as an installable `.cia`.
 
+## Touchscreen controller
+
+The lower-screen controller supplements the physical 3DS controls with:
+
+- A virtual right stick.
+- L2 and R2 triggers, each independently configurable for analog pressure or digital on/off operation.
+- L3 and R3 stick-click buttons, plus virtual L and R buttons.
+- Four macro buttons (M1–M4), each configurable to emit a combination of standard controller buttons.
+- A layout editor to move, resize, hide, restore and save virtual controls.
+
+The right stick provides dynamic touch feedback. Five themes are available, and the language, theme, shortcuts and custom layout are saved on the SD card. The upper display can be turned off while the lower touchscreen remains active.
+
+The 3DS touchscreen has one touch point, so it can press one virtual control at a time. A macro can still emit its configured combination of buttons.
+
 ## Requirements
 
 For `.3dsx`:

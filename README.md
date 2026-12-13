@@ -1,41 +1,77 @@
 # WAWIctrl
 
-**Use a Nintendo 3DS as a wireless controller for an Android device.**
+**Use a Nintendo 3DS as a configurable wireless controller for an Android device.**
 
-WAWIctrl connects a Nintendo 3DS to Android over your local Wi-Fi network. The 3DS sends its button and Circle Pad inputs; the Android app receives them and turns them into gamepad or keyboard input.
+WAWIctrl connects a Nintendo 3DS to Android over a local Wi-Fi network. The 3DS sends its physical controls and inputs from a configurable virtual controller on the lower touchscreen. The Android app receives them and can expose them as a virtual HID gamepad or keyboard input.
+
+Current public release: **WAWIctrl 1.1** — Android 1.1 (versionCode 17) and Nintendo 3DS 1.1.0.
+
+## What's new in v1.1
+
+### Configurable touchscreen controller on Nintendo 3DS
+
+- Adds a virtual controller to the 3DS lower touchscreen, extending the console's physical controls with a **right stick, L2, R2, L3, R3, L and R**, plus four configurable macro buttons (**M1–M4**).
+- Includes a layout editor: move and resize controls, hide or restore them, and save a personalized layout without overlapping visible controls.
+- L2 and R2 can be set independently to **analog pressure** or **digital on/off** operation.
+- Each macro can emit a configured combination of standard controller buttons. Macros are shortcuts for button combinations, not four additional independent HID button IDs.
+- Adds five themes, persistent language/theme/shortcut/layout settings, an updated input monitor and connection HUD.
+- Allows the upper display to be turned off while keeping the lower touchscreen available for controller input.
+
+### Android controls and diagnostics
+
+- Adds a movable floating controller panel that can stay over other apps and games.
+- Extends Gamepad/HID input to include the right stick, L3/R3 and L2/R2. The triggers can be delivered as analog axes or digital buttons.
+- Adds live diagnostics for UDP reception, packet loss estimates, invalid and stale packets, packet rate, timing/jitter, Shizuku and HID status, and WAWIctrl Keyboard.
+- Adds a technical diagnostic report that can be copied without including the device's IP or MAC address.
+- Expands the input monitor and places the Circle Pad and right-stick monitors side by side.
+
+### Communication
+
+- The 3DS sends the **3DCP v2** UDP format at up to approximately 60 packets per second.
+- Android remains compatible with legacy **3DCP v1** packets.
+- Receiver acknowledgements improve the connection indicator and recovery after sender restarts or network-session changes.
 
 ## Install and use
 
 ### What you need
+
 - A Nintendo 3DS that can run homebrew.
 - An Android device running Android 8.0 (API 26) or later.
 - Both devices connected to the same Wi-Fi network or phone hotspot. The network must allow the devices to communicate with each other.
 
 ### Install
-1. Download the Android APK and the 3DS version from the [latest release](https://github.com/soka575-wawa/WAWIctrl/releases/latest).
-2. Install the Android APK asset included in that release. The asset filename identifies its Android version.
+
+1. Download the Android APK and the 3DS files from the [latest release](https://github.com/soka575-wawa/WAWIctrl/releases/latest).
+2. Install the Android APK included in that release.
 3. On the 3DS, install `WAWIctrl.cia` with FBI, or copy `WAWIctrl.3dsx` and `WAWIctrl.smdh` to `sdmc:/3ds/WAWIctrl/` and launch it from Homebrew Launcher.
 
 ### Connect the 3DS to Android
+
 1. Open WAWIctrl on Android. The UDP receiver starts on port **4950** by default. Note the local IP address shown in the app.
-2. In WAWIctrl on the 3DS, set the receiver IP to the Android address (the default IP-change shortcut is **L + R + D-pad Up + X + Start + Select**) and make sure both devices use the same UDP port.
+2. In WAWIctrl on the 3DS, set the receiver IP to the Android address and make sure both devices use the same UDP port. The default IP-change shortcut is **L + R + D-pad Up + X + Start + Select**.
 3. Open the controller on the 3DS. The Android packet counter and the 3DS connection indicator should confirm that they are communicating.
 
 ### Choose an input mode on Android
 
 **Virtual Gamepad (HID)**
-- Makes Android see the 3DS as a virtual game controller.
-- Supports A/B/X/Y, L/R, Start/Select, D-pad and Circle Pad.
-- Requires Shizuku to be installed, running and authorized. WAWIctrl first tries its UserService method and automatically tries a compatibility fallback if that startup fails.
+
+- Makes Android see WAWIctrl as a virtual game controller.
+- Supports A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, L3/R3 and L2/R2.
+- L2/R2 can act as analog trigger axes or digital buttons, depending on their configured mode on the 3DS.
+- M1–M4 macros send their configured combinations of standard buttons.
+- Requires Shizuku to be installed, running and authorized. WAWIctrl first tries its UserService method and automatically tries a compatibility fallback if startup fails.
 - Also requires an Android ROM that supports `/system/bin/hid`. Compatibility varies by device; root is not required.
 
 **Keyboard**
-- Sends the 3DS controls as configurable keyboard keys.
+
+- Sends controller inputs as configurable keyboard keys.
 - Enable **WAWIctrl Keyboard** in Android's input-method settings, select it as the active keyboard, and configure the key mappings in WAWIctrl.
 - Does not require Shizuku or root.
 - This is not a hardware gamepad: the game or app must accept input from an Android keyboard/input method. Some games do not.
 
-The 3DS touchscreen coordinates are currently sent as connection telemetry; they are not injected as touchscreen gestures on Android.
+The Android floating controller panel provides additional on-screen inputs over other apps. It can be moved by dragging its header and closed from the panel.
+
+The 3DS touchscreen has a single touch point, so it can activate only one virtual control at a time. Touch coordinates are transported as telemetry; they are not injected as touchscreen gestures on Android.
 
 ## Compatibility and important notes
 
@@ -47,19 +83,20 @@ The 3DS touchscreen coordinates are currently sent as connection telemetry; they
 
 ## Source code and documentation
 
-The source code is in [`WAWIctrl-0.7.2-source/`](WAWIctrl-0.7.2-source/); the folder retains its original name. The current release candidate is Android 1.1 and Nintendo 3DS 1.1.0.
+The source code is in [`WAWIctrl-0.7.2-source/`](WAWIctrl-0.7.2-source/); the folder retains its original name.
 
+- [Project overview and build instructions](WAWIctrl-0.7.2-source/README.md)
 - [Android build and usage](WAWIctrl-0.7.2-source/android/README.md)
 - [Nintendo 3DS build and usage](WAWIctrl-0.7.2-source/3ds/README.md)
 - [UDP protocol](WAWIctrl-0.7.2-source/docs/PROTOCOL.md)
-- [v1.0.0 validation report](WAWIctrl-0.7.2-source/AUDIT_REPORT.md)
+- [Validation report](WAWIctrl-0.7.2-source/AUDIT_REPORT.md)
 - [Changelog](CHANGELOG.md)
 - [Maintainer release checklist](RELEASE_CHECKLIST.md)
-- [Release build, signing and packaging guide](RELEASE_GUIDE.md)
+- [Release build and packaging guide](RELEASE_GUIDE.md)
 - [WAWIctrl 1.1 release notes](RELEASE_NOTES_1.1.md)
 
 ## License and development
 
-WAWIctrl is licensed under **GNU GPL-3.0-or-later**; see [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+WAWIctrl is licensed under **GNU GPL-3.0-or-later**; see [`LICENSE`](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 Most of the source code was generated with AI assistance. The maintainer defined the project and its requirements, and handled integration, review, debugging and testing.

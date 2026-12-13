@@ -25,6 +25,7 @@ signing.properties
 !.env.example
 
 # Generated release/build binaries
+/dist/
 *.apk
 *.aab
 *.cia

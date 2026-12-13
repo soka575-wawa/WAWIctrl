@@ -1,6 +1,6 @@
-# WAWIctrl 1.1 release procedure
+# WAWIctrl 1.1 build and packaging guide
 
-This document builds and packages the Android and Nintendo 3DS applications. A successful build is not publication approval; complete the physical regression checklist before tagging or uploading a public release.
+This is the historical build and packaging procedure for WAWIctrl 1.1, published on 13 December 2026. It remains useful for reproducing the release build. **Do not rerun the v1.1 publication command or reuse the v1.1 tag for another build.** For a future release, update the platform versions, asset names, tag and target commit first.
 
 ## Version identifiers
 
@@ -85,20 +85,8 @@ cp "$ROOT/3ds/WAWIctrl.smdh" "$OUT/"
 
 Before publishing, verify the archive, the checksums, Android signing certificate, CIA version/Title ID, and physical-device test results. Do not tag, create a GitHub Release, or merge the candidate branch until the maintainer explicitly approves.
 
-## Create the GitHub Release after approval
+## Publication status
 
-Only after the candidate has been tested and approved, authenticate the GitHub CLI with `gh auth login`, then run this from the repository root:
+WAWIctrl v1.1 is already published at [github.com/soka575-wawa/WAWIctrl/releases/tag/v1.1](https://github.com/soka575-wawa/WAWIctrl/releases/tag/v1.1). Its tag and six release assets are present. The original `gh release create v1.1` command has intentionally been removed from this guide so it cannot be copied and run a second time.
 
-```bash
-gh release create v1.1 \
-  dist/WAWIctrl-1.1/WAWIctrl-Android-1.1.apk \
-  dist/WAWIctrl-1.1/WAWIctrl.cia \
-  dist/WAWIctrl-1.1/WAWIctrl.3dsx \
-  dist/WAWIctrl-1.1/WAWIctrl.smdh \
-  dist/WAWIctrl-1.1/SHA256SUMS.txt \
-  --title "WAWIctrl v1.1" \
-  --notes-file RELEASE_NOTES_1.1.md \
-  --target workbench/release-1.1-20261213
-```
-
-This command creates the `v1.1` tag and publishes the GitHub Release. Do not run it while the candidate is still being tested.
+For a later version, create a new tag and release only after its binaries, signatures, checksums and physical regression results have been reviewed. Do not move or overwrite an existing published tag.
