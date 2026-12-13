@@ -13,7 +13,7 @@ WAWIctrl connects a Nintendo 3DS to Android over your local Wi-Fi network. The 3
 
 ### Install
 1. Download the Android APK and the 3DS version from the [latest release](https://github.com/soka575-wawa/WAWIctrl/releases/latest).
-2. Install `WAWIctrl-Android-1.0.1.apk` on Android.
+2. Install the Android APK asset included in that release. The asset filename identifies its Android version.
 3. On the 3DS, install `WAWIctrl.cia` with FBI, or copy `WAWIctrl.3dsx` and `WAWIctrl.smdh` to `sdmc:/3ds/WAWIctrl/` and launch it from Homebrew Launcher.
 
 ### Connect the 3DS to Android
@@ -47,12 +47,13 @@ The 3DS touchscreen coordinates are currently sent as connection telemetry; they
 
 ## Source code and documentation
 
-The source code is in [`WAWIctrl-0.7.2-source/`](WAWIctrl-0.7.2-source/); the folder retains its original name, but contains the v1.0.1 source.
+The source code is in [`WAWIctrl-0.7.2-source/`](WAWIctrl-0.7.2-source/); the folder retains its original name. The current release candidate is Android 1.0.6 and 3DS 1.0.5.
 
 - [Android build and usage](WAWIctrl-0.7.2-source/android/README.md)
 - [Nintendo 3DS build and usage](WAWIctrl-0.7.2-source/3ds/README.md)
 - [UDP protocol](WAWIctrl-0.7.2-source/docs/PROTOCOL.md)
 - [v1.0.0 validation report](WAWIctrl-0.7.2-source/AUDIT_REPORT.md)
+- [Maintainer release checklist](RELEASE_CHECKLIST.md)
 
 ## License and development
 
