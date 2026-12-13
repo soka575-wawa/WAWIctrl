@@ -1755,7 +1755,11 @@ class MainActivity : Activity() {
         val enabled = imm.enabledInputMethodList.any {
             it.packageName == packageName && it.serviceName == component.className
         }
-        val selected = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD) == component.flattenToString()
+        val selectedComponent = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.DEFAULT_INPUT_METHOD
+        )?.let { ComponentName.unflattenFromString(it) }
+        val selected = selectedComponent == component
         return Pair(enabled, selected)
     }
 
