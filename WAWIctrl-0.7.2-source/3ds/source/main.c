@@ -912,7 +912,13 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
     ui_set_text_style(receiverConnected && !lastError ? UI_GOOD : UI_WARNING, UI_PANEL_ALT);
     print_ui_line(50, "%s", connectionStatus ? connectionStatus : UI_TEXT("Iniciando...", "Starting..."));
     ui_set_text_style(statusMessage && statusMessage[0] ? UI_WARNING : UI_MUTED, UI_PANEL_ALT);
-    if (statusMessage && statusMessage[0]) print_ui_wrapped(50, statusMessage);
+    if (statusMessage && statusMessage[0]) {
+        print_ui_wrapped(50, statusMessage);
+    } else {
+        /* Limpia tambien las filas que pudo ocupar el mensaje anterior. */
+        print_ui_line(50, "");
+        print_ui_line(50, "");
+    }
 }
 
 static void draw_touch_button_pair(const char *leftLabel, const char *rightLabel) {
@@ -1180,7 +1186,7 @@ static void draw_macro_item(int x, int y, uint32_t mask, unsigned int keyIndex) 
 }
 
 static bool editor_back_touched(const touchPosition *touch) {
-    return touch && touch->py < 2 * UI_CELL_SIZE &&
+    return touch && touch->py < 3 * UI_CELL_SIZE &&
            touch->px >= LAYOUT_EDITOR_BACK_COLUMN * UI_CELL_SIZE;
 }
 
