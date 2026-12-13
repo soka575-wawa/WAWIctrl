@@ -22,12 +22,12 @@ def require(condition: bool, message: str) -> None:
 
 
 def main() -> int:
-    for path in (MANIFEST, IME_XML, SERVICE_KT):
+    for path in (MANIFEST, IME_XML, STRINGS_XML, SERVICE_KT):
         require(path.is_file(), f"missing required file: {path.relative_to(ROOT)}")
 
     try:
         manifest = ET.parse(MANIFEST).getroot()
-        ime_definition = ET.parse(IME_XML).getroot()
+        ime_definition = ET.parse(IME_XML).getroot()\n        strings = ET.parse(STRINGS_XML).getroot()
     except ET.ParseError as error:
         raise SystemExit(f"IME validation failed: invalid XML: {error}") from error
 
