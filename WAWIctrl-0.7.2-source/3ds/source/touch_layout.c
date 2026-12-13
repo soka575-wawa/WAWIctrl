@@ -227,7 +227,10 @@ static bool contains_touch(
         right_stick_geometry(control, &centerX, &centerY, &radius);
         float dx = (float)touchX - centerX;
         float dy = (float)touchY - centerY;
-        return radius > 0.0f && dx * dx + dy * dy <= radius * radius;
+        /* Margen de captura para que el stick no pierda contacto al rozar el borde. */
+        float captureRadius = radius * 1.15f;
+        return radius > 0.0f &&
+               dx * dx + dy * dy <= captureRadius * captureRadius;
     }
     return touchX >= left && touchX < left + width &&
            touchY >= top && touchY < top + height;
@@ -296,6 +299,7 @@ void touch_layout_apply(
                 }
                 output->rightStickX = (int16_t)(nx * 156.0f);
                 output->rightStickY = (int16_t)(-ny * 156.0f);
+                output->rightStickActive = true;
                 break;
             }
 
