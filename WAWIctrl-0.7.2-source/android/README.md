@@ -1,5 +1,7 @@
 # WAWIctrl for Android
 
+Current app version: **1.1** (versionCode **17**).
+
 Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displays the received controls and can forward them through one of two input modes.
 
 ## Modes
