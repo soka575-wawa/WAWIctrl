@@ -13,7 +13,7 @@ Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displ
 
 ### Keyboard input method
 
-- Uses WAWIctrl Keyboard as an Android input method (IME).
+- Uses WAWIctrl Keyboard as an Android input method (IME). Its service must be declared in `AndroidManifest.xml` with `BIND_INPUT_METHOD`, the `android.view.InputMethod` action and the `android.view.im` metadata pointing to `@xml/controller_keyboard_method`.
 - Does not require Shizuku or root.
 - Maps controller inputs to the selected keys/profile.
 - This is not a system-wide hardware gamepad. It works only in apps that expose a compatible `InputConnection`; some games will not accept IME-generated key input.
@@ -30,8 +30,8 @@ Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displ
 Open this `android/` directory in Android Studio, or run:
 
 ```bash
-./gradlew testDebugUnitTest
-./gradlew assembleDebug
+python3 scripts/verify_ime_manifest.py
+./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
 ```
 
 The debug APK is generated at:
@@ -56,14 +56,15 @@ The app does not need Internet access for controller traffic; it needs local net
 ## Configuration and protocol
 
 - UDP listening port defaults to `4950` and can be changed in the app.
-- Protocol: `3DCP` v1, 20 bytes, big-endian. See [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md).
+- The 3DS currently sends `3DCP` v2 (26 bytes); Android also accepts legacy v1 (20 bytes). Both use big-endian multi-byte fields. See [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md).
 - Android sends an 8-byte `3DCA` acknowledgement for each accepted packet.
 
 ## Testing
 
-The local JVM tests cover packet decode/ACK encoding and controller-to-HID translation:
+The local JVM tests cover packet decode/ACK encoding and controller-to-HID translation. Run the static IME manifest guard as well:
 
 ```bash
+python3 scripts/verify_ime_manifest.py
 ./gradlew testDebugUnitTest
 ```
 
