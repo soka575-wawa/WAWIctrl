@@ -52,7 +52,9 @@ This generates `WAWIctrl.cia`. Copy it to the SD card and install it with FBI.
 
 **Before distributing a CIA:** the configured `UniqueId` is `0xF0A01` (full Title ID `000400000F0A0100`). It did not appear in the public TID-DB homebrew or NUS title lists checked on 11 December 2026, but this is not a global uniqueness guarantee. Check the current homebrew Title ID database and the target console's installed titles before distribution. Keep the ID stable for future updates of the same installation.
 
-See [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md) for the current v2 packet layout and legacy v1 compatibility.\n\n## Banner and audio assets
+See [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md) for the current v2 packet layout and legacy v1 compatibility.
+
+## Banner and audio assets
 
 `assets/banner.png` and `assets/banner.wav` contain the custom banner artwork and audio included with this release.
 
