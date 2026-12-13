@@ -30,7 +30,16 @@ test -n "$APKSIGNER"
 "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
 ```
 
-Compare the SHA-256 certificate digest with the previously published APK before distributing an update.
+Compare the SHA-256 certificate digest with the previously published APK before distributing an update. The currently published Android asset can be downloaded and checked with:
+
+```bash
+curl -fL "https://github.com/soka575-wawa/WAWIctrl/releases/download/v1.0.1/WAWIctrl-Android-1.0.1.apk" \
+  -o /tmp/WAWIctrl-Android-1.0.1.apk
+"$APKSIGNER" verify --verbose --print-certs /tmp/WAWIctrl-Android-1.0.1.apk
+"$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+```
+
+The certificate SHA-256 digest shown for both files must match. If it does not, stop: the candidate will not install as an update over the previously released APK.
 
 ## Build and test
 
@@ -75,3 +84,21 @@ cp "$ROOT/3ds/WAWIctrl.smdh" "$OUT/"
 ```
 
 Before publishing, verify the archive, the checksums, Android signing certificate, CIA version/Title ID, and physical-device test results. Do not tag, create a GitHub Release, or merge the candidate branch until the maintainer explicitly approves.
+
+## Create the GitHub Release after approval
+
+Only after the candidate has been tested and approved, authenticate the GitHub CLI with `gh auth login`, then run this from the repository root:
+
+```bash
+gh release create v1.1 \
+  dist/WAWIctrl-1.1/WAWIctrl-Android-1.1.apk \
+  dist/WAWIctrl-1.1/WAWIctrl.cia \
+  dist/WAWIctrl-1.1/WAWIctrl.3dsx \
+  dist/WAWIctrl-1.1/WAWIctrl.smdh \
+  dist/WAWIctrl-1.1/SHA256SUMS.txt \
+  --title "WAWIctrl v1.1" \
+  --notes-file RELEASE_NOTES_1.1.md \
+  --target workbench/release-1.1-20261213
+```
+
+This command creates the `v1.1` tag and publishes the GitHub Release. Do not run it while the candidate is still being tested.
