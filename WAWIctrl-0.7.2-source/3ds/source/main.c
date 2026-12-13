@@ -1058,19 +1058,19 @@ static bool touch_on_full_width_row(const touchPosition *touch,
 }
 
 static bool touch_on_game_config(const touchPosition *touch) {
-    return touch && touch->px < 32 && touch->py < 20;
+    return touch && touch->px < 32 && touch->py < 16;
 }
 
 static bool touch_on_screen_power(const touchPosition *touch) {
-    return touch && touch->px >= 288 && touch->px < 320 && touch->py < 20;
+    return touch && touch->px >= 288 && touch->px < 320 && touch->py < 16;
 }
 
 static void draw_back_arrow_icon(void) {
-    ui_draw_panel(&bottomConsole, 290, 1, 28, 18, UI_PANEL_ALT, UI_ACCENT);
-    ui_fill_rect(&bottomConsole, 300, 8, 12, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 296, 6, 3, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 293, 8, 5, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 296, 10, 3, 2, UI_TEXT_COLOR);
+    ui_draw_panel(&bottomConsole, 290, 0, 28, 16, UI_PANEL_ALT, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 300, 7, 12, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 296, 5, 3, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 293, 7, 5, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 296, 9, 3, 2, UI_TEXT_COLOR);
 }
 
 static void draw_config_tabs(void) {
@@ -1263,20 +1263,20 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
 }
 
 static void draw_settings_icon(void) {
-    ui_draw_panel(&bottomConsole, 4, 1, 28, 18, UI_PANEL_ALT, UI_BORDER);
-    ui_fill_rect(&bottomConsole, 9, 5, 18, 2, UI_MUTED);
-    ui_fill_rect(&bottomConsole, 9, 9, 18, 2, UI_MUTED);
-    ui_fill_rect(&bottomConsole, 9, 13, 18, 2, UI_MUTED);
-    ui_draw_circle(&bottomConsole, 15, 6, 2, UI_ACCENT, UI_TEXT_COLOR);
-    ui_draw_circle(&bottomConsole, 22, 10, 2, UI_ACCENT, UI_TEXT_COLOR);
-    ui_draw_circle(&bottomConsole, 18, 14, 2, UI_ACCENT, UI_TEXT_COLOR);
+    ui_draw_panel(&bottomConsole, 4, 0, 28, 16, UI_PANEL_ALT, UI_BORDER);
+    ui_fill_rect(&bottomConsole, 9, 3, 18, 2, UI_MUTED);
+    ui_fill_rect(&bottomConsole, 9, 7, 18, 2, UI_MUTED);
+    ui_fill_rect(&bottomConsole, 9, 11, 18, 2, UI_MUTED);
+    ui_draw_circle(&bottomConsole, 15, 4, 2, UI_ACCENT, UI_TEXT_COLOR);
+    ui_draw_circle(&bottomConsole, 22, 8, 2, UI_ACCENT, UI_TEXT_COLOR);
+    ui_draw_circle(&bottomConsole, 18, 12, 2, UI_ACCENT, UI_TEXT_COLOR);
 }
 
 static void draw_screen_power_icon(void) {
-    ui_draw_panel(&bottomConsole, 288, 1, 28, 18, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_panel(&bottomConsole, 294, 4, 16, 10, UI_PANEL, UI_ACCENT);
-    ui_fill_rect(&bottomConsole, 300, 14, 4, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 297, 16, 10, 1, UI_TEXT_COLOR);
+    ui_draw_panel(&bottomConsole, 288, 0, 28, 16, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&bottomConsole, 294, 2, 16, 8, UI_PANEL, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 300, 10, 4, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 297, 12, 10, 1, UI_TEXT_COLOR);
 }
 
 #define LAYOUT_EDITOR_FIRST_ROW 3
@@ -1318,11 +1318,11 @@ static void draw_macro_item(int x, int y, uint32_t mask, unsigned int keyIndex) 
 
 static bool editor_back_touched(const touchPosition *touch) {
     return touch && touch->px >= 288 && touch->px < 320 &&
-           touch->py < 20;
+           touch->py < 16;
 }
 
 static bool editor_recover_touched(const touchPosition *touch) {
-    return touch && touch->px < 96 && touch->py < 20;
+    return touch && touch->px < 96 && touch->py < 16;
 }
 
 static void draw_dimension_control_row(unsigned int firstRow,
@@ -1504,7 +1504,7 @@ static void draw_layout_editor_list(void) {
     ui_draw_bottom_base();
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
-    ui_draw_button(&bottomConsole, 4, 1, 88, 18,
+    ui_draw_button(&bottomConsole, 4, 0, 88, 16,
                    UI_TEXT("RECUPERAR", "RESTORE"), UI_PANEL_ALT, false);
     ui_print_label(&bottomConsole, 104, 5, 176,
                    UI_TEXT("EDITAR MODO MANDO", "EDIT GAMEPAD"),
@@ -1603,8 +1603,8 @@ static void draw_layout_editor_detail(void) {
     } else {
         drawingUiRow = LAYOUT_EDITOR_ACTION_ROW;
         draw_touch_button_full(control->visible
-            ? UI_TEXT("QUITAR DE VISTA", "REMOVE FROM SCREEN")
-            : UI_TEXT("ACTIVAR CONTROL", "ENABLE CONTROL"));
+            ? UI_TEXT("QUITAR DE VISTA", "REMOVE")
+            : UI_TEXT("ACTIVAR CONTROL", "ENABLE"));
     }
 }
 
@@ -2024,7 +2024,7 @@ int main(int argc, char **argv) {
             invalidate_bottom_ui_cache();
         }
 
-        bool configTouchActive = controllerMode && touchActive && touchY < 20 &&
+        bool configTouchActive = controllerMode && touchActive && touchY < 16 &&
             (touchX < 32 || touchX >= 288);
 
         TouchLayoutInput touchInput;
