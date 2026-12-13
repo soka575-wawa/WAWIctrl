@@ -849,58 +849,83 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
                         unsigned long sent, unsigned long errors,
                         int lastError, const char *connectionStatus,
                         const char *statusMessage) {
+    if (topUiNeedsRedraw) {
+        ui_draw_top_base();
+        memset(topUiCache, 0, sizeof(topUiCache));
+        memset(topUiCacheStyle, 0, sizeof(topUiCacheStyle));
+        topUiNeedsRedraw = false;
+    }
+
     consoleSelect(&topConsole);
     drawingBottomUi = false;
     drawingUiRow = 1;
-    print_ui_line(50, "WAWIctrl for 3DS                    UDP / 3DCP V1");
-    print_ui_line(50, "--------------------------------------------------");
-    print_ui_line(50, "%s", UI_TEXT("RED Y RECEPTOR", "NETWORK AND RECEIVER"));
-    print_ui_line(50, "%s: %s", UI_TEXT("IP 3DS", "3DS IP"), localIp);
-    print_ui_line(50, "%s: %s:%d", UI_TEXT("RECEPTOR", "RECEIVER"), targetIp, targetPort);
-    print_ui_line(50, "%s: %s", UI_TEXT("ENVIO", "SENDING"),
-                  lastError ? UI_TEXT("ERROR UDP", "UDP ERROR") : UI_TEXT("UDP ACTIVO", "UDP ACTIVE"));
+
+    ui_set_text_style(UI_ACCENT, UI_PANEL_ALT);
+    print_ui_line(50, "WAWIctrl  /  3DS CONTROLLER");
+    ui_set_text_style(UI_MUTED, UI_PANEL_ALT);
+    print_ui_line(50, "UDP 3DCP V2  |  MONITOR EN VIVO");
+    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
     print_ui_line(50, "");
-    print_ui_line(50, "%s", UI_TEXT("ENTRADAS", "INPUTS"));
-    print_ui_line(50, "A:%c B:%c X:%c Y:%c  L:%c R:%c",
+
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(50, "RED Y RECEPTOR");
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
+    print_ui_line(50, "IP 3DS: %s", localIp);
+    print_ui_line(50, "DESTINO: %s:%d", targetIp, targetPort);
+    print_ui_line(50, "ENVIO UDP: %s",
+                  lastError ? UI_TEXT("ERROR DE ENVIO", "SEND ERROR")
+                            : UI_TEXT("ACTIVO", "ACTIVE"));
+    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+    print_ui_line(50, "");
+
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(50, "TRAFICO");
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+    print_ui_line(50, "PAQUETES: %lu       ERRORES: %lu", sent, errors);
+    print_ui_line(50, "FRECUENCIA: 60 Hz   RECEPTOR: %s",
+                  receiverConnected ? "OK" : UI_TEXT("ESPERANDO", "WAITING"));
+    print_ui_line(50, "ULTIMO ERROR: %s", lastError ? strerror(lastError) : "NINGUNO");
+
+    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+    print_ui_line(50, "");
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(50, "ENTRADAS FISICAS");
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
+    print_ui_line(50, "A:%c B:%c X:%c Y:%c     L:%c R:%c",
            (buttons & BTN_A) ? 'X' : '-', (buttons & BTN_B) ? 'X' : '-',
            (buttons & BTN_X) ? 'X' : '-', (buttons & BTN_Y) ? 'X' : '-',
            (buttons & BTN_L) ? 'X' : '-', (buttons & BTN_R) ? 'X' : '-');
-    print_ui_line(50, "START:%c SELECT:%c",
-           (buttons & BTN_START) ? 'X' : '-', (buttons & BTN_SELECT) ? 'X' : '-');
-    print_ui_line(50, "%s  UP:%c DOWN:%c LEFT:%c RIGHT:%c",
-           UI_TEXT("CRUCETA", "D-PAD"),
+    print_ui_line(50, "START:%c SELECT:%c    UP:%c DOWN:%c LEFT:%c RIGHT:%c",
+           (buttons & BTN_START) ? 'X' : '-', (buttons & BTN_SELECT) ? 'X' : '-',
            (buttons & BTN_UP) ? 'X' : '-', (buttons & BTN_DOWN) ? 'X' : '-',
            (buttons & BTN_LEFT) ? 'X' : '-', (buttons & BTN_RIGHT) ? 'X' : '-');
     print_ui_line(50, "CIRCLE PAD  X:%4d  Y:%4d", circleX, circleY);
     print_ui_line(50, "%s  X:%03u  Y:%03u",
-                  touchActive ? UI_TEXT("TOQUE ACTIVO", "TOUCH ACTIVE") : UI_TEXT("TOQUE INACTIVO", "TOUCH INACTIVE"),
+                  touchActive ? UI_TEXT("TOQUE ACTIVO", "TOUCH ACTIVE")
+                              : UI_TEXT("SIN TOQUE", "NOT TOUCHING"),
                   (unsigned int)touchX, (unsigned int)touchY);
-    print_ui_line(50, "%s: %lu   %s: %lu", UI_TEXT("PAQUETES", "PACKETS"), sent,
-                  UI_TEXT("ERRORES", "ERRORS"), errors);
-    if (lastError)
-        print_ui_line(50, "%s: %d (%s)", UI_TEXT("ULTIMO ERROR", "LAST ERROR"), lastError, strerror(lastError));
-    else
-        print_ui_line(50, "%s: 60 Hz", UI_TEXT("FRECUENCIA", "RATE"));
-    print_ui_line(50, "%s: %s", UI_TEXT("ESTADO", "STATUS"),
-                  connectionStatus ? connectionStatus : UI_TEXT("Iniciando...", "Starting..."));
-    if (statusMessage && statusMessage[0]) {
-        print_ui_wrapped(50, statusMessage);
-    }
+
+    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+    print_ui_line(50, "");
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(50, "ESTADO");
+    ui_set_text_style(receiverConnected && !lastError ? UI_GOOD : UI_WARNING, UI_PANEL_ALT);
+    print_ui_line(50, "%s", connectionStatus ? connectionStatus : UI_TEXT("Iniciando...", "Starting..."));
+    ui_set_text_style(statusMessage && statusMessage[0] ? UI_WARNING : UI_MUTED, UI_PANEL_ALT);
+    if (statusMessage && statusMessage[0]) print_ui_wrapped(50, statusMessage);
 }
 
 static void draw_touch_button_pair(const char *leftLabel, const char *rightLabel) {
-    /* Cada cuadro ocupa 16 columnas; hay 6 columnas libres entre ambos. */
-    print_ui_line(40, " +--------------+      +--------------+ ");
-    print_ui_line(40, " |%-14.14s|      |%-14.14s| ", leftLabel, rightLabel);
-    print_ui_line(40, " |              |      |              | ");
-    print_ui_line(40, " +--------------+      +--------------+ ");
+    int y = ((int)drawingUiRow - 1) * UI_CELL_SIZE + 2;
+    ui_draw_button(&bottomConsole, 8, y, 128, 28, leftLabel, UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 184, y, 128, 28, rightLabel, UI_PANEL_ALT, false);
+    drawingUiRow += 4;
 }
 
 static void draw_touch_button_full(const char *label) {
-    print_ui_line(40, " +------------------------------------+");
-    print_ui_line(40, " |%-36.36s|", label);
-    print_ui_line(40, " |                                    |");
-    print_ui_line(40, " +------------------------------------+");
+    int y = ((int)drawingUiRow - 1) * UI_CELL_SIZE + 2;
+    ui_draw_button(&bottomConsole, 8, y, 304, 28, label, UI_PANEL_ALT, false);
+    drawingUiRow += 4;
 }
 
 static bool touch_in_column(uint16_t touchX, bool rightButton) {
@@ -936,41 +961,90 @@ static bool touch_on_game_config(const touchPosition *touch) {
            touch->py < UI_CELL_SIZE;
 }
 
-static void draw_bottom_controls(void) {
+static void draw_config_tabs(void) {
+    ui_draw_button(&bottomConsole, 8, 1, 96, 22,
+                   UI_TEXT("RED", "NETWORK"), configTab == 0 ? UI_ACCENT : UI_PANEL_ALT,
+                   configTab == 0);
+    ui_draw_button(&bottomConsole, 112, 1, 96, 22,
+                   UI_TEXT("ATAJOS", "SHORTCUTS"), configTab == 1 ? UI_ACCENT : UI_PANEL_ALT,
+                   configTab == 1);
+    ui_draw_button(&bottomConsole, 216, 1, 96, 22,
+                   UI_TEXT("AJUSTES", "SETTINGS"), configTab == 2 ? UI_ACCENT : UI_PANEL_ALT,
+                   configTab == 2);
+}
+
+static int config_tab_from_touch(const touchPosition *touch) {
+    if (!touch || touch->py >= 24 || touch->px >= 320) return -1;
+    if (touch->px < 106) return 0;
+    if (touch->px < 214) return 1;
+    return 2;
+}
+
+static void draw_bottom_controls(const char *statusMessage) {
+    ui_draw_bottom_base();
+    memset(bottomUiCache, 0, sizeof(bottomUiCache));
+    memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
-    drawingUiRow = 1;
+    drawingUiRow = 4;
+
     if (comboCaptureMode != CAPTURE_NONE) {
-        print_ui_line(40, "             WAWIctrl for 3DS");
+        ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
         print_ui_line(40, "%s", UI_TEXT("CONFIGURAR ATAJO", "CONFIGURE SHORTCUT"));
-        print_ui_line(40, "");
-        print_ui_line(40, "%s", UI_TEXT("Mantiene pulsados los botones", "Hold the buttons you want"));
-        print_ui_line(40, "%s", UI_TEXT("que quieras asignar y toca", "to assign, then tap"));
-        print_ui_line(40, "%s", UI_TEXT("GUARDAR ATAJO. Minimo: dos.", "SAVE SHORTCUT. Minimum: two."));
-        print_ui_line(40, "");
-        print_ui_line(40, "");
-        draw_touch_button_pair(UI_TEXT("GUARDAR", "SAVE SHORTCUT"), UI_TEXT("CANCELAR", "CANCEL"));
-        while (drawingUiRow <= 24) print_ui_line(40, "");
+        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        print_ui_line(40, "%s", UI_TEXT("MANTEN PULSADOS LOS BOTONES.", "HOLD THE BUTTONS YOU WANT."));
+        print_ui_line(40, "%s", UI_TEXT("DESPUES TOCA GUARDAR.", "THEN TAP SAVE."));
+        drawingUiRow = 7;
+        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+        draw_touch_button_pair(UI_TEXT("GUARDAR", "SAVE"),
+                               UI_TEXT("CANCELAR", "CANCEL"));
         return;
     }
 
-    print_ui_line(40, "             WAWIctrl for 3DS");
-    print_ui_line(40, "%s", UI_TEXT("CONFIGURACION TACTIL", "TOUCH CONTROLS"));
-    print_ui_line(40, "");
-    draw_touch_button_pair(UI_TEXT("CAMBIAR IP", "CHANGE IP"), UI_TEXT("CAMBIAR PUERTO", "CHANGE PORT"));
-    print_ui_line(40, "");
-    print_ui_line(40, "");
-    draw_touch_button_pair(UI_TEXT("LUZ ON/OFF", "BACKLIGHT"), UI_TEXT("ATAJO PARA IP", "IP SHORTCUT"));
-    print_ui_line(40, "");
-    print_ui_line(40, "");
-    draw_touch_button_pair(UI_TEXT("ATAJO PANTALLA", "SCREEN COMBO"),
-                           currentLanguage == LANG_ES ? "IDIOMA: ES" : "LANGUAGE: EN");
-    print_ui_line(40, "");
-    draw_touch_button_pair(
-        UI_TEXT("EDITOR TACTIL", "TOUCH EDITOR"),
-        resetPending ? UI_TEXT("CONFIRMAR", "CONFIRM") : UI_TEXT("RESET", "RESET"));
-    draw_touch_button_full(UI_TEXT("ENTRAR AL MODO MANDO", "ENTER CONTROLLER MODE"));
-    while (drawingUiRow <= 28) print_ui_line(40, "");
+    draw_config_tabs();
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+
+    if (configTab == 0) {
+        print_ui_line(40, "%s", UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION"));
+        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        print_ui_line(40, "%s", UI_TEXT("Configura el destino Android y la red local.",
+                                         "Configure the Android receiver and local network."));
+        drawingUiRow = 7;
+        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+        draw_touch_button_pair(UI_TEXT("CAMBIAR IP", "CHANGE IP"),
+                               UI_TEXT("CAMBIAR PUERTO", "CHANGE PORT"));
+        drawingUiRow = 12;
+        draw_touch_button_full(UI_TEXT("LUZ DE PANTALLAS ON/OFF", "SCREEN BACKLIGHT ON/OFF"));
+    } else if (configTab == 1) {
+        print_ui_line(40, "%s", UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS"));
+        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        print_ui_line(40, "%s", UI_TEXT("Captura la combinacion que mantengas pulsada.",
+                                         "Capture the button combination you hold."));
+        print_ui_line(40, "%s", UI_TEXT("Los atajos no se envian al juego.",
+                                         "Shortcuts are not sent to the game."));
+        drawingUiRow = 7;
+        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+        draw_touch_button_pair(UI_TEXT("ATAJO PARA IP", "IP SHORTCUT"),
+                               UI_TEXT("ATAJO PANTALLA", "SCREEN SHORTCUT"));
+    } else {
+        print_ui_line(40, "%s", UI_TEXT("AJUSTES GENERALES", "GENERAL SETTINGS"));
+        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        print_ui_line(40, "%s", UI_TEXT("Idioma, editor tactil y restablecimiento.",
+                                         "Language, touch editor and reset."));
+        if (statusMessage && statusMessage[0])
+            print_ui_line(40, "%s", statusMessage);
+        drawingUiRow = 7;
+        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+        draw_touch_button_pair(currentLanguage == LANG_ES ? "IDIOMA: ESPANOL" : "LANGUAGE: ENGLISH",
+                               UI_TEXT("EDITOR TACTIL", "TOUCH EDITOR"));
+        drawingUiRow = 12;
+        draw_touch_button_pair(UI_TEXT("RESTABLECER", "RESET"),
+                               UI_TEXT("CONFIRMAR", "CONFIRM"));
+    }
+
+    drawingUiRow = 27;
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+    draw_touch_button_full(UI_TEXT("VOLVER AL MODO MANDO", "RETURN TO CONTROLLER"));
 }
 
 static const char *touch_control_label(const TouchLayoutControl *control) {
