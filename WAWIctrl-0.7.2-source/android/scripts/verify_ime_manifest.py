@@ -45,6 +45,16 @@ def main() -> int:
 
     service = services[0]
     require(
+        service.get(ANDROID_NS + "label") == "@string/controller_keyboard_name",
+        "IME service must use the WAWIctrl Keyboard label resource",
+    )
+    keyboard_label = next(
+        (item.text for item in strings.findall("string")
+         if item.get("name") == "controller_keyboard_name"),
+        None,
+    )
+    require(keyboard_label == "WAWIctrl Keyboard", "keyboard label resource is missing or incorrect")
+    require(
         service.get(ANDROID_NS + "permission") == "android.permission.BIND_INPUT_METHOD",
         "IME service must require android.permission.BIND_INPUT_METHOD",
     )
@@ -74,6 +84,13 @@ def main() -> int:
     require(
         ime_definition.tag == "input-method",
         "IME metadata resource must have an input-method root element",
+    )
+
+    subtype = ime_definition.find("subtype")
+    require(subtype is not None, "IME must declare at least one keyboard subtype")
+    require(
+        subtype.get(ANDROID_NS + "imeSubtypeMode") == "keyboard",
+        "IME subtype must identify itself as a keyboard",
     )
 
     service_source = SERVICE_KT.read_text(encoding="utf-8")
