@@ -70,7 +70,9 @@ class HidUserService : IHidUserService.Stub() {
 
     @Synchronized
     override fun sendReport(report: ByteArray) {
-        require(report.size == 4) { "El informe HID debe medir 4 bytes." }
+        require(report.size == HidDeviceProtocol.REPORT_SIZE) {
+            "El informe HID debe medir ${HidDeviceProtocol.REPORT_SIZE} bytes."
+        }
         val process = hidProcess
         val writer = hidWriter
         if (process == null || !process.isAlive || writer == null) {

@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.IBinder
 import android.os.RemoteException
+import android.net.Uri
 import android.view.WindowInsets
 import android.text.InputType
 import android.view.InputDevice
@@ -51,6 +52,16 @@ class MainActivity : Activity() {
         "MANDO VIRTUAL ANDROID" to "ANDROID VIRTUAL GAMEPAD",
         "CONECTAR MANDO VIRTUAL" to "CONNECT VIRTUAL GAMEPAD",
         "DETENER MANDO VIRTUAL" to "STOP VIRTUAL GAMEPAD",
+        "CONTROLES TÁCTILES" to "TOUCH CONTROLS",
+        "ACTIVAR PANEL FLOTANTE" to "SHOW FLOATING PANEL",
+        "OCULTAR PANEL FLOTANTE" to "HIDE FLOATING PANEL",
+        "Inicia el receptor UDP para usar los controles táctiles." to "Start the UDP receiver to use touch controls.",
+        "Conecta el mando HID con Shizuku para usar los controles táctiles." to "Connect the HID gamepad through Shizuku to use touch controls.",
+        "Permite que WAWIctrl aparezca sobre otras aplicaciones y vuelve aquí." to "Allow WAWIctrl to appear over other apps, then return here.",
+        "Panel listo. Activa el panel para usarlo encima de los juegos." to "Ready. Show the panel to use it over games.",
+        "Panel activo. Arrastra la cabecera para moverlo; pulsa × para cerrarlo." to "Panel active. Drag its header to move it; tap × to close it.",
+        "Disponible solamente en modo Gamepad." to "Available only in Gamepad mode.",
+        "Espera a que la 3DS se conecte al receptor." to "Wait for the 3DS to connect to the receiver.",
         "Necesita Shizuku activo y permiso concedido. Android lo reconocerá como un mando HID." to "Shizuku must be active and authorized. Android will recognize it as an HID gamepad.",
         "RED LOCAL" to "LOCAL NETWORK",
         "Buscando dirección IPv4…" to "Looking for IPv4 address…",
@@ -231,6 +242,7 @@ class MainActivity : Activity() {
         ThemePalette("Rosa", Color.rgb(20, 11, 19), Color.rgb(39, 23, 37), Color.rgb(181, 157, 177), Color.rgb(55, 199, 147), Color.rgb(231, 123, 194))
     )
     private var themeIndex = 0
+    private var selectedSection = "connection"
     private val currentPalette: ThemePalette get() = themePalettes[themeIndex.coerceIn(themePalettes.indices)]
     private val bgColor: Int get() = currentPalette.background
     private val cardColor: Int get() = currentPalette.card
@@ -264,6 +276,8 @@ class MainActivity : Activity() {
     private lateinit var hidStatusView: TextView
     private lateinit var hidButton: Button
     private lateinit var circlePadView: CirclePadView
+    private lateinit var rightStickView: CirclePadView
+    private lateinit var rightStickAxisView: TextView
     private lateinit var touchPanelView: TouchPanelView
 
     private val indicators = linkedMapOf<String, TextView>()
@@ -563,6 +577,90 @@ class MainActivity : Activity() {
         header.addView(themeButton, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(10) })
         content.addView(header, verticalParams(bottom = 16))
 
+        // Navegación por secciones. Cambiar de sección no detiene UDP ni HID.
+        val connectionPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val inputsPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val diagnosticsPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val settingsPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(sectionTitle("PREFERENCIAS"))
+        }
+
+        val pageContainers = linkedMapOf(
+            "connection" to connectionPage,
+            "inputs" to inputsPage,
+            "diagnostics" to diagnosticsPage,
+            "settings" to settingsPage
+        )
+        val navigationButtons = linkedMapOf<String, Button>()
+        var selectSection: (String) -> Unit = {}
+
+        val navigation = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(cardColor, 14)
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+        }
+
+        val navItems = if (languageCode == "es") {
+            listOf(
+                "connection" to "CONEXIÓN",
+                "inputs" to "INPUTS",
+                "diagnostics" to "DIAGNÓSTICO",
+                "settings" to "AJUSTES"
+            )
+        } else {
+            listOf(
+                "connection" to "CONNECTION",
+                "inputs" to "INPUTS",
+                "diagnostics" to "DIAGNOSTICS",
+                "settings" to "SETTINGS"
+            )
+        }
+
+        navItems.forEach { (id, title) ->
+            val button = Button(this).apply {
+                text = title
+                textSize = 9f
+                minWidth = 0
+                minHeight = dp(45)
+                setPadding(dp(2), 0, dp(2), 0)
+                setTextColor(Color.WHITE)
+                setOnClickListener { selectSection(id) }
+            }
+            navigationButtons[id] = button
+            navigation.addView(
+                button,
+                LinearLayout.LayoutParams(0, -2, 1f).apply {
+                    marginEnd = dp(2)
+                }
+            )
+        }
+
+        content.addView(navigation, verticalParams(bottom = 12))
+        pageContainers.values.forEach { page ->
+            content.addView(page, verticalParams(bottom = 12))
+        }
+
+        selectSection = { requested ->
+            selectedSection = if (pageContainers.containsKey(requested)) requested else "connection"
+            pageContainers.forEach { (id, page) ->
+                page.visibility = if (id == selectedSection) {
+                    android.view.View.VISIBLE
+                } else {
+                    android.view.View.GONE
+                }
+            }
+            navigationButtons.forEach { (id, button) ->
+                button.background = tintBackground(
+                    if (id == selectedSection) accentColor else cardColor,
+                    12
+                )
+            }
+            scroll.smoothScrollTo(0, 0)
+        }
+        selectSection(selectedSection)
+
+
         // Estado general y control de inicio/detención del receptor.
         val connectionCard = card()
         connectionCard.addView(label("CONEXIÓN", 11f, mutedColor, true))
@@ -577,7 +675,7 @@ class MainActivity : Activity() {
             setOnClickListener { toggleReceiver() }
         }
         connectionCard.addView(receiverButton)
-        content.addView(connectionCard, verticalParams(bottom = 12))
+        connectionPage.addView(connectionCard, verticalParams(bottom = 12))
 
         // Selección del modo y herramientas asociadas.
         val modeCard = card()
@@ -617,7 +715,7 @@ class MainActivity : Activity() {
         }
         keyboardActions.addView(configureKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
         keyboardActions.addView(selectKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
-        modeCard.addView(keyboardActions)
+        settingsPage.addView(keyboardActions, verticalParams(top = 6))
 
         mapKeyboardButton = Button(this).apply {
             text = "MAPEAR TECLAS · PERFILES"
@@ -625,15 +723,15 @@ class MainActivity : Activity() {
             setBackground(tintBackground(cardColor, 14))
             setOnClickListener { showKeyboardMappingDialog() }
         }
-        modeCard.addView(mapKeyboardButton, verticalParams(top = 5))
+        settingsPage.addView(mapKeyboardButton, verticalParams(top = 5))
         tuneCirclePadButton = Button(this).apply {
             text = "AJUSTAR CIRCLE PAD"
             setTextColor(Color.WHITE)
             setBackground(tintBackground(cardColor, 14))
             setOnClickListener { showControllerTuningDialog() }
         }
-        modeCard.addView(tuneCirclePadButton, verticalParams(top = 5))
-        content.addView(modeCard, verticalParams(bottom = 12))
+        settingsPage.addView(tuneCirclePadButton, verticalParams(top = 5))
+        connectionPage.addView(modeCard, verticalParams(bottom = 12))
 
         // Mando virtual HID, independiente del receptor UDP.
         val hidCard = card()
@@ -652,7 +750,7 @@ class MainActivity : Activity() {
         hidCard.addView(label("Necesita Shizuku activo y permiso concedido. Android lo reconocerá como un mando HID.", 11f, mutedColor, false).apply {
             setPadding(0, dp(7), 0, 0)
         })
-        content.addView(hidCard, verticalParams(bottom = 12))
+        connectionPage.addView(hidCard, verticalParams(bottom = 12))
 
         // Dirección de red e información del puerto.
         val ipCard = card()
@@ -692,7 +790,7 @@ class MainActivity : Activity() {
             setOnClickListener { showResetConfigurationDialog() }
         }
         ipCard.addView(resetButton, verticalParams(top = 5))
-        content.addView(ipCard, verticalParams(bottom = 14))
+        connectionPage.addView(ipCard, verticalParams(bottom = 14))
 
         // Estadísticas resumidas: se mantienen separadas del monitor de entradas.
         content.addView(sectionTitle("ESTADÍSTICAS DE RECEPCIÓN"))
@@ -700,12 +798,12 @@ class MainActivity : Activity() {
         packetCountView = statCard(stats, "PAQUETES", packetCount.toString())
         invalidCountView = statCard(stats, "INVÁLIDOS", invalidCount.toString())
         sequenceView = statCard(stats, "SECUENCIA", lastPacket?.sequence?.toString() ?: "—")
-        content.addView(stats, verticalParams(bottom = 7))
+        diagnosticsPage.addView(stats, verticalParams(bottom = 7))
         val liveStats = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         packetRateView = statCard(liveStats, "PAQ./SEG", "0/s")
         intervalView = statCard(liveStats, "INTERVALO", "—")
         staleCountView = statCard(liveStats, "ANTIGUOS", staleCount.toString())
-        content.addView(liveStats, verticalParams(bottom = 8))
+        diagnosticsPage.addView(liveStats, verticalParams(bottom = 8))
 
         val diagnosticsButton = Button(this).apply {
             text = "DIAGNÓSTICO DEL MANDO"
@@ -718,7 +816,7 @@ class MainActivity : Activity() {
                 })
             }
         }
-        content.addView(diagnosticsButton, verticalParams(bottom = 14))
+        diagnosticsPage.addView(diagnosticsButton, verticalParams(bottom = 14))
 
         // Monitor de botones, cruceta, Circle Pad y datos táctiles recibidos.
         val inputCard = card()
@@ -729,6 +827,12 @@ class MainActivity : Activity() {
 
         inputCard.addView(sectionTitle("CRUCETA"))
         addIndicatorRow(inputCard, listOf("↑", "↓", "←", "→"), compact = true)
+
+        inputCard.addView(sectionTitle("GATILLOS Y CLICS"))
+        addIndicatorRow(inputCard, listOf("L2", "R2", "L3", "R3"), compact = true)
+
+        inputCard.addView(sectionTitle("MACROS"))
+        addIndicatorRow(inputCard, listOf("M1", "M2", "M3", "M4"), compact = true)
 
         inputCard.addView(sectionTitle("CIRCLE PAD"))
         circlePadView = CirclePadView(this).apply { minimumHeight = dp(150) }
@@ -741,6 +845,17 @@ class MainActivity : Activity() {
         }
         inputCard.addView(axisView)
 
+        inputCard.addView(sectionTitle("STICK DERECHO"))
+        rightStickView = CirclePadView(this).apply { minimumHeight = dp(115) }
+        rightStickView.setThemeColors(cardColor, mutedColor, accentColor)
+        inputCard.addView(rightStickView, LinearLayout.LayoutParams(-1, dp(125)))
+        rightStickAxisView = label("X: 0     Y: 0", 12f, mutedColor, true).apply {
+            typeface = Typeface.MONOSPACE
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(3), 0, dp(10))
+        }
+        inputCard.addView(rightStickAxisView)
+
         inputCard.addView(sectionTitle("PANTALLA TÁCTIL · DATOS RECIBIDOS"))
         touchPanelView = TouchPanelView(this)
         touchPanelView.setThemeColors(cardColor, mutedColor, activeColor)
@@ -750,7 +865,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(5), 0, dp(4))
         }
         inputCard.addView(touchValueView)
-        content.addView(inputCard, verticalParams(bottom = 12))
+        inputsPage.addView(inputCard, verticalParams(bottom = 12))
 
         // Diagnóstico de origen del datagrama recibido.
         val sourceCard = card()
@@ -760,9 +875,9 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, 0)
         }
         sourceCard.addView(senderView)
-        content.addView(sourceCard, verticalParams(bottom = 12))
+        diagnosticsPage.addView(sourceCard, verticalParams(bottom = 12))
 
-        content.addView(label("El receptor funciona en segundo plano mientras esté iniciado. El tema de color solo cambia la apariencia y se guarda en este teléfono.", 10f, mutedColor, false).apply {
+        diagnosticsPage.addView(label("El receptor funciona en segundo plano mientras esté iniciado. El tema de color solo cambia la apariencia y se guarda en este teléfono.", 10f, mutedColor, false).apply {
             gravity = android.view.Gravity.CENTER
             setPadding(dp(8), dp(3), dp(8), 0)
         })
@@ -1048,16 +1163,59 @@ class MainActivity : Activity() {
         senderView.text = source
         setStatus("RECIBIENDO DATOS · CONEXIÓN ACTIVA", muted = false)
 
-        val names = listOf("A", "B", "X", "Y", "L", "R", "START", "SELECT", "↑", "↓", "←", "→")
-        names.forEachIndexed { bit, name ->
-            val view = indicators[name] ?: return@forEachIndexed
-            val pressed = (packet.buttons and (1L shl bit)) != 0L
+        fun paint(key: String, pressed: Boolean, caption: String = key) {
+            val view = indicators[key] ?: return
+            view.text = caption
             view.background = rounded(if (pressed) activeColor else cardColor, 13)
             view.setTextColor(if (pressed) Color.rgb(7, 25, 20) else mutedColor)
         }
 
+        val names = listOf("A", "B", "X", "Y", "L", "R", "START", "SELECT", "↑", "↓", "←", "→")
+        names.forEachIndexed { bit, name ->
+            paint(name, (packet.buttons and (1L shl bit)) != 0L)
+        }
+
+        paint("L3", (packet.buttons and (1L shl 12)) != 0L)
+        paint("R3", (packet.buttons and (1L shl 13)) != 0L)
+
+        for (index in 0..3) {
+            val active = (packet.buttons and (1L shl (14 + index))) != 0L
+            paint("M${index + 1}", active)
+        }
+
+        val l2Percent = (packet.leftTriggerValue * 100 + 127) / 255
+        val l2Active = if (packet.leftTriggerDigitalMode) {
+            packet.leftTriggerPressed
+        } else {
+            packet.leftTriggerValue > 0
+        }
+        val l2Label = if (packet.leftTriggerDigitalMode) {
+            "L2 DIG"
+        } else {
+            "L2 $l2Percent%"
+        }
+        paint("L2", l2Active, l2Label)
+
+        val r2Percent = (packet.rightTriggerValue * 100 + 127) / 255
+        val r2Active = if (packet.rightTriggerDigitalMode) {
+            packet.rightTriggerPressed
+        } else {
+            packet.rightTriggerValue > 0
+        }
+        val r2Label = if (packet.rightTriggerDigitalMode) {
+            "R2 DIG"
+        } else {
+            "R2 $r2Percent%"
+        }
+        paint("R2", r2Active, r2Label)
+
         circlePadView.setAxes(packet.circleX, packet.circleY)
         axisView.text = "X: ${packet.circleX}     Y: ${packet.circleY}"
+
+        rightStickView.setAxes(packet.rightStickX, packet.rightStickY)
+        rightStickAxisView.text =
+            "X: ${packet.rightStickX}     Y: ${packet.rightStickY}"
+
         touchPanelView.setTouch(packet.touching, packet.touchX, packet.touchY)
         touchValueView.text = tr(if (packet.touching) {
             "TOCANDO · X: ${packet.touchX}   Y: ${packet.touchY}"
@@ -1531,6 +1689,8 @@ class MainActivity : Activity() {
     }
 
     private fun releaseAllControls() {
+        // This can be called by UdpReceiver's worker thread: clear only thread-safe state here.
+        VirtualControlsState.reset()
         if (controlMode == ControlMode.GAMEPAD) {
             sendHidReport(HidReportEncoder.neutral())
         }

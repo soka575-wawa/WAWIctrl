@@ -42,7 +42,7 @@ class ControllerPacketTest {
         val wrongMagic = validPacket().also { it[0] = 'X'.code.toByte() }
         assertNull(ControllerPacket.decode(wrongMagic, wrongMagic.size))
 
-        val wrongVersion = validPacket().also { it[4] = 2 }
+        val wrongVersion = validPacket().also { it[4] = 3 }
         assertNull(ControllerPacket.decode(wrongVersion, wrongVersion.size))
     }
 
@@ -58,9 +58,64 @@ class ControllerPacketTest {
         )
     }
 
+
+    @Test
+    fun decodesV2VirtualControlsAndTriggerFlags() {
+        val bytes = ByteBuffer.allocate(ControllerPacket.SIZE_V2)
+            .order(ByteOrder.BIG_ENDIAN)
+            .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
+            .put(2.toByte())
+            // Touch active + L2 digital mode + L2 pressed.
+            .put(0x0B.toByte())
+            .putShort(0x1234.toShort())
+            // A + L3 + R3.
+            .putInt(0x00003001)
+            .putShort((-156).toShort())
+            .putShort(156.toShort())
+            .putShort(4095.toShort())
+            .putShort(319.toShort())
+            .putShort((-120).toShort())
+            .putShort(90.toShort())
+            .put(255.toByte())
+            .put(128.toByte())
+            .array()
+
+        val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))
+
+        assertEquals(2, packet.protocolVersion)
+        assertEquals(0x1234, packet.sequence)
+        assertEquals(0x3001L, packet.buttons)
+        assertEquals(-120, packet.rightStickX)
+        assertEquals(90, packet.rightStickY)
+        assertEquals(255, packet.leftTriggerValue)
+        assertEquals(128, packet.rightTriggerValue)
+        assertEquals(true, packet.touching)
+        assertEquals(true, packet.leftTriggerDigitalMode)
+        assertEquals(true, packet.leftTriggerPressed)
+        assertEquals(false, packet.rightTriggerDigitalMode)
+        assertEquals(false, packet.rightTriggerPressed)
+    }
+
+    @Test
+    fun rejectsMismatchedV1AndV2Lengths() {
+        val oversizedV1 = validPacket().copyOf(ControllerPacket.SIZE_V2)
+        assertNull(ControllerPacket.decode(oversizedV1, oversizedV1.size))
+
+        val undersizedV2 = validV2Packet().copyOf(ControllerPacket.SIZE_V1)
+        assertNull(ControllerPacket.decode(undersizedV2, undersizedV2.size))
+    }
+
     private fun validPacket(): ByteArray = ByteBuffer.allocate(ControllerPacket.SIZE)
         .order(ByteOrder.BIG_ENDIAN)
         .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
         .put(1.toByte()).put(0.toByte()).putShort(0).putInt(0).putShort(0).putShort(0).putShort(0).putShort(0)
+        .array()
+
+    private fun validV2Packet(): ByteArray = ByteBuffer.allocate(ControllerPacket.SIZE_V2)
+        .order(ByteOrder.BIG_ENDIAN)
+        .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
+        .put(2.toByte()).put(0.toByte()).putShort(0).putInt(0)
+        .putShort(0).putShort(0).putShort(0).putShort(0)
+        .putShort(0).putShort(0).put(0).put(0)
         .array()
 }

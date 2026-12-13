@@ -19,10 +19,11 @@
 #include <sys/stat.h>
 
 #include "config.h"
+#include "touch_layout.h"
 
 #define SOC_ALIGN       0x1000
 #define SOC_BUFFER_SIZE 0x100000
-#define PACKET_SIZE     20
+#define PACKET_SIZE     26
 #define ACK_SIZE        8
 #define RECEIVER_TIMEOUT_MS 1500
 #define UI_REFRESH_EVERY_N_FRAMES 12  /* 5 Hz aprox.; el envio UDP sigue a 60 Hz. */
@@ -32,6 +33,7 @@
 #define PORT_CONFIG_FILE CONFIG_DIR "/port.txt"
 #define COMBO_CONFIG_FILE CONFIG_DIR "/shortcuts.txt"
 #define LANG_CONFIG_FILE CONFIG_DIR "/language.txt"
+#define TOUCH_LAYOUT_FILE CONFIG_DIR "/layout.txt"
 #define COMBO_KEY_MASK (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_START | KEY_SELECT | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT)
 
 /* Bits del protocolo propio. No dependen de los valores internos de libctru. */
@@ -55,6 +57,8 @@ static int udpSocket = -1;
 static bool socReady = false;
 static bool lcdReady = false;
 static bool screensOff = false;
+static TouchLayout touchLayout;
+static bool controllerMode = true;
 static PrintConsole topConsole;
 static PrintConsole bottomConsole;
 
@@ -69,7 +73,7 @@ static bool launchedFromHomebrew = false;
 static bool receiverConnected = false;
 static u64 lastReceiverAckMs = 0;
 
-#define UI_CACHE_ROWS 24
+#define UI_CACHE_ROWS 30
 #define UI_CACHE_WIDTH 160
 
 /* Geometria tactil compartida: consola inferior de 40x30 celdas (8x8 px).
@@ -84,6 +88,9 @@ static u64 lastReceiverAckMs = 0;
 #define TOUCH_ROW_SHORTCUTS 16
 #define TOUCH_ROW_RESET 21
 #define TOUCH_ROW_CAPTURE 9
+#define TOUCH_ROW_MODE 25
+#define TOUCH_NAV_LEFT_COL 15
+#define TOUCH_NAV_RIGHT_COL 25
 static char topUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static char bottomUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static bool drawingBottomUi = false;
@@ -388,8 +395,10 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     bool portOk = save_port(*targetPort);
     bool comboOk = save_combos();
     bool langOk = save_language();
-    if (portOk && comboOk && langOk)
-        snprintf(statusMessage, 96, "%s", UI_TEXT("Configuracion restaurada. IP conservada.", "Settings restored. IP kept."));
+    touch_layout_init_defaults(&touchLayout);
+    bool layoutOk = touch_layout_save(&touchLayout, TOUCH_LAYOUT_FILE);
+    if (portOk && comboOk && langOk && layoutOk)
+        snprintf(statusMessage, 96, "%s", UI_TEXT("Configuracion y mando restaurados. IP conservada.", "Settings and controller restored. IP kept."));
     else
         snprintf(statusMessage, 96, "%s", UI_TEXT("Valores restaurados; hubo un error al guardar en SD.", "Settings restored; there was an error saving to SD."));
 }
@@ -424,19 +433,32 @@ static uint32_t map_buttons(u32 held) {
  */
 static void build_packet(uint8_t packet[PACKET_SIZE], uint16_t sequence,
                          uint32_t buttons, int16_t circleX, int16_t circleY,
-                         bool touchActive, uint16_t touchX, uint16_t touchY) {
+                         bool touchActive, uint16_t touchX, uint16_t touchY,
+                         const TouchLayoutInput *touchInput) {
+    uint8_t flags = touchActive ? 1u : 0u;
+
+    if (touchInput && touchInput->leftTriggerDigitalMode) flags |= (1u << 1);
+    if (touchInput && touchInput->rightTriggerDigitalMode) flags |= (1u << 2);
+    if (touchInput && touchInput->leftTriggerPressed) flags |= (1u << 3);
+    if (touchInput && touchInput->rightTriggerPressed) flags |= (1u << 4);
+
     packet[0] = '3';
     packet[1] = 'D';
     packet[2] = 'C';
     packet[3] = 'P';
-    packet[4] = 1;
-    packet[5] = touchActive ? 1 : 0;
+    packet[4] = 2;
+    packet[5] = flags;
+
     put_u16_be(&packet[6], sequence);
     put_u32_be(&packet[8], buttons);
     put_u16_be(&packet[12], (uint16_t)circleX);
     put_u16_be(&packet[14], (uint16_t)circleY);
     put_u16_be(&packet[16], touchX);
     put_u16_be(&packet[18], touchY);
+    put_u16_be(&packet[20], touchInput ? (uint16_t)touchInput->rightStickX : 0);
+    put_u16_be(&packet[22], touchInput ? (uint16_t)touchInput->rightStickY : 0);
+    packet[24] = touchInput ? touchInput->leftTrigger : 0;
+    packet[25] = touchInput ? touchInput->rightTrigger : 0;
 }
 
 /* ACK 3DCA v1: confirma que Android recibio y valido un paquete 3DCP. */
@@ -751,6 +773,22 @@ static bool touch_on_reset_button(const touchPosition *touch) {
     return touch->px >= left && touch->px < right && touch_in_rows(touch->py, TOUCH_ROW_RESET, 4);
 }
 
+static bool touch_on_full_width_row(const touchPosition *touch,
+                                    unsigned int firstRow,
+                                    unsigned int rowCount) {
+    const unsigned int left = TOUCH_LEFT_COL * UI_CELL_SIZE;
+    const unsigned int right = 39 * UI_CELL_SIZE;
+    return touch->px >= left && touch->px < right &&
+           touch_in_rows(touch->py, firstRow, rowCount);
+}
+
+static bool touch_on_game_config(const touchPosition *touch) {
+    const unsigned int left = TOUCH_NAV_LEFT_COL * UI_CELL_SIZE;
+    const unsigned int right = TOUCH_NAV_RIGHT_COL * UI_CELL_SIZE;
+    return touch->px >= left && touch->px < right &&
+           touch->py < UI_CELL_SIZE;
+}
+
 static void draw_bottom_controls(void) {
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
@@ -784,7 +822,92 @@ static void draw_bottom_controls(void) {
     draw_touch_button_full(resetPending
         ? UI_TEXT("TOCA OTRA VEZ PARA CONFIRMAR RESET", "TAP AGAIN TO CONFIRM RESET")
         : UI_TEXT("RESTABLECER CONFIGURACION", "RESET CONFIGURATION"));
-    while (drawingUiRow <= 24) print_ui_line(40, "");
+    draw_touch_button_full(UI_TEXT("ENTRAR AL MODO MANDO", "ENTER CONTROLLER MODE"));
+    while (drawingUiRow <= 28) print_ui_line(40, "");
+}
+
+static const char *touch_control_label(const TouchLayoutControl *control) {
+    if (!control) return "?";
+
+    switch (control->id) {
+        case TOUCH_CONTROL_RIGHT_STICK: return "R-STICK";
+        case TOUCH_CONTROL_L2: return control->mode == TOUCH_TRIGGER_DIGITAL ? "L2-D" : "L2-A";
+        case TOUCH_CONTROL_R2: return control->mode == TOUCH_TRIGGER_DIGITAL ? "R2-D" : "R2-A";
+        case TOUCH_CONTROL_L3: return "L3";
+        case TOUCH_CONTROL_R3: return "R3";
+        case TOUCH_CONTROL_L: return "L";
+        case TOUCH_CONTROL_R: return "R";
+        case TOUCH_CONTROL_MACRO1: return "M1";
+        case TOUCH_CONTROL_MACRO2: return "M2";
+        case TOUCH_CONTROL_MACRO3: return "M3";
+        case TOUCH_CONTROL_MACRO4: return "M4";
+        default: return "?";
+    }
+}
+
+static void draw_layout_control(const TouchLayoutControl *control) {
+    if (!control || !control->visible || control->w < 2 || control->h < 2) return;
+
+    const char *label = touch_control_label(control);
+
+    if (control->id == TOUCH_CONTROL_RIGHT_STICK) {
+        float rx = (float)control->w * 0.5f;
+        float ry = (float)control->h * 0.5f;
+
+        for (unsigned int row = 0; row < control->h; ++row) {
+            printf("\x1b[%u;%uH",
+                   (unsigned int)control->y + row + 1,
+                   (unsigned int)control->x + 1);
+
+            for (unsigned int col = 0; col < control->w; ++col) {
+                float nx = ((float)col - ((float)control->w - 1.0f) * 0.5f) / rx;
+                float ny = ((float)row - ((float)control->h - 1.0f) * 0.5f) / ry;
+                float distance = nx * nx + ny * ny;
+
+                char cell = (distance >= 0.68f && distance <= 1.10f) ? 'o' : ' ';
+                if (row == control->h / 2 && col == control->w / 2) cell = '+';
+                putchar(cell);
+            }
+        }
+        return;
+    }
+
+    /* Los gatillos son rectángulos verticales; los demás controles mantienen
+       la representación rectangular y usan el tamaño guardado en la SD. */
+    for (unsigned int row = 0; row < control->h; ++row) {
+        printf("\x1b[%u;%uH",
+               (unsigned int)control->y + row + 1,
+               (unsigned int)control->x + 1);
+
+        if (row == 0 || row == control->h - 1) {
+            putchar('+');
+            for (unsigned int col = 0; col < control->w - 2; ++col) putchar('-');
+            putchar('+');
+        } else {
+            char content[48] = "";
+            if (row == control->h / 2) {
+                snprintf(content, sizeof(content), "%s", label);
+            }
+            putchar('|');
+            printf("%-*.*s", (int)control->w - 2,
+                   (int)control->w - 2, content);
+            putchar('|');
+        }
+    }
+}
+
+static void draw_touch_gamepad(void) {
+    consoleSelect(&bottomConsole);
+    drawingBottomUi = true;
+    drawingUiRow = 1;
+
+    print_ui_line(40, "WAWIctrl");
+    print_ui_line(40, "");
+    printf("\x1b[1;16H[CONFIG]");
+
+    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+        draw_layout_control(&touchLayout.controls[i]);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -819,6 +942,10 @@ int main(int argc, char **argv) {
     int targetPort = TARGET_PORT;
     load_saved_port(&targetPort);
     load_saved_combos();
+    touch_layout_init_defaults(&touchLayout);
+    if (!touch_layout_load(&touchLayout, TOUCH_LAYOUT_FILE)) {
+        (void)touch_layout_save(&touchLayout, TOUCH_LAYOUT_FILE);
+    }
 
     char targetIp[INET_ADDRSTRLEN] = TARGET_IP;
     char normalizedDefault[INET_ADDRSTRLEN];
@@ -882,6 +1009,7 @@ int main(int argc, char **argv) {
         bool ipCombo = ipComboCandidate && !comboConflict;
         bool screenCombo = screenComboCandidate && !comboConflict;
         bool forceUiRefresh = false;
+        bool modeChanged = false;
         if (resetPending && (int)(frame - resetPendingUntilFrame) > 0) {
             resetPending = false;
             statusMessage[0] = '\0';
@@ -922,7 +1050,14 @@ int main(int argc, char **argv) {
             touchPosition pressedTouch;
             pressedTouch.px = touchX;
             pressedTouch.py = touchY;
-            if (comboCaptureMode != CAPTURE_NONE) {
+            if (controllerMode) {
+                if (touch_on_game_config(&pressedTouch)) {
+                    controllerMode = false;
+                    modeChanged = true;
+                    forceUiRefresh = true;
+                    statusMessage[0] = '\0';
+                }
+            } else if (comboCaptureMode != CAPTURE_NONE) {
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_CAPTURE, false)) {
                     bool saved = finish_combo_capture(held, statusMessage);
                     if (saved) {
@@ -964,6 +1099,11 @@ int main(int argc, char **argv) {
                     toggle_language(statusMessage);
                     forceUiRefresh = true;
                 }
+            } else if (touch_on_full_width_row(&pressedTouch, TOUCH_ROW_MODE, 4)) {
+                controllerMode = true;
+                modeChanged = true;
+                forceUiRefresh = true;
+                statusMessage[0] = '\0';
             } else if (touch_on_reset_button(&pressedTouch)) {
                 if (!resetPending) {
                     resetPending = true;
@@ -979,6 +1119,26 @@ int main(int argc, char **argv) {
             }
         }
 
+        if (modeChanged) {
+            consoleSelect(&bottomConsole);
+            consoleClear();
+            invalidate_ui_cache();
+        }
+
+        bool configTouchActive = controllerMode && touchActive &&
+            touchX >= TOUCH_NAV_LEFT_COL * UI_CELL_SIZE &&
+            touchX < TOUCH_NAV_RIGHT_COL * UI_CELL_SIZE &&
+            touchY < UI_CELL_SIZE;
+
+        TouchLayoutInput touchInput;
+        touch_layout_apply(
+            &touchLayout,
+            controllerMode && !modeChanged && touchActive && !configTouchActive,
+            touchX,
+            touchY,
+            &touchInput
+        );
+
         uint32_t buttons = map_buttons(held);
         /* Durante la captura y al ejecutar atajos configurados, no se filtran botones normales. */
         if (captureModeAtFrameStart || comboCaptureMode != CAPTURE_NONE) {
@@ -989,10 +1149,13 @@ int main(int argc, char **argv) {
             if (comboConflict) buttons &= ~(ipComboMask | screenComboMask);
         }
 
+        buttons |= touchInput.buttons;
+        buttons |= ((uint32_t)(touchInput.macroMask & 0x0Fu) << 14);
+
         uint8_t packet[PACKET_SIZE];
         build_packet(packet, sequence++, buttons,
                      (int16_t)circle.dx, (int16_t)circle.dy,
-                     touchActive, touchX, touchY);
+                     touchActive, touchX, touchY, &touchInput);
 
         if ((frame % SEND_EVERY_N_FRAMES) == 0) {
             ssize_t result = sendto(udpSocket, packet, sizeof(packet), 0,
@@ -1027,7 +1190,11 @@ int main(int argc, char **argv) {
             draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
                         (int16_t)circle.dy, touchActive, touchX, touchY,
                         sentPackets, sendErrors, lastError, connectionStatus, statusMessage);
-            draw_bottom_controls();
+            if (controllerMode) {
+                draw_touch_gamepad();
+            } else {
+                draw_bottom_controls();
+            }
         }
 
         frame++;
