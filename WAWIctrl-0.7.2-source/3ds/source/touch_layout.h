@@ -48,6 +48,7 @@ typedef struct {
     uint8_t macroMask;
     int16_t rightStickX;
     int16_t rightStickY;
+    bool rightStickActive;
     uint8_t leftTrigger;
     uint8_t rightTrigger;
     bool leftTriggerDigitalMode;
