@@ -1345,7 +1345,7 @@ static bool editor_back_touched(const touchPosition *touch) {
 }
 
 static bool editor_recover_touched(const touchPosition *touch) {
-    return touch && touch->px < 96 && touch->py < 16;
+    return touch && touch->px < 32 && touch->py < 16;
 }
 
 static void draw_dimension_control_row(unsigned int firstRow,
@@ -1486,7 +1486,8 @@ static bool editor_restore_hidden(unsigned int index) {
     if (candidate.visible) return false;
     candidate.visible = 1;
 
-    if (!editor_candidate_fits(index, &candidate)) {
+    /* La fila superior queda reservada para los iconos de navegacion. */
+    if (candidate.y < 2 || !editor_candidate_fits(index, &candidate)) {
         bool placed = false;
         for (unsigned int y = 2; y + candidate.h <= TOUCH_LAYOUT_ROWS && !placed; ++y) {
             for (unsigned int x = 0; x + candidate.w <= TOUCH_LAYOUT_COLUMNS; ++x) {
