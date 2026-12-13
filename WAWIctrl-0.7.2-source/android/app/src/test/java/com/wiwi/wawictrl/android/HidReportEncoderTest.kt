@@ -25,16 +25,16 @@ class HidReportEncoderTest {
     }
 
     @Test
-    fun mapsDpadToHatValuesZeroThroughSevenAndUsesEightAsNull() {
+    fun mapsDpadClockwiseFromUpAndUsesEightAsNull() {
         val cases = listOf(
             (1L shl 8) to 0,                                  // Up
-            ((1L shl 8) or (1L shl 10)) to 1,                // Up + Left
-            (1L shl 10) to 2,                                // Left
-            ((1L shl 9) or (1L shl 10)) to 3,                // Down + Left
-            (1L shl 9) to 4,                                 // Down
-            ((1L shl 9) or (1L shl 11)) to 5,                // Down + Right
-            (1L shl 11) to 6,                               // Right
-            ((1L shl 8) or (1L shl 11)) to 7,               // Up + Right
+            ((1L shl 8) or (1L shl 11)) to 1,                // Up + Right
+            (1L shl 11) to 2,                               // Right
+            ((1L shl 9) or (1L shl 11)) to 3,               // Down + Right
+            (1L shl 9) to 4,                                // Down
+            ((1L shl 9) or (1L shl 10)) to 5,               // Down + Left
+            (1L shl 10) to 6,                               // Left
+            ((1L shl 8) or (1L shl 10)) to 7,               // Up + Left
             0L to 8                                         // Neutral/null state
         )
 
@@ -42,6 +42,15 @@ class HidReportEncoderTest {
             val report = HidReportEncoder.encode(packet(buttons))
             assertEquals(expectedHat, report[1].toInt() and 0xFF)
         }
+    }
+
+    @Test
+    fun cancelsOpposingHorizontalDirectionsWithoutReversingThem() {
+        val horizontalConflict = (1L shl 10) or (1L shl 11)
+        assertEquals(8, HidReportEncoder.encode(packet(horizontalConflict))[1].toInt() and 0xFF)
+
+        val upWithHorizontalConflict = horizontalConflict or (1L shl 8)
+        assertEquals(0, HidReportEncoder.encode(packet(upWithHorizontalConflict))[1].toInt() and 0xFF)
     }
 
     @Test
