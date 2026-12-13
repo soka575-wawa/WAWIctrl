@@ -48,7 +48,7 @@ cia: all
 	@mkdir -p $(BUILD)
 	@$(BANNERTOOL) makesmdh -s "$(APP_TITLE)" -l "$(APP_DESCRIPTION)" -p "$(APP_AUTHOR)" -i "$(APP_ICON)" -f visible -o "$(BUILD)/WAWIctrl.icn"
 	@$(BANNERTOOL) makebanner -i "$(BANNER_IMAGE)" -a "$(BANNER_AUDIO)" -o "$(BUILD)/WAWIctrl.bnr"
-	@$(MAKEROM) -f cia -target t -exefslogo -o "$(CURDIR)/$(TARGET).cia" -elf "$(CURDIR)/$(TARGET).elf" -rsf "$(RSF_PATH)" -banner "$(BUILD)/WAWIctrl.bnr" -icon "$(BUILD)/WAWIctrl.icn" -major 1 -minor 0 -micro 3
+	@$(MAKEROM) -f cia -target t -exefslogo -o "$(CURDIR)/$(TARGET).cia" -elf "$(CURDIR)/$(TARGET).elf" -rsf "$(RSF_PATH)" -banner "$(BUILD)/WAWIctrl.bnr" -icon "$(BUILD)/WAWIctrl.icn" -major 1 -minor 0 -micro 4
 	@echo "CIA generada: $(TARGET).cia"
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))
