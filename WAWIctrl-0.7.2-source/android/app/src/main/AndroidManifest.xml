@@ -26,6 +26,18 @@
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
+        <service
+            android:name=".ControllerKeyboardService"
+            android:label="@string/controller_keyboard_name"
+            android:permission="android.permission.BIND_INPUT_METHOD"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/controller_keyboard_method" />
+        </service>
 <activity
             android:name=".DiagnosticsActivity"
             android:exported="false"
