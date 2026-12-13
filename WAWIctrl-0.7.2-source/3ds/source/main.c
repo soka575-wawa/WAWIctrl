@@ -27,7 +27,7 @@
 #define PACKET_SIZE     26
 #define ACK_SIZE        8
 #define RECEIVER_TIMEOUT_MS 1500
-#define UI_REFRESH_EVERY_N_FRAMES 12  /* 5 Hz aprox.; el envio UDP sigue a 60 Hz. */
+#define UI_REFRESH_EVERY_N_FRAMES 6   /* 10 Hz; UDP sigue enviandose a 60 Hz. */
 #define CONFIG_DIR       "sdmc:/3ds/WAWIctrl"
 #define LEGACY_CONFIG_DIR "sdmc:/3ds/3DSController"
 #define IP_CONFIG_FILE   CONFIG_DIR "/ip.txt"
@@ -65,6 +65,13 @@ static bool layoutEditorDetail = false;
 static bool layoutMacroEditMode = false;
 static unsigned int selectedLayoutControl = 0;
 static char layoutEditorStatus[64] = "";
+static bool layoutEditorDragActive = false;
+static bool layoutEditorDragMoved = false;
+static int layoutEditorGrabOffsetX = 0;
+static int layoutEditorGrabOffsetY = 0;
+static int configTab = 0;
+static bool bottomUiNeedsRedraw = true;
+static bool topUiNeedsRedraw = true;
 static PrintConsole topConsole;
 static PrintConsole bottomConsole;
 
@@ -81,6 +88,24 @@ static u64 lastReceiverAckMs = 0;
 
 #define UI_CACHE_ROWS 30
 #define UI_CACHE_WIDTH 160
+
+typedef struct {
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+} UiColor;
+
+static const UiColor UI_BACKGROUND = { 9, 15, 25 };
+static const UiColor UI_PANEL = { 22, 32, 47 };
+static const UiColor UI_PANEL_ALT = { 29, 43, 61 };
+static const UiColor UI_BORDER = { 49, 69, 91 };
+static const UiColor UI_ACCENT = { 75, 165, 255 };
+static const UiColor UI_GOOD = { 60, 204, 151 };
+static const UiColor UI_WARNING = { 244, 174, 82 };
+static const UiColor UI_TEXT_COLOR = { 234, 241, 249 };
+static const UiColor UI_MUTED = { 150, 169, 191 };
+static UiColor uiLineFg = { 234, 241, 249 };
+static UiColor uiLineBg = { 9, 15, 25 };
 
 /* Geometria tactil compartida: consola inferior de 40x30 celdas (8x8 px).
  * Los botones dibujados empiezan en estas filas y columnas exactas.
@@ -99,12 +124,24 @@ static u64 lastReceiverAckMs = 0;
 #define TOUCH_NAV_RIGHT_COL 25
 static char topUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static char bottomUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
+static uint64_t topUiCacheStyle[UI_CACHE_ROWS];
+static uint64_t bottomUiCacheStyle[UI_CACHE_ROWS];
 static bool drawingBottomUi = false;
 static unsigned int drawingUiRow = 1;
+
+static void invalidate_bottom_ui_cache(void) {
+    memset(bottomUiCache, 0, sizeof(bottomUiCache));
+    memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
+    bottomUiNeedsRedraw = true;
+}
 
 static void invalidate_ui_cache(void) {
     memset(topUiCache, 0, sizeof(topUiCache));
     memset(bottomUiCache, 0, sizeof(bottomUiCache));
+    memset(topUiCacheStyle, 0, sizeof(topUiCacheStyle));
+    memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
+    topUiNeedsRedraw = true;
+    bottomUiNeedsRedraw = true;
 }
 
 typedef enum {
@@ -654,6 +691,109 @@ static void change_target_ip(char targetIp[INET_ADDRSTRLEN],
         snprintf(statusMessage, 96, UI_TEXT("IP aplicada, pero no se pudo guardar en SD: %s", "IP applied but could not be saved to SD: %s"), targetIp);
 }
 
+static u16 ui_rgb565(UiColor color) {
+    return (u16)(((color.r >> 3) << 11) | ((color.g >> 2) << 5) | (color.b >> 3));
+}
+
+static void ui_fill_rect(PrintConsole *console, int x, int y, int width, int height, UiColor color) {
+    if (!console || !console->frameBuffer || width <= 0 || height <= 0) return;
+    int screenWidth = console == &topConsole ? 400 : 320;
+    if (x < 0) { width += x; x = 0; }
+    if (y < 0) { height += y; y = 0; }
+    if (x + width > screenWidth) width = screenWidth - x;
+    if (y + height > 240) height = 240 - y;
+    if (width <= 0 || height <= 0) return;
+
+    const u16 pixel = ui_rgb565(color);
+    u16 *framebuffer = console->frameBuffer;
+    for (int px = x; px < x + width; ++px) {
+        u16 *column = &framebuffer[px * 240 + (239 - y)];
+        for (int py = 0; py < height; ++py) column[-py] = pixel;
+    }
+}
+
+static void ui_draw_panel(PrintConsole *console, int x, int y, int width, int height,
+                          UiColor fill, UiColor border) {
+    ui_fill_rect(console, x, y, width, height, border);
+    ui_fill_rect(console, x + 1, y + 1, width - 2, height - 2, fill);
+}
+
+static void ui_draw_circle(PrintConsole *console, int centerX, int centerY, int radius,
+                           UiColor fill, UiColor rim) {
+    if (!console || !console->frameBuffer || radius < 2) return;
+    const int outer2 = radius * radius;
+    const int innerRadius = radius > 4 ? radius - 3 : radius - 1;
+    const int inner2 = innerRadius * innerRadius;
+    const u16 fillPixel = ui_rgb565(fill);
+    const u16 rimPixel = ui_rgb565(rim);
+    int screenWidth = console == &topConsole ? 400 : 320;
+    u16 *framebuffer = console->frameBuffer;
+    for (int dx = -radius; dx <= radius; ++dx) {
+        int px = centerX + dx;
+        if (px < 0 || px >= screenWidth) continue;
+        for (int dy = -radius; dy <= radius; ++dy) {
+            int py = centerY + dy;
+            if (py < 0 || py >= 240) continue;
+            int distance2 = dx * dx + dy * dy;
+            if (distance2 > outer2) continue;
+            framebuffer[px * 240 + (239 - py)] = distance2 >= inner2 ? rimPixel : fillPixel;
+        }
+    }
+}
+
+static uint64_t ui_style_key(UiColor fg, UiColor bg) {
+    return ((uint64_t)fg.r << 40) | ((uint64_t)fg.g << 32) |
+           ((uint64_t)fg.b << 24) | ((uint64_t)bg.r << 16) |
+           ((uint64_t)bg.g << 8) | (uint64_t)bg.b;
+}
+
+static void ui_set_text_style(UiColor foreground, UiColor background) {
+    uiLineFg = foreground;
+    uiLineBg = background;
+}
+
+static void ui_print_label(PrintConsole *console, int x, int y, int width,
+                           const char *label, UiColor foreground, UiColor background) {
+    if (!console || !label || width < 8) return;
+    size_t length = strlen(label);
+    int maxCells = width / 8;
+    if (length > (size_t)maxCells) length = (size_t)maxCells;
+    int col = x / 8 + 1;
+    int row = y / 8 + 1;
+    consoleSelect(console);
+    printf("\x1b[%d;%dH\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um%.*s\x1b[0m",
+           row, col,
+           (unsigned int)foreground.r, (unsigned int)foreground.g, (unsigned int)foreground.b,
+           (unsigned int)background.r, (unsigned int)background.g, (unsigned int)background.b,
+           (int)length, label);
+}
+
+static void ui_draw_button(PrintConsole *console, int x, int y, int width, int height,
+                           const char *label, UiColor fill, bool selected) {
+    ui_draw_panel(console, x, y, width, height, fill,
+                  selected ? UI_ACCENT : UI_BORDER);
+    int textWidth = (int)strlen(label) * 8;
+    int textX = x + (width - textWidth) / 2;
+    int textY = y + (height - 8) / 2;
+    if (textX < x + 4) textX = x + 4;
+    ui_print_label(console, textX, textY, x + width - textX,
+                   label, UI_TEXT_COLOR, fill);
+}
+
+static void ui_draw_top_base(void) {
+    ui_fill_rect(&topConsole, 0, 0, 400, 240, UI_BACKGROUND);
+    ui_draw_panel(&topConsole, 8, 2, 384, 18, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 28, 384, 38, UI_PANEL, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 70, 384, 30, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 104, 384, 50, UI_PANEL, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 158, 384, 42, UI_PANEL_ALT, UI_BORDER);
+}
+
+static void ui_draw_bottom_base(void) {
+    ui_fill_rect(&bottomConsole, 0, 0, 320, 240, UI_BACKGROUND);
+    ui_draw_panel(&bottomConsole, 6, 1, 308, 22, UI_PANEL_ALT, UI_BORDER);
+}
+
 static void print_ui_line(int width, const char *format, ...) {
     if (drawingUiRow > UI_CACHE_ROWS) return;
 
@@ -667,15 +807,22 @@ static void print_ui_line(int width, const char *format, ...) {
     if (width < 0) width = 0;
     if (width >= UI_CACHE_WIDTH) width = UI_CACHE_WIDTH - 1;
     snprintf(rendered, sizeof(rendered), "%-*.*s", width, width, line);
-    /* Sin borrado previo: sobrescribe la fila y rellena su resto con espacios. */
+
     char (*cache)[UI_CACHE_WIDTH] = drawingBottomUi ? bottomUiCache : topUiCache;
-    if (strcmp(cache[drawingUiRow - 1], rendered) != 0) {
-        printf("\x1b[%u;1H%s", drawingUiRow, rendered);
-        snprintf(cache[drawingUiRow - 1], UI_CACHE_WIDTH, "%s", rendered);
+    uint64_t *styleCache = drawingBottomUi ? bottomUiCacheStyle : topUiCacheStyle;
+    unsigned int rowIndex = drawingUiRow - 1;
+    uint64_t style = ui_style_key(uiLineFg, uiLineBg);
+    if (strcmp(cache[rowIndex], rendered) != 0 || styleCache[rowIndex] != style) {
+        printf("\x1b[%u;1H\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um%s\x1b[0m",
+               drawingUiRow,
+               (unsigned int)uiLineFg.r, (unsigned int)uiLineFg.g, (unsigned int)uiLineFg.b,
+               (unsigned int)uiLineBg.r, (unsigned int)uiLineBg.g, (unsigned int)uiLineBg.b,
+               rendered);
+        snprintf(cache[rowIndex], UI_CACHE_WIDTH, "%s", rendered);
+        styleCache[rowIndex] = style;
     }
     drawingUiRow++;
 }
-
 static void print_ui_wrapped(int width, const char *text) {
     if (!text || !text[0]) {
         print_ui_line(width, "");
