@@ -1130,7 +1130,9 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
                      2, radius * 2 - 10, UI_MUTED);
         ui_fill_rect(&bottomConsole, centerX - radius + 5, centerY - 1,
                      radius * 2 - 10, 2, UI_MUTED);
-        ui_draw_circle(&bottomConsole, centerX, centerY, 5, UI_PANEL_ALT, UI_ACCENT);
+        ui_draw_circle(&bottomConsole, centerX, centerY, 9, UI_PANEL_ALT, UI_ACCENT);
+        ui_print_label(&bottomConsole, centerX - 8, centerY - 4, 16,
+                       "RS", UI_TEXT_COLOR, UI_PANEL_ALT);
     } else {
         ui_draw_button(&bottomConsole, x + 1, y + 1, width - 2, height - 2,
                        touch_control_label(control), fill, selected);
