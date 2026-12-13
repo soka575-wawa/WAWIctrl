@@ -33,20 +33,26 @@ object HidReportEncoder {
 
     private fun bit(value: Long, index: Int): Boolean = (value and (1L shl index)) != 0L
 
+    /**
+     * HID Hat Switch values increase clockwise from Up:
+     * 0=Up, 1=Up-Right, 2=Right, 3=Down-Right,
+     * 4=Down, 5=Down-Left, 6=Left, 7=Up-Left.
+     * 8 is the null/centered state declared by the report descriptor.
+     */
     private fun hatValue(upRaw: Boolean, downRaw: Boolean, leftRaw: Boolean, rightRaw: Boolean): Int {
         val up = upRaw && !downRaw
         val down = downRaw && !upRaw
         val left = leftRaw && !rightRaw
         val right = rightRaw && !leftRaw
         return when {
-            up && left -> 1
-            down && left -> 3
-            down && right -> 5
-            up && right -> 7
+            up && right -> 1
+            down && right -> 3
+            down && left -> 5
+            up && left -> 7
             up -> 0
-            left -> 2
+            right -> 2
             down -> 4
-            right -> 6
+            left -> 6
             else -> 8 // Out-of-range null state; logical directions are 0..7.
         }
     }
