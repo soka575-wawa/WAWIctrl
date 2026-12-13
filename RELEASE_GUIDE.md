@@ -83,7 +83,7 @@ cp "$ROOT/3ds/WAWIctrl.smdh" "$OUT/"
 )
 ```
 
-Before publishing, verify the archive, the checksums, Android signing certificate, CIA version/Title ID, and physical-device test results. Do not tag, create a GitHub Release, or merge the candidate branch until the maintainer explicitly approves.
+For the original v1.1 publication, the archive, checksums, Android signing certificate, CIA version/Title ID and physical-device test results had to be verified before publishing. WAWIctrl 1.1 is now public; use a new version and tag for any future release.
 
 ## Publication status
 
