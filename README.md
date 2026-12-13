@@ -53,6 +53,7 @@ The source code is in [`WAWIctrl-0.7.2-source/`](WAWIctrl-0.7.2-source/); the fo
 - [Nintendo 3DS build and usage](WAWIctrl-0.7.2-source/3ds/README.md)
 - [UDP protocol](WAWIctrl-0.7.2-source/docs/PROTOCOL.md)
 - [v1.0.0 validation report](WAWIctrl-0.7.2-source/AUDIT_REPORT.md)
+- [Changelog](CHANGELOG.md)
 - [Maintainer release checklist](RELEASE_CHECKLIST.md)
 
 ## License and development
