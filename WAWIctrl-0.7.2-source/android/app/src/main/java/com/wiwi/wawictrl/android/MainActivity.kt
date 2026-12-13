@@ -154,6 +154,7 @@ class MainActivity : Activity() {
         "IDIOMA: ESPAÑOL" to "LANGUAGE: SPANISH",
         "IDIOMA: INGLÉS" to "LANGUAGE: ENGLISH",
         "CAMBIAR COLORES" to "CHANGE COLORS",
+        "ENLACES" to "LINKS",
         "● SIN 3DS" to "● NO 3DS",
         "● 3DS RECIBIENDO" to "● 3DS RECEIVING",
         "Botón A" to "Button A", "Botón B" to "Button B", "Botón X" to "Button X", "Botón Y" to "Button Y",
@@ -741,6 +742,49 @@ class MainActivity : Activity() {
             setOnClickListener { showControllerTuningDialog() }
         }
         settingsPage.addView(tuneCirclePadButton, verticalParams(top = 5))
+
+        val linksCard = card()
+        linksCard.addView(label(tr("ENLACES"), 11f, mutedColor, true))
+        val linksRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        val githubButton = Button(this).apply {
+            text = "GITHUB"
+            setTextColor(Color.WHITE)
+            gravity = android.view.Gravity.CENTER
+            setBackground(tintBackground(cardColor, 14))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(
+                resources.getDrawable(R.drawable.ic_github, getTheme()), null, null, null
+            )
+            compoundDrawablePadding = dp(8)
+            setOnClickListener {
+                openExternalLink("https://github.com/soka575-wawa/WAWIctrl")
+            }
+        }
+        val instagramButton = Button(this).apply {
+            text = "INSTAGRAM"
+            setTextColor(Color.WHITE)
+            gravity = android.view.Gravity.CENTER
+            setBackground(tintBackground(cardColor, 14))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(
+                resources.getDrawable(R.drawable.ic_instagram, getTheme()), null, null, null
+            )
+            compoundDrawablePadding = dp(8)
+            setOnClickListener {
+                openExternalLink("https://www.instagram.com/_soka575_/")
+            }
+        }
+        linksRow.addView(
+            githubButton,
+            LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(5) }
+        )
+        linksRow.addView(
+            instagramButton,
+            LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(5) }
+        )
+        linksCard.addView(linksRow, verticalParams(top = 7))
+        settingsPage.addView(linksCard, verticalParams(top = 10, bottom = 12))
+
         connectionPage.addView(modeCard, verticalParams(bottom = 12))
 
         // Mando virtual HID, independiente del receptor UDP.
@@ -1765,6 +1809,14 @@ class MainActivity : Activity() {
         try {
             stopService(Intent(this, ControllerStatusService::class.java))
         } catch (_: Exception) { }
+    }
+
+    private fun openExternalLink(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            Toast.makeText(this, "No se pudo abrir el enlace.", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun refreshLocalAddresses() {
