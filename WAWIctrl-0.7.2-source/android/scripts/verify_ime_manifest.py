@@ -76,7 +76,7 @@ def main() -> int:
 
     service_source = SERVICE_KT.read_text(encoding="utf-8")
     require(
-        re.search(r"class\\s+ControllerKeyboardService\\s*:\\s*InputMethodService", service_source)
+        re.search(r"class\s+ControllerKeyboardService\s*:\s*InputMethodService", service_source)
         is not None,
         "ControllerKeyboardService must extend InputMethodService",
     )
