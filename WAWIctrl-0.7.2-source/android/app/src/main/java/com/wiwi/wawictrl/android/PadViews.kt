@@ -44,9 +44,10 @@ class CirclePadView @JvmOverloads constructor(
         // El relleno y el contorno usan el mismo radio: el borde coincide con el limite visible.
         val radius = min(width, height) * 0.43f
         canvas.drawCircle(cx, cy, radius, bg)
-        canvas.drawCircle(cx, cy, radius, ring)
         canvas.drawLine(cx - radius, cy, cx + radius, cy, axis)
         canvas.drawLine(cx, cy - radius, cx, cy + radius, axis)
+        // El contorno se dibuja al final para que los ejes no tapen el borde del círculo.
+        canvas.drawCircle(cx, cy, radius, ring)
         val nx = (xValue / 156f).coerceIn(-1f, 1f)
         val ny = (yValue / 156f).coerceIn(-1f, 1f)
         canvas.drawCircle(cx + nx * radius * 0.78f, cy - ny * radius * 0.78f, 12f, marker)
