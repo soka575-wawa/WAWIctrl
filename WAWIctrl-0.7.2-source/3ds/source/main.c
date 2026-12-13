@@ -1041,7 +1041,7 @@ static void draw_bottom_controls(const char *statusMessage) {
             print_ui_line(40, "%s", statusMessage);
         drawingUiRow = 7;
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
-        draw_touch_button_pair(currentLanguage == LANG_ES ? "IDIOMA: ESPANOL" : "LANGUAGE: ENGLISH",
+        draw_touch_button_pair(currentLanguage == LANG_ES ? "IDIOMA: ESPANOL" : "LANG: ENGLISH",
                                UI_TEXT("EDITOR TACTIL", "TOUCH EDITOR"));
         drawingUiRow = 12;
         draw_touch_button_pair(UI_TEXT("RESTABLECER", "RESET"),
