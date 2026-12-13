@@ -1040,7 +1040,7 @@ static void editor_resize_selected(int dw, int dh) {
     if (selectedLayoutControl >= TOUCH_LAYOUT_CONTROL_COUNT) return;
     TouchLayoutControl candidate = touchLayout.controls[selectedLayoutControl];
     bool isStick = candidate.id == TOUCH_CONTROL_RIGHT_STICK;
-    int stickDelta = dw != 0 ? dw : dh;
+    int stickDelta = dw != 0 ? dw : dh * 2; /* Radio +/- equivale a un paso radial completo. */
     int nextW = (int)candidate.w + (isStick ? stickDelta : dw);
     int nextH = isStick ? nextW : (int)candidate.h + dh;
     if (nextW < (isStick ? 6 : 2) || nextH < (isStick ? 6 : 2) ||
