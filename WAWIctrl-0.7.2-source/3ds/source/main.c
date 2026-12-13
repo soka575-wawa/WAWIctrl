@@ -885,8 +885,8 @@ static void ui_draw_top_base(void) {
 }
 
 static void ui_draw_bottom_base(void) {
+    /* Sin cabecera fija: deja libre toda la pantalla tactil para controles. */
     ui_fill_rect(&bottomConsole, 0, 0, 320, 240, UI_BACKGROUND);
-    ui_draw_panel(&bottomConsole, 6, 1, 308, 22, UI_PANEL_ALT, UI_BORDER);
 }
 
 static void print_ui_line(int width, const char *format, ...) {
@@ -1058,27 +1058,41 @@ static bool touch_on_full_width_row(const touchPosition *touch,
 }
 
 static bool touch_on_game_config(const touchPosition *touch) {
-    return touch && touch->px >= 144 && touch->px < 176 &&
-           touch->py < 16;
+    return touch && touch->px < 32 && touch->py < 20;
+}
+
+static bool touch_on_screen_power(const touchPosition *touch) {
+    return touch && touch->px >= 288 && touch->px < 320 && touch->py < 20;
+}
+
+static void draw_back_arrow_icon(void) {
+    ui_draw_panel(&bottomConsole, 290, 1, 28, 18, UI_PANEL_ALT, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 300, 8, 12, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 296, 6, 3, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 293, 8, 5, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 296, 10, 3, 2, UI_TEXT_COLOR);
 }
 
 static void draw_config_tabs(void) {
-    ui_draw_button(&bottomConsole, 8, 1, 96, 22,
+    ui_draw_button(&bottomConsole, 8, 1, 88, 22,
                    UI_TEXT("RED", "NETWORK"), configTab == 0 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 0);
-    ui_draw_button(&bottomConsole, 112, 1, 96, 22,
+    ui_draw_button(&bottomConsole, 104, 1, 88, 22,
                    UI_TEXT("ATAJOS", "SHORTCUTS"), configTab == 1 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 1);
-    ui_draw_button(&bottomConsole, 216, 1, 96, 22,
+    ui_draw_button(&bottomConsole, 200, 1, 88, 22,
                    UI_TEXT("AJUSTES", "SETTINGS"), configTab == 2 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 2);
+    draw_back_arrow_icon();
 }
 
 static int config_tab_from_touch(const touchPosition *touch) {
     if (!touch || touch->py >= 24 || touch->px >= 320) return -1;
-    if (touch->px < 106) return 0;
-    if (touch->px < 214) return 1;
-    return 2;
+    if (touch->px >= 288) return -2;
+    if (touch->px < 96) return 0;
+    if (touch->px < 192) return 1;
+    if (touch->px < 288) return 2;
+    return -1;
 }
 
 static void draw_bottom_controls(const char *statusMessage) {
@@ -1114,8 +1128,6 @@ static void draw_bottom_controls(const char *statusMessage) {
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_pair(UI_TEXT("CAMBIAR IP", "CHANGE IP"),
                                UI_TEXT("CAMBIAR PUERTO", "CHANGE PORT"));
-        drawingUiRow = 12;
-        draw_touch_button_full(UI_TEXT("LUZ DE PANTALLAS ON/OFF", "SCREEN BACKLIGHT ON/OFF"));
     } else if (configTab == 1) {
         print_ui_line(40, "%s", UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS"));
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
@@ -1128,24 +1140,25 @@ static void draw_bottom_controls(const char *statusMessage) {
         draw_touch_button_pair(UI_TEXT("ATAJO PARA IP", "IP SHORTCUT"),
                                UI_TEXT("ATAJO PANTALLA", "SCREEN SHORTCUT"));
     } else {
+        char themeLabel[32];
+        snprintf(themeLabel, sizeof(themeLabel), UI_TEXT("COLOR: %s", "COLOR: %s"),
+                 current_theme_name());
         print_ui_line(40, "%s", UI_TEXT("AJUSTES GENERALES", "GENERAL SETTINGS"));
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-        print_ui_line(40, "%s", UI_TEXT("Idioma, editor tactil y restablecimiento.",
-                                         "Language, touch editor and reset."));
+        print_ui_line(40, "%s", UI_TEXT("Idioma, diseno del mando y paleta.",
+                                         "Language, gamepad layout and color palette."));
         if (statusMessage && statusMessage[0])
             print_ui_line(40, "%s", statusMessage);
         drawingUiRow = 7;
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_pair(currentLanguage == LANG_ES ? "IDIOMA: ESPANOL" : "LANG: ENGLISH",
-                               UI_TEXT("EDITOR TACTIL", "TOUCH EDITOR"));
+                               UI_TEXT("EDITAR MANDO", "EDIT GAMEPAD"));
         drawingUiRow = 12;
         draw_touch_button_pair(UI_TEXT("RESTABLECER", "RESET"),
                                UI_TEXT("CONFIRMAR", "CONFIRM"));
+        drawingUiRow = TOUCH_ROW_THEME;
+        draw_touch_button_full(themeLabel);
     }
-
-    drawingUiRow = 27;
-    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
-    draw_touch_button_full(UI_TEXT("VOLVER AL MODO MANDO", "RETURN TO CONTROLLER"));
 }
 
 static const char *touch_control_label(const TouchLayoutControl *control) {
@@ -1170,14 +1183,19 @@ static const char *touch_control_label(const TouchLayoutControl *control) {
 static UiColor touch_control_color(const TouchLayoutControl *control) {
     if (!control) return UI_PANEL_ALT;
     switch (control->id) {
-        case TOUCH_CONTROL_RIGHT_STICK: return (UiColor){ 37, 82, 132 };
+        case TOUCH_CONTROL_RIGHT_STICK:
+            return ui_blend_color(UI_PANEL, UI_ACCENT, 42);
         case TOUCH_CONTROL_L2:
-        case TOUCH_CONTROL_R2: return (UiColor){ 41, 91, 105 };
+        case TOUCH_CONTROL_R2:
+            return ui_blend_color(UI_PANEL, UI_GOOD, 32);
         case TOUCH_CONTROL_L3:
-        case TOUCH_CONTROL_R3: return (UiColor){ 62, 94, 125 };
+        case TOUCH_CONTROL_R3:
+            return ui_blend_color(UI_PANEL, UI_ACCENT, 22);
         case TOUCH_CONTROL_L:
-        case TOUCH_CONTROL_R: return (UiColor){ 69, 83, 112 };
-        default: return (UiColor){ 76, 66, 120 };
+        case TOUCH_CONTROL_R:
+            return ui_blend_color(UI_PANEL, UI_ACCENT, 34);
+        default:
+            return ui_blend_color(UI_PANEL, UI_ACCENT, 28);
     }
 }
 
@@ -1220,14 +1238,24 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
         int radius = (width < height ? width : height) / 2 - 2;
         int centerX = x + width / 2;
         int centerY = y + height / 2;
-        ui_draw_circle(&bottomConsole, centerX, centerY, radius, fill, border);
-        ui_fill_rect(&bottomConsole, centerX - 1, centerY - radius + 5,
-                     2, radius * 2 - 10, UI_MUTED);
-        ui_fill_rect(&bottomConsole, centerX - radius + 5, centerY - 1,
-                     radius * 2 - 10, 2, UI_MUTED);
-        ui_draw_circle(&bottomConsole, centerX, centerY, 9, UI_PANEL_ALT, UI_ACCENT);
+        int knobRadius = radius / 3;
+        if (knobRadius < 6) knobRadius = 6;
+        ui_draw_circle(&bottomConsole, centerX, centerY, radius, UI_PANEL_ALT, border);
+        ui_draw_circle(&bottomConsole, centerX, centerY, radius - 4,
+                       UI_PANEL, ui_blend_color(UI_MUTED, UI_PANEL, 35));
+        ui_fill_rect(&bottomConsole, centerX - 1, centerY - radius + 7,
+                     2, radius * 2 - 14, ui_blend_color(UI_MUTED, UI_PANEL, 55));
+        ui_fill_rect(&bottomConsole, centerX - radius + 7, centerY - 1,
+                     radius * 2 - 14, 2, ui_blend_color(UI_MUTED, UI_PANEL, 55));
+        ui_draw_circle(&bottomConsole, centerX, centerY, knobRadius,
+                       UI_ACCENT, UI_TEXT_COLOR);
         ui_print_label(&bottomConsole, centerX - 8, centerY - 4, 16,
-                       "RS", UI_TEXT_COLOR, UI_PANEL_ALT);
+                       "RS", UI_TEXT_COLOR, UI_ACCENT);
+        /* Marcas discretas de direccion en los cuatro ejes. */
+        ui_fill_rect(&bottomConsole, centerX - 1, centerY - radius + 4, 2, 2, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, centerX - 1, centerY + radius - 6, 2, 2, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, centerX - radius + 4, centerY - 1, 2, 2, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, centerX + radius - 6, centerY - 1, 2, 2, UI_TEXT_COLOR);
     } else {
         ui_draw_button(&bottomConsole, x + 1, y + 1, width - 2, height - 2,
                        touch_control_label(control), fill, selected);
@@ -1235,12 +1263,20 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
 }
 
 static void draw_settings_icon(void) {
-    ui_draw_circle(&bottomConsole, 160, 8, 6, UI_ACCENT, UI_TEXT_COLOR);
-    ui_draw_circle(&bottomConsole, 160, 8, 2, UI_PANEL_ALT, UI_PANEL_ALT);
-    ui_fill_rect(&bottomConsole, 159, 1, 2, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 159, 13, 2, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 153, 7, 2, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 165, 7, 2, 2, UI_TEXT_COLOR);
+    ui_draw_panel(&bottomConsole, 4, 1, 28, 18, UI_PANEL_ALT, UI_BORDER);
+    ui_fill_rect(&bottomConsole, 9, 5, 18, 2, UI_MUTED);
+    ui_fill_rect(&bottomConsole, 9, 9, 18, 2, UI_MUTED);
+    ui_fill_rect(&bottomConsole, 9, 13, 18, 2, UI_MUTED);
+    ui_draw_circle(&bottomConsole, 15, 6, 2, UI_ACCENT, UI_TEXT_COLOR);
+    ui_draw_circle(&bottomConsole, 22, 10, 2, UI_ACCENT, UI_TEXT_COLOR);
+    ui_draw_circle(&bottomConsole, 18, 14, 2, UI_ACCENT, UI_TEXT_COLOR);
+}
+
+static void draw_screen_power_icon(void) {
+    ui_draw_panel(&bottomConsole, 288, 1, 28, 18, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&bottomConsole, 294, 4, 16, 10, UI_PANEL, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 300, 14, 4, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 297, 16, 10, 1, UI_TEXT_COLOR);
 }
 
 #define LAYOUT_EDITOR_FIRST_ROW 3
@@ -1587,9 +1623,8 @@ static void editor_update_drag(const touchPosition *touch, bool *forceUiRefresh)
 
 static void draw_touch_gamepad(void) {
     ui_draw_bottom_base();
-    ui_print_label(&bottomConsole, 14, 7, 112,
-                   "WAWIctrl", UI_ACCENT, UI_PANEL_ALT);
     draw_settings_icon();
+    draw_screen_power_icon();
 
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         draw_layout_control(&touchLayout.controls[i], false);
@@ -1625,6 +1660,7 @@ int main(int argc, char **argv) {
 
     ensure_config_dir();
     load_saved_language();
+    load_saved_theme();
     int targetPort = TARGET_PORT;
     load_saved_port(&targetPort);
     load_saved_combos();
