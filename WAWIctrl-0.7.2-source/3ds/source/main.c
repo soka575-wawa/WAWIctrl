@@ -58,7 +58,8 @@ static u32 *socBuffer = NULL;
 static int udpSocket = -1;
 static bool socReady = false;
 static bool lcdReady = false;
-static bool screensOff = false;
+static bool topScreenOff = false;
+static bool bottomScreenOff = false;
 static TouchLayout touchLayout;
 static bool controllerMode = true;
 static bool layoutEditorMode = false;
@@ -66,6 +67,9 @@ static bool layoutEditorDetail = false;
 static bool layoutMacroEditMode = false;
 static bool layoutHiddenListMode = false;
 static unsigned int selectedLayoutControl = 0;
+static bool renderedRightStickActive = false;
+static int16_t renderedRightStickX = 0;
+static int16_t renderedRightStickY = 0;
 static char layoutEditorStatus[64] = "";
 static bool layoutEditorDragActive = false;
 static bool layoutEditorDragMoved = false;
@@ -81,8 +85,7 @@ typedef enum { LANG_ES = 0, LANG_EN = 1 } UiLanguage;
 static UiLanguage currentLanguage = LANG_ES;
 #define UI_TEXT(es, en) (currentLanguage == LANG_ES ? (es) : (en))
 
-static bool resetPending = false;
-static unsigned int resetPendingUntilFrame = 0;
+static bool resetConfirmPending = false;
 static bool returnToCaller = false;
 static bool launchedFromHomebrew = false;
 static bool receiverConnected = false;
@@ -526,7 +529,7 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     configuredIpCombo = KEY_L | KEY_R | KEY_DUP | KEY_X | KEY_START | KEY_SELECT;
     configuredScreenCombo = KEY_L | KEY_R | KEY_DDOWN | KEY_B | KEY_START | KEY_SELECT;
     currentLanguage = LANG_ES;
-    resetPending = false;
+    resetConfirmPending = false;
     bool portOk = save_port(*targetPort);
     bool comboOk = save_combos();
     bool langOk = save_language();
@@ -637,11 +640,15 @@ static void poll_receiver_ack(const struct sockaddr_in *destination,
 }
 
 static void cleanup(void) {
-    /* Nunca dejar la pantalla superior apagada al cerrar el homebrew. */
+    /* Restaurar ambas pantallas al salir, incluso tras apagar las dos manualmente. */
     if (lcdReady) {
-        if (screensOff) {
+        if (topScreenOff) {
             GSPLCD_PowerOnBacklight(GSPLCD_SCREEN_TOP);
-            screensOff = false;
+            topScreenOff = false;
+        }
+        if (bottomScreenOff) {
+            GSPLCD_PowerOnBacklight(GSPLCD_SCREEN_BOTTOM);
+            bottomScreenOff = false;
         }
         gspLcdExit();
         lcdReady = false;
@@ -674,29 +681,77 @@ static void wait_for_b_exit(void) {
     }
 }
 
-static void set_screens_off(bool turnOff, char statusMessage[96]) {
+static bool set_screen_power(bool turnTopOff, bool turnBottomOff,
+                             char statusMessage[96]) {
     if (!lcdReady) {
-        snprintf(statusMessage, 96, UI_TEXT("Control de pantalla LCD no disponible.", "LCD backlight control is unavailable."));
-        return;
+        snprintf(statusMessage, 96, "%s",
+                 UI_TEXT("Control de pantalla LCD no disponible.",
+                         "LCD backlight control is unavailable."));
+        return false;
     }
 
-    /* El panel inferior debe permanecer encendido y utilizable como mando. */
-    Result result = turnOff
-        ? GSPLCD_PowerOffBacklight(GSPLCD_SCREEN_TOP)
-        : GSPLCD_PowerOnBacklight(GSPLCD_SCREEN_TOP);
-
-    if (R_FAILED(result)) {
-        snprintf(statusMessage, 96, UI_TEXT("Error LCD: 0x%08X", "LCD error: 0x%08X"), (unsigned int)result);
-        return;
+    if (turnTopOff != topScreenOff) {
+        Result result = turnTopOff
+            ? GSPLCD_PowerOffBacklight(GSPLCD_SCREEN_TOP)
+            : GSPLCD_PowerOnBacklight(GSPLCD_SCREEN_TOP);
+        if (R_FAILED(result)) {
+            snprintf(statusMessage, 96, UI_TEXT("Error LCD: 0x%08X",
+                                                 "LCD error: 0x%08X"),
+                     (unsigned int)result);
+            return false;
+        }
+        topScreenOff = turnTopOff;
     }
 
-    screensOff = turnOff;
-    if (!turnOff) invalidate_ui_cache();
+    if (turnBottomOff != bottomScreenOff) {
+        Result result = turnBottomOff
+            ? GSPLCD_PowerOffBacklight(GSPLCD_SCREEN_BOTTOM)
+            : GSPLCD_PowerOnBacklight(GSPLCD_SCREEN_BOTTOM);
+        if (R_FAILED(result)) {
+            snprintf(statusMessage, 96, UI_TEXT("Error LCD: 0x%08X",
+                                                 "LCD error: 0x%08X"),
+                     (unsigned int)result);
+            return false;
+        }
+        bottomScreenOff = turnBottomOff;
+    }
+
+    if (!topScreenOff) topUiNeedsRedraw = true;
+    if (!bottomScreenOff) bottomUiNeedsRedraw = true;
     statusMessage[0] = '\0';
+    return true;
 }
 
-static void toggle_screens(char statusMessage[96]) {
-    set_screens_off(!screensOff, statusMessage);
+static bool both_screens_off(void) {
+    return topScreenOff && bottomScreenOff;
+}
+
+/* En modo mando solo se apaga la pantalla superior.
+ * En menus se apagan ambas y un toque vuelve a encenderlas.
+ */
+static void toggle_screen_power(char statusMessage[96]) {
+    if (controllerMode) {
+        (void)set_screen_power(!topScreenOff, false, statusMessage);
+    } else {
+        bool turnOff = !both_screens_off();
+        (void)set_screen_power(turnOff, turnOff, statusMessage);
+    }
+}
+
+/* Salir de modo mando siempre vuelve a encender ambas pantallas. */
+static void enter_settings_mode(char statusMessage[96]) {
+    controllerMode = false;
+    (void)set_screen_power(false, false, statusMessage);
+    layoutEditorMode = false;
+    layoutEditorDetail = false;
+    layoutMacroEditMode = false;
+    layoutHiddenListMode = false;
+    layoutEditorDragActive = false;
+    comboCaptureMode = CAPTURE_NONE;
+    resetConfirmPending = false;
+    renderedRightStickActive = false;
+    renderedRightStickX = 0;
+    renderedRightStickY = 0;
 }
 
 static bool initialize_network(struct sockaddr_in *destination,
