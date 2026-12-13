@@ -35,6 +35,7 @@
 #define COMBO_CONFIG_FILE CONFIG_DIR "/shortcuts.txt"
 #define LANG_CONFIG_FILE CONFIG_DIR "/language.txt"
 #define TOUCH_LAYOUT_FILE CONFIG_DIR "/layout.txt"
+#define THEME_CONFIG_FILE CONFIG_DIR "/theme.txt"
 #define COMBO_KEY_MASK (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_START | KEY_SELECT | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT)
 
 /* Bits del protocolo propio. No dependen de los valores internos de libctru. */
@@ -63,6 +64,7 @@ static bool controllerMode = true;
 static bool layoutEditorMode = false;
 static bool layoutEditorDetail = false;
 static bool layoutMacroEditMode = false;
+static bool layoutHiddenListMode = false;
 static unsigned int selectedLayoutControl = 0;
 static char layoutEditorStatus[64] = "";
 static bool layoutEditorDragActive = false;
@@ -95,17 +97,68 @@ typedef struct {
     uint8_t b;
 } UiColor;
 
-static const UiColor UI_BACKGROUND = { 9, 15, 25 };
-static const UiColor UI_PANEL = { 22, 32, 47 };
-static const UiColor UI_PANEL_ALT = { 29, 43, 61 };
-static const UiColor UI_BORDER = { 49, 69, 91 };
-static const UiColor UI_ACCENT = { 75, 165, 255 };
-static const UiColor UI_GOOD = { 60, 204, 151 };
-static const UiColor UI_WARNING = { 244, 174, 82 };
-static const UiColor UI_TEXT_COLOR = { 234, 241, 249 };
-static const UiColor UI_MUTED = { 150, 169, 191 };
-static UiColor uiLineFg = { 234, 241, 249 };
-static UiColor uiLineBg = { 9, 15, 25 };
+typedef struct {
+    UiColor background;
+    UiColor panel;
+    UiColor muted;
+    UiColor active;
+    UiColor accent;
+} UiTheme;
+
+/* Las cinco paletas son las mismas que ofrece WAWIctrl para Android. */
+static const UiTheme UI_THEMES[5] = {
+    { { 11, 13, 18 }, { 21, 27, 39 }, { 147, 157, 177 }, { 49, 190, 139 }, { 155, 140, 255 } },
+    { { 9, 15, 24 }, { 19, 31, 47 }, { 145, 166, 190 }, { 49, 190, 139 }, { 75, 166, 255 } },
+    { { 9, 17, 14 }, { 20, 34, 28 }, { 151, 175, 163 }, { 55, 207, 148 }, { 67, 197, 145 } },
+    { { 20, 16, 10 }, { 39, 32, 21 }, { 183, 169, 143 }, { 83, 202, 151 }, { 239, 181, 68 } },
+    { { 20, 11, 19 }, { 39, 23, 37 }, { 181, 157, 177 }, { 55, 199, 147 }, { 231, 123, 194 } }
+};
+static const char *const UI_THEME_NAMES_ES[5] = {
+    "VIOLETA", "AZUL", "ESMERALDA", "AMBAR", "ROSA"
+};
+static const char *const UI_THEME_NAMES_EN[5] = {
+    "PURPLE", "BLUE", "EMERALD", "AMBER", "PINK"
+};
+static unsigned int currentThemeIndex = 0;
+
+static UiColor UI_BACKGROUND = { 11, 13, 18 };
+static UiColor UI_PANEL = { 21, 27, 39 };
+static UiColor UI_PANEL_ALT = { 36, 36, 53 };
+static UiColor UI_BORDER = { 55, 51, 68 };
+static UiColor UI_ACCENT = { 155, 140, 255 };
+static UiColor UI_GOOD = { 49, 190, 139 };
+static UiColor UI_WARNING = { 244, 184, 96 };
+static UiColor UI_TEXT_COLOR = { 240, 244, 250 };
+static UiColor UI_MUTED = { 147, 157, 177 };
+static UiColor uiLineFg = { 240, 244, 250 };
+static UiColor uiLineBg = { 11, 13, 18 };
+
+static UiColor ui_blend_color(UiColor base, UiColor tint, unsigned int weight) {
+    UiColor result;
+    if (weight > 100) weight = 100;
+    result.r = (uint8_t)(((unsigned int)base.r * (100 - weight) +
+                          (unsigned int)tint.r * weight) / 100);
+    result.g = (uint8_t)(((unsigned int)base.g * (100 - weight) +
+                          (unsigned int)tint.g * weight) / 100);
+    result.b = (uint8_t)(((unsigned int)base.b * (100 - weight) +
+                          (unsigned int)tint.b * weight) / 100);
+    return result;
+}
+
+static void apply_ui_theme(void) {
+    const UiTheme *theme = &UI_THEMES[currentThemeIndex % 5u];
+    UI_BACKGROUND = theme->background;
+    UI_PANEL = theme->panel;
+    UI_PANEL_ALT = ui_blend_color(theme->panel, theme->accent, 12);
+    UI_BORDER = ui_blend_color(theme->panel, theme->accent, 28);
+    UI_ACCENT = theme->accent;
+    UI_GOOD = theme->active;
+    UI_MUTED = theme->muted;
+    UI_TEXT_COLOR = (UiColor){ 240, 244, 250 };
+    UI_WARNING = (UiColor){ 244, 184, 96 };
+    uiLineFg = UI_TEXT_COLOR;
+    uiLineBg = UI_BACKGROUND;
+}
 
 /* Geometria tactil compartida: consola inferior de 40x30 celdas (8x8 px).
  * Los botones dibujados empiezan en estas filas y columnas exactas.
@@ -115,13 +168,10 @@ static UiColor uiLineBg = { 9, 15, 25 };
 #define TOUCH_RIGHT_COL 23
 #define TOUCH_BUTTON_COLS 16
 #define TOUCH_ROW_IP_PORT 7
-#define TOUCH_ROW_SCREEN_IP 12
 #define TOUCH_ROW_SHORTCUTS 7
 #define TOUCH_ROW_RESET 12
+#define TOUCH_ROW_THEME 17
 #define TOUCH_ROW_CAPTURE 7
-#define TOUCH_ROW_MODE 27
-#define TOUCH_NAV_LEFT_COL 18
-#define TOUCH_NAV_RIGHT_COL 22
 static char topUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static char bottomUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static uint64_t topUiCacheStyle[UI_CACHE_ROWS];
@@ -218,6 +268,48 @@ static bool save_language(void) {
     bool ok = fprintf(file, "%s\n", currentLanguage == LANG_EN ? "en" : "es") > 0;
     if (fclose(file) != 0) ok = false;
     return ok;
+}
+
+static bool save_theme(void) {
+    ensure_config_dir();
+    FILE *file = fopen(THEME_CONFIG_FILE, "w");
+    if (!file) return false;
+    bool ok = fprintf(file, "%u\n", currentThemeIndex % 5u) > 0;
+    if (fclose(file) != 0) ok = false;
+    return ok;
+}
+
+static void load_saved_theme(void) {
+    FILE *file = fopen(THEME_CONFIG_FILE, "r");
+    unsigned int value = 0;
+    currentThemeIndex = 0;
+    if (file) {
+        if (fscanf(file, "%u", &value) == 1 && value < 5u) {
+            currentThemeIndex = value;
+        }
+        fclose(file);
+    }
+    apply_ui_theme();
+}
+
+static const char *current_theme_name(void) {
+    unsigned int index = currentThemeIndex % 5u;
+    return currentLanguage == LANG_ES
+        ? UI_THEME_NAMES_ES[index] : UI_THEME_NAMES_EN[index];
+}
+
+static void cycle_ui_theme(char statusMessage[96]) {
+    currentThemeIndex = (currentThemeIndex + 1u) % 5u;
+    apply_ui_theme();
+    if (save_theme()) {
+        snprintf(statusMessage, 96, UI_TEXT("Paleta aplicada: %s", "Palette applied: %s"),
+                 current_theme_name());
+    } else {
+        snprintf(statusMessage, 96, "%s",
+                 UI_TEXT("Paleta aplicada, pero no guardada en SD.",
+                         "Palette applied but not saved to SD card."));
+    }
+    invalidate_ui_cache();
 }
 
 static void toggle_language(char statusMessage[96]) {
@@ -438,9 +530,12 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     bool portOk = save_port(*targetPort);
     bool comboOk = save_combos();
     bool langOk = save_language();
+    currentThemeIndex = 0;
+    apply_ui_theme();
+    bool themeOk = save_theme();
     touch_layout_init_defaults(&touchLayout);
     bool layoutOk = touch_layout_save(&touchLayout, TOUCH_LAYOUT_FILE);
-    if (portOk && comboOk && langOk && layoutOk)
+    if (portOk && comboOk && langOk && themeOk && layoutOk)
         snprintf(statusMessage, 96, "%s", UI_TEXT("Configuracion y mando restaurados. IP conservada.", "Settings and controller restored. IP kept."));
     else
         snprintf(statusMessage, 96, "%s", UI_TEXT("Valores restaurados; hubo un error al guardar en SD.", "Settings restored; there was an error saving to SD."));
