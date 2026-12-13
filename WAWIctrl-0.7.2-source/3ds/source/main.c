@@ -1640,7 +1640,7 @@ static void draw_layout_hidden_list(void) {
     drawingBottomUi = true;
     draw_screen_power_icon();
     ui_print_label(&bottomConsole, 40, 4, 240,
-                   UI_TEXT("CONTROLES FUERA DE VISTA", "CONTROLS OUT OF VIEW"),
+                   UI_TEXT("CONTROLES ELIMINADOS", "REMOVED CONTROLS"),
                    UI_ACCENT, UI_BACKGROUND);
     draw_back_arrow_icon();
 
@@ -1653,7 +1653,7 @@ static void draw_layout_hidden_list(void) {
         int x = column == 0 ? 8 : 164;
         int y = 36 + (int)row * 32;
         char label[32];
-        snprintf(label, sizeof(label), UI_TEXT("MOSTRAR %s", "RESTORE %s"),
+        snprintf(label, sizeof(label), UI_TEXT("AGREGAR %s", "ADD %s"),
                  touch_control_label(control));
         ui_draw_button(&bottomConsole, x, y, 148, 28,
                        label, UI_PANEL_ALT, false);
@@ -1662,8 +1662,8 @@ static void draw_layout_hidden_list(void) {
 
     if (hiddenCount == 0) {
         ui_print_label(&bottomConsole, 12, 48, 296,
-                       UI_TEXT("No hay controles desactivados.",
-                               "No disabled controls to restore."),
+                       UI_TEXT("No hay botones eliminados.",
+                               "No removed buttons."),
                        UI_MUTED, UI_BACKGROUND);
     }
     if (layoutEditorStatus[0]) {
