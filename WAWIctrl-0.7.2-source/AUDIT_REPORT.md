@@ -81,3 +81,14 @@ This section records changes made after the historical v1.0.0 audit above; it do
 - A Python static guard now checks the IME declaration and its XML metadata in CI.
 - Keyboard discovery and key delivery still require physical verification on Android after installing this candidate. CI/static checks cannot prove that a particular ROM or game accepts IME-generated key events.
 - Remote Android touchscreen gesture injection remains postponed.
+
+
+## 1.1 release-candidate review — 13 December 2026
+
+- Android candidate version: **1.1** (versionCode **17**).
+- Nintendo 3DS CIA version: **1.1.0**.
+- The 3DS top-screen heading and startup title now identify the console build as **WAWIctrl for 3DS**.
+- Android's Circle Pad and right-stick monitors now occupy equal-width side-by-side columns and use equal-height views. Their circular fill and outline share the same radius.
+- The Android keyboard input-method declaration and the existing UDP v2 / legacy v1 compatibility are retained.
+- Automated Android tests, lint, debug/release builds and the native devkitPro 3DS build must be completed against this exact candidate before publication.
+- Physical verification of the revised stick-monitor layout, independent axis values, 3DS title and CIA update behavior remains required. This review does not authorize a public release or merge.
