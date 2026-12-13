@@ -54,13 +54,13 @@
 From the repository root:
 
 ```bash
-cd WAWIctrl-0.7.2-source/android
+cd WAWIctrl-source/android
 python3 scripts/verify_ime_manifest.py
 ./gradlew testDebugUnitTest lintDebug
 ```
 
 ```bash
-cd WAWIctrl-0.7.2-source/3ds
+cd WAWIctrl-source/3ds
 python3 -m unittest discover -s tests -v
 ```
 

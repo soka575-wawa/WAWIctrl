@@ -46,7 +46,7 @@ The certificate SHA-256 digest shown for both files must match. If it does not, 
 From the repository root:
 
 ```bash
-cd WAWIctrl-0.7.2-source/android
+cd WAWIctrl-source/android
 python3 scripts/verify_ime_manifest.py
 ./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease
 
@@ -64,7 +64,7 @@ The 3DS build requires devkitPro/devkitARM, libctru, `bannertool` and `makerom`.
 From the repository root, after verifying that the Gradle release APK is signed:
 
 ```bash
-ROOT="$PWD/WAWIctrl-0.7.2-source"
+ROOT="$PWD/WAWIctrl-source"
 OUT="$PWD/dist/WAWIctrl-1.1"
 mkdir -p "$OUT"
 

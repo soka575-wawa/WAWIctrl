@@ -83,13 +83,13 @@ The 3DS touchscreen has a single touch point, so it can activate only one virtua
 
 ## Source code and documentation
 
-The source code is in [`WAWIctrl-0.7.2-source/`](WAWIctrl-0.7.2-source/); the folder retains its original name.
+The source code is in [`WAWIctrl-source/`](WAWIctrl-source/).
 
-- [Project overview and build instructions](WAWIctrl-0.7.2-source/README.md)
-- [Android build and usage](WAWIctrl-0.7.2-source/android/README.md)
-- [Nintendo 3DS build and usage](WAWIctrl-0.7.2-source/3ds/README.md)
-- [UDP protocol](WAWIctrl-0.7.2-source/docs/PROTOCOL.md)
-- [Validation report](WAWIctrl-0.7.2-source/AUDIT_REPORT.md)
+- [Project overview and build instructions](WAWIctrl-source/README.md)
+- [Android build and usage](WAWIctrl-source/android/README.md)
+- [Nintendo 3DS build and usage](WAWIctrl-source/3ds/README.md)
+- [UDP protocol](WAWIctrl-source/docs/PROTOCOL.md)
+- [Validation report](WAWIctrl-source/AUDIT_REPORT.md)
 - [Changelog](CHANGELOG.md)
 - [Maintainer release checklist](RELEASE_CHECKLIST.md)
 - [Release build and packaging guide](RELEASE_GUIDE.md)

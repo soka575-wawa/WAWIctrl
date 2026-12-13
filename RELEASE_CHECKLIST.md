@@ -23,7 +23,7 @@ This checklist is for maintainers preparing a public Android + Nintendo 3DS rele
 From the repository root:
 
 ```bash
-cd WAWIctrl-0.7.2-source/android
+cd WAWIctrl-source/android
 python3 scripts/verify_ime_manifest.py
 ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
 ```
