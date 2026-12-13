@@ -806,6 +806,7 @@ static void print_ui_line(int width, const char *format, ...) {
 
     if (width < 0) width = 0;
     if (width >= UI_CACHE_WIDTH) width = UI_CACHE_WIDTH - 1;
+    if (!drawingBottomUi && width > 48) width = 48;
     snprintf(rendered, sizeof(rendered), "%-*.*s", width, width, line);
 
     char (*cache)[UI_CACHE_WIDTH] = drawingBottomUi ? bottomUiCache : topUiCache;
@@ -813,8 +814,9 @@ static void print_ui_line(int width, const char *format, ...) {
     unsigned int rowIndex = drawingUiRow - 1;
     uint64_t style = ui_style_key(uiLineFg, uiLineBg);
     if (strcmp(cache[rowIndex], rendered) != 0 || styleCache[rowIndex] != style) {
-        printf("\x1b[%u;1H\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um%s\x1b[0m",
-               drawingUiRow,
+        unsigned int startColumn = drawingBottomUi ? 1 : 2;
+        printf("\x1b[%u;%uH\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um%s\x1b[0m",
+               drawingUiRow, startColumn,
                (unsigned int)uiLineFg.r, (unsigned int)uiLineFg.g, (unsigned int)uiLineFg.b,
                (unsigned int)uiLineBg.r, (unsigned int)uiLineBg.g, (unsigned int)uiLineBg.b,
                rendered);
@@ -861,63 +863,63 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
     drawingUiRow = 1;
 
     ui_set_text_style(UI_ACCENT, UI_PANEL_ALT);
-    print_ui_line(50, "WAWIctrl  /  3DS CONTROLLER");
+    print_ui_line(48, "WAWIctrl  /  3DS CONTROLLER");
     ui_set_text_style(UI_MUTED, UI_PANEL_ALT);
-    print_ui_line(50, "UDP 3DCP V2  |  MONITOR EN VIVO");
+    print_ui_line(48, "UDP 3DCP V2  |  MONITOR EN VIVO");
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-    print_ui_line(50, "");
+    print_ui_line(48, "");
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(50, "RED Y RECEPTOR");
+    print_ui_line(48, "RED Y RECEPTOR");
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
-    print_ui_line(50, "IP 3DS: %s", localIp);
-    print_ui_line(50, "DESTINO: %s:%d", targetIp, targetPort);
-    print_ui_line(50, "ENVIO UDP: %s",
+    print_ui_line(48, "IP 3DS: %s", localIp);
+    print_ui_line(48, "DESTINO: %s:%d", targetIp, targetPort);
+    print_ui_line(48, "ENVIO UDP: %s",
                   lastError ? UI_TEXT("ERROR DE ENVIO", "SEND ERROR")
                             : UI_TEXT("ACTIVO", "ACTIVE"));
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-    print_ui_line(50, "");
+    print_ui_line(48, "");
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(50, "TRAFICO");
+    print_ui_line(48, "TRAFICO");
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
-    print_ui_line(50, "PAQUETES: %lu       ERRORES: %lu", sent, errors);
-    print_ui_line(50, "FRECUENCIA: 60 Hz   RECEPTOR: %s",
+    print_ui_line(48, "PAQUETES: %lu       ERRORES: %lu", sent, errors);
+    print_ui_line(48, "FRECUENCIA: 60 Hz   RECEPTOR: %s",
                   receiverConnected ? "OK" : UI_TEXT("ESPERANDO", "WAITING"));
-    print_ui_line(50, "ULTIMO ERROR: %s", lastError ? strerror(lastError) : "NINGUNO");
+    print_ui_line(48, "ULTIMO ERROR: %s", lastError ? strerror(lastError) : "NINGUNO");
 
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-    print_ui_line(50, "");
+    print_ui_line(48, "");
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(50, "ENTRADAS FISICAS");
+    print_ui_line(48, "ENTRADAS FISICAS");
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
-    print_ui_line(50, "A:%c B:%c X:%c Y:%c     L:%c R:%c",
+    print_ui_line(48, "A:%c B:%c X:%c Y:%c     L:%c R:%c",
            (buttons & BTN_A) ? 'X' : '-', (buttons & BTN_B) ? 'X' : '-',
            (buttons & BTN_X) ? 'X' : '-', (buttons & BTN_Y) ? 'X' : '-',
            (buttons & BTN_L) ? 'X' : '-', (buttons & BTN_R) ? 'X' : '-');
-    print_ui_line(50, "START:%c SELECT:%c    UP:%c DOWN:%c LEFT:%c RIGHT:%c",
+    print_ui_line(48, "START:%c SELECT:%c    UP:%c DOWN:%c LEFT:%c RIGHT:%c",
            (buttons & BTN_START) ? 'X' : '-', (buttons & BTN_SELECT) ? 'X' : '-',
            (buttons & BTN_UP) ? 'X' : '-', (buttons & BTN_DOWN) ? 'X' : '-',
            (buttons & BTN_LEFT) ? 'X' : '-', (buttons & BTN_RIGHT) ? 'X' : '-');
-    print_ui_line(50, "CIRCLE PAD  X:%4d  Y:%4d", circleX, circleY);
-    print_ui_line(50, "%s  X:%03u  Y:%03u",
+    print_ui_line(48, "CIRCLE PAD  X:%4d  Y:%4d", circleX, circleY);
+    print_ui_line(48, "%s  X:%03u  Y:%03u",
                   touchActive ? UI_TEXT("TOQUE ACTIVO", "TOUCH ACTIVE")
                               : UI_TEXT("SIN TOQUE", "NOT TOUCHING"),
                   (unsigned int)touchX, (unsigned int)touchY);
 
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-    print_ui_line(50, "");
+    print_ui_line(48, "");
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(50, "ESTADO");
+    print_ui_line(48, "ESTADO");
     ui_set_text_style(receiverConnected && !lastError ? UI_GOOD : UI_WARNING, UI_PANEL_ALT);
-    print_ui_line(50, "%s", connectionStatus ? connectionStatus : UI_TEXT("Iniciando...", "Starting..."));
+    print_ui_line(48, "%s", connectionStatus ? connectionStatus : UI_TEXT("Iniciando...", "Starting..."));
     ui_set_text_style(statusMessage && statusMessage[0] ? UI_WARNING : UI_MUTED, UI_PANEL_ALT);
     if (statusMessage && statusMessage[0]) {
-        print_ui_wrapped(50, statusMessage);
+        print_ui_wrapped(48, statusMessage);
     } else {
         /* Limpia tambien las filas que pudo ocupar el mensaje anterior. */
-        print_ui_line(50, "");
-        print_ui_line(50, "");
+        print_ui_line(48, "");
+        print_ui_line(48, "");
     }
 }
 
@@ -962,7 +964,7 @@ static bool touch_on_full_width_row(const touchPosition *touch,
 
 static bool touch_on_game_config(const touchPosition *touch) {
     return touch && touch->px >= 144 && touch->px < 176 &&
-           touch->py < 24;
+           touch->py < 16;
 }
 
 static void draw_config_tabs(void) {
@@ -1136,12 +1138,12 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
 }
 
 static void draw_settings_icon(void) {
-    ui_draw_circle(&bottomConsole, 160, 12, 9, UI_ACCENT, UI_TEXT_COLOR);
-    ui_draw_circle(&bottomConsole, 160, 12, 3, UI_PANEL_ALT, UI_PANEL_ALT);
-    ui_fill_rect(&bottomConsole, 159, 1, 2, 4, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 159, 19, 2, 4, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 149, 11, 4, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 167, 11, 4, 2, UI_TEXT_COLOR);
+    ui_draw_circle(&bottomConsole, 160, 8, 6, UI_ACCENT, UI_TEXT_COLOR);
+    ui_draw_circle(&bottomConsole, 160, 8, 2, UI_PANEL_ALT, UI_PANEL_ALT);
+    ui_fill_rect(&bottomConsole, 159, 1, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 159, 13, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 153, 7, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 165, 7, 2, 2, UI_TEXT_COLOR);
 }
 
 #define LAYOUT_EDITOR_FIRST_ROW 3
@@ -1186,8 +1188,8 @@ static void draw_macro_item(int x, int y, uint32_t mask, unsigned int keyIndex) 
 }
 
 static bool editor_back_touched(const touchPosition *touch) {
-    return touch && touch->py < 3 * UI_CELL_SIZE &&
-           touch->px >= LAYOUT_EDITOR_BACK_COLUMN * UI_CELL_SIZE;
+    return touch && touch->px >= 144 && touch->px < 176 &&
+           touch->py < 16;
 }
 
 
@@ -1292,7 +1294,7 @@ static void draw_layout_editor_list(void) {
     ui_print_label(&bottomConsole, 12, 7, 210,
                    UI_TEXT("EDITOR TACTIL | ARRASTRA", "TOUCH EDITOR | DRAG"),
                    UI_ACCENT, UI_PANEL_ALT);
-    ui_draw_button(&bottomConsole, 240, 1, 72, 22, "VOLVER",
+    ui_draw_button(&bottomConsole, 144, 1, 32, 14, "<-",
                    UI_PANEL_ALT, false);
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         draw_layout_control(&touchLayout.controls[i],
@@ -1307,8 +1309,8 @@ static void draw_layout_editor_detail(void) {
     ui_print_label(&bottomConsole, 12, 7, 210,
                    UI_TEXT("PROPIEDADES DEL CONTROL", "CONTROL PROPERTIES"),
                    UI_ACCENT, UI_PANEL_ALT);
-    ui_draw_button(&bottomConsole, 240, 1, 72, 22,
-                   UI_TEXT("VISTA", "PREVIEW"), UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 144, 1, 32, 14, "<-",
+                   UI_PANEL_ALT, false);
 
     ui_print_label(&bottomConsole, 12, 32, 210, touch_control_label(control),
                    UI_TEXT_COLOR, UI_BACKGROUND);
@@ -1369,8 +1371,8 @@ static void draw_layout_macro_editor(void) {
     ui_print_label(&bottomConsole, 12, 7, 210,
                    UI_TEXT("ASIGNAR BOTONES", "MAP BUTTONS"),
                    UI_ACCENT, UI_PANEL_ALT);
-    ui_draw_button(&bottomConsole, 240, 1, 72, 22,
-                   UI_TEXT("DETALLE", "DETAIL"), UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 144, 1, 32, 14, "<-",
+                   UI_PANEL_ALT, false);
     ui_print_label(&bottomConsole, 12, 32, 210,
                    touch_control_label(control), UI_TEXT_COLOR, UI_BACKGROUND);
     ui_print_label(&bottomConsole, 12, 42, 300,
@@ -1756,7 +1758,7 @@ int main(int argc, char **argv) {
         }
 
         bool configTouchActive = controllerMode && touchActive &&
-            touchX >= 144 && touchX < 176 && touchY < 24;
+            touchX >= 144 && touchX < 176 && touchY < 16;
 
         TouchLayoutInput touchInput;
         touch_layout_apply(
