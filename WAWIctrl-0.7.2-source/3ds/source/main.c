@@ -1068,10 +1068,24 @@ static bool touch_on_screen_power(const touchPosition *touch) {
 
 static void draw_back_arrow_icon(void) {
     ui_draw_panel(&bottomConsole, 290, 0, 28, 16, UI_PANEL_ALT, UI_ACCENT);
-    ui_fill_rect(&bottomConsole, 300, 7, 12, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 296, 5, 3, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 293, 7, 5, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 296, 9, 3, 2, UI_TEXT_COLOR);
+    /* Flecha de trazo fino: chevron y eje horizontal, siempre igual en cada menu. */
+    ui_fill_rect(&bottomConsole, 301, 3, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 299, 5, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 297, 7, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 299, 9, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 301, 11, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 299, 7, 12, 2, UI_TEXT_COLOR);
+}
+
+static void draw_restore_icon(void) {
+    ui_draw_panel(&bottomConsole, 4, 0, 28, 16, UI_PANEL_ALT, UI_BORDER);
+    /* Bandeja con flecha ascendente: recuperar un control fuera de vista. */
+    ui_fill_rect(&bottomConsole, 9, 10, 18, 2, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 9, 7, 2, 5, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 25, 7, 2, 5, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 17, 3, 2, 7, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 14, 6, 3, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 19, 6, 3, 2, UI_TEXT_COLOR);
 }
 
 static void draw_config_tabs(void) {
@@ -1513,11 +1527,7 @@ static void draw_layout_editor_list(void) {
     ui_draw_bottom_base();
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
-    ui_draw_button(&bottomConsole, 4, 0, 88, 16,
-                   UI_TEXT("RECUPERAR", "RESTORE"), UI_PANEL_ALT, false);
-    ui_print_label(&bottomConsole, 104, 5, 176,
-                   UI_TEXT("EDITAR MODO MANDO", "EDIT GAMEPAD"),
-                   UI_ACCENT, UI_BACKGROUND);
+    draw_restore_icon();
     draw_back_arrow_icon();
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         draw_layout_control(&touchLayout.controls[i],
@@ -1567,9 +1577,6 @@ static void draw_layout_editor_detail(void) {
     TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
     bool isStick = control->id == TOUCH_CONTROL_RIGHT_STICK;
     ui_draw_bottom_base();
-    ui_print_label(&bottomConsole, 8, 4, 272,
-                   UI_TEXT("EDITAR MODO MANDO", "EDIT GAMEPAD"),
-                   UI_ACCENT, UI_BACKGROUND);
     draw_back_arrow_icon();
 
     ui_print_label(&bottomConsole, 8, 28, 72, touch_control_label(control),
@@ -1621,9 +1628,6 @@ static void draw_layout_macro_editor(void) {
     if (selectedLayoutControl >= TOUCH_LAYOUT_CONTROL_COUNT) return;
     TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
     ui_draw_bottom_base();
-    ui_print_label(&bottomConsole, 8, 4, 272,
-                   UI_TEXT("ASIGNAR BOTONES", "MAP BUTTONS"),
-                   UI_ACCENT, UI_BACKGROUND);
     draw_back_arrow_icon();
     ui_print_label(&bottomConsole, 8, 28, 240,
                    touch_control_label(control), UI_TEXT_COLOR, UI_BACKGROUND);
@@ -1886,7 +1890,7 @@ int main(int argc, char **argv) {
         }
         if (screenCombo && !screenComboWasActive) {
             toggle_screens(statusMessage);
-            forceUiRefresh = !screensOff;
+            forceUiRefresh = true;
         }
         ipComboWasActive = ipCombo;
         screenComboWasActive = screenCombo;
@@ -1919,7 +1923,7 @@ int main(int argc, char **argv) {
                     statusMessage[0] = '\0';
                 } else if (touch_on_screen_power(&pressedTouch)) {
                     toggle_screens(statusMessage);
-                    forceUiRefresh = !screensOff;
+                    forceUiRefresh = true;
                 }
             } else if (layoutEditorMode) {
                 handle_layout_editor_touch(&pressedTouch, &modeChanged, &forceUiRefresh);
