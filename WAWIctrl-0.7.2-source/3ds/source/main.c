@@ -1911,6 +1911,9 @@ int main(int argc, char **argv) {
                     modeChanged = true;
                     forceUiRefresh = true;
                     statusMessage[0] = '\0';
+                } else if (touch_on_screen_power(&pressedTouch)) {
+                    toggle_screens(statusMessage);
+                    forceUiRefresh = !screensOff;
                 }
             } else if (layoutEditorMode) {
                 handle_layout_editor_touch(&pressedTouch, &modeChanged, &forceUiRefresh);
@@ -1931,7 +1934,12 @@ int main(int argc, char **argv) {
                 }
             } else if (touchY < 24) {
                 int requestedTab = config_tab_from_touch(&pressedTouch);
-                if (requestedTab >= 0 && requestedTab != configTab) {
+                if (requestedTab == -2) {
+                    controllerMode = true;
+                    modeChanged = true;
+                    forceUiRefresh = true;
+                    statusMessage[0] = '\0';
+                } else if (requestedTab >= 0 && requestedTab != configTab) {
                     configTab = requestedTab;
                     forceUiRefresh = true;
                 }
@@ -1942,11 +1950,6 @@ int main(int argc, char **argv) {
                     change_target_port(&targetPort, &destination, statusMessage);
                 }
                 forceUiRefresh = true;
-            } else if (configTab == 0 && touch_in_rows(touchY, TOUCH_ROW_SCREEN_IP, 4)) {
-                if (touch_on_full_width_row(&pressedTouch, TOUCH_ROW_SCREEN_IP, 4)) {
-                    toggle_screens(statusMessage);
-                    forceUiRefresh = !screensOff;
-                }
             } else if (configTab == 1 && touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {
                     begin_combo_capture(CAPTURE_IP_COMBO, statusMessage);
@@ -1967,6 +1970,7 @@ int main(int argc, char **argv) {
                     layoutEditorMode = true;
                     layoutEditorDetail = false;
                     layoutMacroEditMode = false;
+                    layoutHiddenListMode = false;
                     layoutEditorDragActive = false;
                     layoutEditorStatus[0] = '\0';
                     modeChanged = true;
@@ -1986,21 +1990,18 @@ int main(int argc, char **argv) {
                         ipComboWasActive = false;
                         screenComboWasActive = false;
                         layoutEditorMode = false;
+                        layoutHiddenListMode = false;
                     } else {
                         snprintf(statusMessage, sizeof(statusMessage), "%s",
                                  UI_TEXT("Primero toca RESTABLECER.", "Tap RESET first."));
                     }
                 }
                 forceUiRefresh = true;
-            } else if (touch_on_full_width_row(&pressedTouch, TOUCH_ROW_MODE, 4)) {
-                controllerMode = true;
-                layoutEditorMode = false;
-                layoutEditorDetail = false;
-                layoutMacroEditMode = false;
-                layoutEditorDragActive = false;
-                modeChanged = true;
+            } else if (configTab == 2 &&
+                       touch_in_rows(touchY, TOUCH_ROW_THEME, 4) &&
+                       touch_on_full_width_row(&pressedTouch, TOUCH_ROW_THEME, 4)) {
+                cycle_ui_theme(statusMessage);
                 forceUiRefresh = true;
-                statusMessage[0] = '\0';
             }
         }
 
@@ -2023,8 +2024,8 @@ int main(int argc, char **argv) {
             invalidate_bottom_ui_cache();
         }
 
-        bool configTouchActive = controllerMode && touchActive &&
-            touchX >= 144 && touchX < 176 && touchY < 16;
+        bool configTouchActive = controllerMode && touchActive && touchY < 20 &&
+            (touchX < 32 || touchX >= 288);
 
         TouchLayoutInput touchInput;
         touch_layout_apply(
