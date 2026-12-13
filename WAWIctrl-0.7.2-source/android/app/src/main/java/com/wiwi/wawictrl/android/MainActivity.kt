@@ -155,6 +155,7 @@ class MainActivity : Activity() {
         "IDIOMA: INGLÉS" to "LANGUAGE: ENGLISH",
         "CAMBIAR COLORES" to "CHANGE COLORS",
         "ENLACES" to "LINKS",
+        "No se pudo abrir el enlace." to "Could not open the link.",
         "● SIN 3DS" to "● NO 3DS",
         "● 3DS RECIBIENDO" to "● 3DS RECEIVING",
         "Botón A" to "Button A", "Botón B" to "Button B", "Botón X" to "Button X", "Botón Y" to "Button Y",
@@ -1815,7 +1816,7 @@ class MainActivity : Activity() {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (_: Exception) {
-            Toast.makeText(this, "No se pudo abrir el enlace.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, tr("No se pudo abrir el enlace."), Toast.LENGTH_SHORT).show()
         }
     }
 
