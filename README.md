@@ -56,6 +56,7 @@ The source code is in [`WAWIctrl-0.7.2-source/`](WAWIctrl-0.7.2-source/); the fo
 - [Changelog](CHANGELOG.md)
 - [Maintainer release checklist](RELEASE_CHECKLIST.md)
 - [Release build, signing and packaging guide](RELEASE_GUIDE.md)
+- [WAWIctrl 1.1 release notes](RELEASE_NOTES_1.1.md)
 
 ## License and development
 
