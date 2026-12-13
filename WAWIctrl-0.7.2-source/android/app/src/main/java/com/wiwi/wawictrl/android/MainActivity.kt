@@ -885,27 +885,55 @@ class MainActivity : Activity() {
         inputCard.addView(sectionTitle("MACROS"))
         addIndicatorRow(inputCard, listOf("M1", "M2", "M3", "M4"), compact = true)
 
-        inputCard.addView(sectionTitle("CIRCLE PAD"))
-        circlePadView = CirclePadView(this).apply { minimumHeight = dp(150) }
+        // Los dos sticks comparten una fila con columnas del mismo ancho y vistas de igual altura.
+        val sticksRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+        }
+
+        val circlePadColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+        }
+        circlePadColumn.addView(label("CIRCLE PAD", 11f, mutedColor, true).apply {
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(2))
+        }, LinearLayout.LayoutParams(-1, -2))
+        circlePadView = CirclePadView(this).apply { minimumHeight = dp(140) }
         circlePadView.setThemeColors(cardColor, mutedColor, accentColor)
-        inputCard.addView(circlePadView, LinearLayout.LayoutParams(-1, dp(165)))
+        circlePadColumn.addView(circlePadView, LinearLayout.LayoutParams(-1, dp(140)))
         axisView = label("X: 0     Y: 0", 12f, mutedColor, true).apply {
             typeface = Typeface.MONOSPACE
             gravity = android.view.Gravity.CENTER
-            setPadding(0, dp(3), 0, dp(12))
+            setPadding(0, dp(3), 0, dp(10))
         }
-        inputCard.addView(axisView)
+        circlePadColumn.addView(axisView, LinearLayout.LayoutParams(-1, -2))
 
-        inputCard.addView(sectionTitle("STICK DERECHO"))
-        rightStickView = CirclePadView(this).apply { minimumHeight = dp(115) }
+        val rightStickColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+        }
+        rightStickColumn.addView(label("STICK DERECHO", 11f, mutedColor, true).apply {
+            gravity = android.view.Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(2))
+        }, LinearLayout.LayoutParams(-1, -2))
+        rightStickView = CirclePadView(this).apply { minimumHeight = dp(140) }
         rightStickView.setThemeColors(cardColor, mutedColor, accentColor)
-        inputCard.addView(rightStickView, LinearLayout.LayoutParams(-1, dp(125)))
+        rightStickColumn.addView(rightStickView, LinearLayout.LayoutParams(-1, dp(140)))
         rightStickAxisView = label("X: 0     Y: 0", 12f, mutedColor, true).apply {
             typeface = Typeface.MONOSPACE
             gravity = android.view.Gravity.CENTER
             setPadding(0, dp(3), 0, dp(10))
         }
-        inputCard.addView(rightStickAxisView)
+        rightStickColumn.addView(rightStickAxisView, LinearLayout.LayoutParams(-1, -2))
+
+        sticksRow.addView(circlePadColumn, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginEnd = dp(4)
+        })
+        sticksRow.addView(rightStickColumn, LinearLayout.LayoutParams(0, -2, 1f).apply {
+            marginStart = dp(4)
+        })
+        inputCard.addView(sticksRow, verticalParams(bottom = 10))
 
         inputCard.addView(sectionTitle("PANTALLA TÁCTIL · DATOS RECIBIDOS"))
         touchPanelView = TouchPanelView(this)
