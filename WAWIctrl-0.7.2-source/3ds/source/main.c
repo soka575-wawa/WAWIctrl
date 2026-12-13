@@ -1292,7 +1292,7 @@ static void draw_layout_editor_list(void) {
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
     ui_print_label(&bottomConsole, 12, 7, 210,
-                   UI_TEXT("EDITOR TACTIL | ARRASTRA", "TOUCH EDITOR | DRAG"),
+                   UI_TEXT("EDITOR TACTIL", "TOUCH EDITOR"),
                    UI_ACCENT, UI_PANEL_ALT);
     ui_draw_button(&bottomConsole, 144, 1, 32, 14, "<-",
                    UI_PANEL_ALT, false);
@@ -1307,7 +1307,7 @@ static void draw_layout_editor_detail(void) {
     TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
     ui_draw_bottom_base();
     ui_print_label(&bottomConsole, 12, 7, 210,
-                   UI_TEXT("PROPIEDADES DEL CONTROL", "CONTROL PROPERTIES"),
+                   UI_TEXT("PROPIEDADES", "PROPERTIES"),
                    UI_ACCENT, UI_PANEL_ALT);
     ui_draw_button(&bottomConsole, 144, 1, 32, 14, "<-",
                    UI_PANEL_ALT, false);
