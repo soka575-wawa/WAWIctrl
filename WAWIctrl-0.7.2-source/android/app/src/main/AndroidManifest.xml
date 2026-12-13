@@ -38,7 +38,7 @@
                 android:name="android.view.im"
                 android:resource="@xml/controller_keyboard_method" />
         </service>
-<activity
+        <activity
             android:name=".DiagnosticsActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
