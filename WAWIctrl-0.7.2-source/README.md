@@ -2,12 +2,12 @@
 
 **Use a Nintendo 3DS as a wireless controller for an Android device.** WAWIctrl is a two-part homebrew project: the 3DS reads its physical controls and sends them over the local network; the Android app receives those inputs and can expose them as a virtual HID gamepad or a keyboard input method.
 
-> **Release status:** WAWIctrl 1.0.1 fixes the inverted left/right D-pad directions in Android's virtual HID gamepad mapping. The fix was successfully installed and tested on a physical Android device. The Nintendo 3DS homebrew binaries are unchanged from v1.0.0. Previous compatibility testing includes a Nintendo 3DS with a Xiaomi device running Android 15 (API 35), and the Shizuku fallback on an Infinix X6855 with Shizuku 13.6.0. These results do not establish universal compatibility.
+> **Release candidate:** Android 1.0.6 (versionCode 16) restores the Android keyboard input-method service declaration and adds an automated manifest check. The Nintendo 3DS package remains 1.0.5 because this candidate does not change 3DS source or assets. The keyboard fix still requires physical verification on the target Android device before release. Existing physical HID testing covers a Xiaomi device running Android 15 (API 35) and the Shizuku fallback on an Infinix X6855 with Shizuku 13.6.0; these results do not establish universal compatibility.
 
 ## What it does
 
-- Sends Nintendo 3DS buttons, D-pad, Circle Pad and touchscreen coordinates to Android over UDP.
-- Uses the `3DCP` v1 packet format and `3DCA` acknowledgements to show whether the receiver is responding.
+- Sends Nintendo 3DS buttons, D-pad, Circle Pad, right stick, L2/R2 and touchscreen coordinates to Android over UDP.
+- The 3DS sends `3DCP` v2 packets and receives `3DCA` v1 acknowledgements; Android also accepts legacy `3DCP` v1 packets.
 - Android **Gamepad mode** creates a virtual HID controller through Shizuku and `/system/bin/hid`.
 - Android **Keyboard mode** exposes an input method that maps 3DS controls to configurable keyboard keys. It does not behave like a hardware gamepad and depends on the foreground app exposing a compatible text/input connection.
 - Includes a small Python UDP diagnostic receiver for desktop testing.
@@ -52,7 +52,8 @@ From the repository root:
 
 ```bash
 cd WAWIctrl-0.7.2-source/android
-./gradlew testDebugUnitTest
+python3 scripts/verify_ime_manifest.py
+./gradlew testDebugUnitTest lintDebug
 ```
 
 ```bash
@@ -60,7 +61,7 @@ cd WAWIctrl-0.7.2-source/3ds
 python3 -m unittest discover -s tests -v
 ```
 
-The Android unit tests cover packet decoding, ACK encoding, HID button placement, D-pad hat values and Circle Pad conversion. They do not replace hardware tests with Shizuku, Android games and a physical 3DS.
+The Android unit tests cover packet decoding, ACK encoding, HID button placement, D-pad hat values and Circle Pad conversion. The additional static IME release guard checks the service declaration, permission, intent action, metadata and subtype. These checks do not replace hardware tests with Android games and a physical 3DS.
 
 ## Release and licensing notes
 
