@@ -47,7 +47,7 @@ The 3DS touchscreen coordinates are currently sent as connection telemetry; they
 
 ## Source code and documentation
 
-The source code is in [`WAWIctrl-0.7.2-source/`](WAWIctrl-0.7.2-source/); the folder retains its original name. The current release candidate is Android 1.0.6 and 3DS 1.0.5.
+The source code is in [`WAWIctrl-0.7.2-source/`](WAWIctrl-0.7.2-source/); the folder retains its original name. The current release candidate is Android 1.1 and Nintendo 3DS 1.1.0.
 
 - [Android build and usage](WAWIctrl-0.7.2-source/android/README.md)
 - [Nintendo 3DS build and usage](WAWIctrl-0.7.2-source/3ds/README.md)

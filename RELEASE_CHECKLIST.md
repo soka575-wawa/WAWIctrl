@@ -4,9 +4,9 @@ This checklist is for maintainers preparing a public Android + Nintendo 3DS rele
 
 ## Candidate versions
 
-- Android candidate: **1.0.6** (versionCode **16**).
-- Nintendo 3DS candidate: **1.0.5** (CIA micro version **5**).
-- The two apps are versioned independently. Do not bump the 3DS version unless its source or packaged assets change.
+- Android candidate: **1.1** (versionCode **17**).
+- Nintendo 3DS candidate: **1.1.0** (CIA version fields: major **1**, minor **1**, micro **0**).
+- Both applications share the 1.1 release line; the Android versionCode and 3DS CIA version metadata remain platform-specific.
 
 ## Before building
 
