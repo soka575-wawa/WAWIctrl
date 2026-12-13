@@ -70,6 +70,7 @@ class MainActivity : Activity() {
         "ACTUALIZAR DIRECCIÓN IP" to "REFRESH IP ADDRESS",
         "RESTABLECER CONFIGURACIÓN" to "RESET CONFIGURATION",
         "RESTABLECER CONFIGURACION" to "RESET CONFIGURATION",
+        "MANTENIMIENTO" to "MAINTENANCE",
         "ESTADÍSTICAS DE RECEPCIÓN" to "RECEPTION STATISTICS",
         "DIAGNÓSTICO DEL MANDO" to "CONTROLLER DIAGNOSTICS",
         "PAQUETES" to "PACKETS",
@@ -584,6 +585,17 @@ class MainActivity : Activity() {
         appearanceCard.addView(themeButton, verticalParams(top = 5))
         settingsPage.addView(appearanceCard, verticalParams(bottom = 12))
 
+        val maintenanceCard = card()
+        maintenanceCard.addView(label("MANTENIMIENTO", 11f, mutedColor, true))
+        val resetButton = Button(this).apply {
+            text = "RESTABLECER CONFIGURACIÓN"
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showResetConfigurationDialog() }
+        }
+        maintenanceCard.addView(resetButton, verticalParams(top = 7))
+        settingsPage.addView(maintenanceCard, verticalParams(bottom = 12))
+
         val pageContainers = linkedMapOf(
             "connection" to connectionPage,
             "inputs" to inputsPage,
@@ -781,13 +793,6 @@ class MainActivity : Activity() {
             setOnClickListener { refreshLocalAddresses() }
         }
         ipCard.addView(refreshButton, verticalParams(top = 5))
-        val resetButton = Button(this).apply {
-            text = "RESTABLECER CONFIGURACIÓN"
-            setTextColor(Color.WHITE)
-            setBackground(tintBackground(cardColor, 14))
-            setOnClickListener { showResetConfigurationDialog() }
-        }
-        ipCard.addView(resetButton, verticalParams(top = 5))
         connectionPage.addView(ipCard, verticalParams(bottom = 14))
 
         // Estadísticas resumidas: se mantienen separadas del monitor de entradas.
