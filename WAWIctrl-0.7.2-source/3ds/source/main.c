@@ -1103,7 +1103,7 @@ static void draw_config_tabs(void) {
 
 static int config_tab_from_touch(const touchPosition *touch) {
     if (!touch || touch->py >= 24 || touch->px >= 320) return -1;
-    if (touch->px >= 288) return -2;
+    if (touch->px >= 288) return touch->py < 16 ? -2 : -1;
     if (touch->px < 96) return 0;
     if (touch->px < 192) return 1;
     if (touch->px < 288) return 2;
