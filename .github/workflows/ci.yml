@@ -2,9 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "workbench/**"]
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -33,6 +37,9 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+      - name: Verify Android input method registration
+        working-directory: WAWIctrl-0.7.2-source/android
+        run: python3 scripts/verify_ime_manifest.py
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
@@ -45,9 +52,15 @@ jobs:
       - name: Run Android unit tests
         working-directory: WAWIctrl-0.7.2-source/android
         run: ./gradlew testDebugUnitTest --no-daemon
+      - name: Run Android lint
+        working-directory: WAWIctrl-0.7.2-source/android
+        run: ./gradlew lintDebug --no-daemon
       - name: Build debug APK
         working-directory: WAWIctrl-0.7.2-source/android
         run: ./gradlew assembleDebug --no-daemon
+      - name: Build release variant (unsigned)
+        working-directory: WAWIctrl-0.7.2-source/android
+        run: ./gradlew assembleRelease --no-daemon
       - name: Upload debug APK for device testing
         uses: actions/upload-artifact@v4
         with:

@@ -5,24 +5,40 @@ package com.wiwi.wawictrl.android
  * must register exactly the same descriptor and send exactly the same reports.
  */
 internal object HidDeviceProtocol {
+    const val REPORT_SIZE = 9
+
     private val descriptor = intArrayOf(
         0x05, 0x01,       // Usage Page (Generic Desktop)
         0x09, 0x05,       // Usage (Game Pad)
         0xA1, 0x01,       // Collection (Application)
+
+        // Existing ten buttons keep their original report-bit positions.
         0x05, 0x09,       // Usage Page (Button)
-        0x09, 0x01,       // Usage (Button 1: Android A)
-        0x09, 0x02,       // Usage (Button 2: Android B)
-        0x09, 0x04,       // Usage (Button 4: Android X)
-        0x09, 0x05,       // Usage (Button 5: Android Y)
-        0x09, 0x07,       // Usage (Button 7: Android L1)
-        0x09, 0x08,       // Usage (Button 8: Android R1)
+        0x09, 0x01,       // Usage (Button 1: A)
+        0x09, 0x02,       // Usage (Button 2: B)
+        0x09, 0x04,       // Usage (Button 4: X)
+        0x09, 0x05,       // Usage (Button 5: Y)
+        0x09, 0x07,       // Usage (Button 7: L1)
+        0x09, 0x08,       // Usage (Button 8: R1)
         0x09, 0x0B,       // Usage (Button 11: Select)
         0x09, 0x0C,       // Usage (Button 12: Start)
+        0x09, 0x0E,       // Usage (Button 14: L3 / left stick click)
+        0x09, 0x0F,       // Usage (Button 15: R3 / right stick click)
+        // Append lower-trigger button usages in the two previously unused bits.
+        // Linux HID gamepad mapping resolves Button 9/10 to BTN_TL2/BTN_TR2;
+        // Android exposes these as KEYCODE_BUTTON_L2 / KEYCODE_BUTTON_R2.
+        0x09, 0x09,       // Usage (Button 9: digital L2)
+        0x09, 0x0A,       // Usage (Button 10: digital R2)
         0x15, 0x00,       // Logical Minimum (0)
         0x25, 0x01,       // Logical Maximum (1)
         0x75, 0x01,       // Report Size (1)
-        0x95, 0x08,       // Report Count (8)
+        0x95, 0x0C,       // Report Count (12 buttons)
         0x81, 0x02,       // Input (Data, Variable, Absolute)
+        0x75, 0x01,       // Report Size (1)
+        0x95, 0x04,       // Report Count (4 padding bits)
+        0x81, 0x03,       // Input (Constant)
+
+        // Eight-way hat switch, with 8 as the centered/null state.
         0x05, 0x01,       // Usage Page (Generic Desktop)
         0x09, 0x39,       // Usage (Hat Switch)
         0x15, 0x00,       // Logical Minimum (0)
@@ -36,14 +52,28 @@ internal object HidDeviceProtocol {
         0x75, 0x04,       // Report Size (4)
         0x95, 0x01,       // Report Count (1)
         0x81, 0x03,       // Input (Constant)
+
+        // Left stick: X/Y. Right stick: Z/Rz, as mapped by Android.
         0x09, 0x30,       // Usage (X)
         0x09, 0x31,       // Usage (Y)
+        0x09, 0x32,       // Usage (Z)
+        0x09, 0x35,       // Usage (Rz)
         0x15, 0x81,       // Logical Minimum (-127)
         0x25, 0x7F,       // Logical Maximum (127)
         0x75, 0x08,       // Report Size (8)
-        0x95, 0x02,       // Report Count (2)
+        0x95, 0x04,       // Report Count (4 axes)
         0x81, 0x02,       // Input (Data, Variable, Absolute)
-        0xC0              // End Collection
+
+        // Analog triggers: Android CDD maps these usages to AXIS_LTRIGGER/RTRIGGER.
+        0x05, 0x02,             // Usage Page (Simulation Controls)
+        0x0A, 0xC5, 0x00,       // Usage (Left Trigger)
+        0x0A, 0xC4, 0x00,       // Usage (Right Trigger)
+        0x15, 0x00,             // Logical Minimum (0)
+        0x26, 0xFF, 0x00,       // Logical Maximum (255)
+        0x75, 0x08,             // Report Size (8)
+        0x95, 0x02,             // Report Count (2 triggers)
+        0x81, 0x02,             // Input (Data, Variable, Absolute)
+        0xC0                    // End Collection
     )
 
     fun registrationCommand(): String {
@@ -52,7 +82,9 @@ internal object HidDeviceProtocol {
     }
 
     fun reportCommand(report: ByteArray): String {
-        require(report.size == 4) { "El informe HID debe medir 4 bytes." }
+        require(report.size == REPORT_SIZE) {
+            "El informe HID debe medir $REPORT_SIZE bytes."
+        }
         val values = report.joinToString(",") { (it.toInt() and 0xFF).toString() }
         return """{"id":1,"command":"report","report":[$values]}"""
     }

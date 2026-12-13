@@ -39,6 +39,10 @@
                 android:resource="@xml/controller_keyboard_method" />
         </service>
         <activity
+            android:name=".DiagnosticsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+        <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="true"

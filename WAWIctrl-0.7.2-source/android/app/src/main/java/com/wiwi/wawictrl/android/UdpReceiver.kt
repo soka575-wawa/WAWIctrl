@@ -29,6 +29,7 @@ class UdpReceiver(
     fun start() {
         synchronized(lifecycleLock) {
             if (running || worker?.isAlive == true) return
+            ControllerDiagnostics.receiverStarted(port)
             running = true
             worker = Thread({ receiveLoop() }, "3DS-UDP-Receiver").apply {
                 isDaemon = true
@@ -48,6 +49,7 @@ class UdpReceiver(
             localSocket.bind(InetSocketAddress("0.0.0.0", port))
             localSocket.soTimeout = 500
             socket = localSocket
+            ControllerDiagnostics.receiverListening(port)
             onListening()
 
             val buffer = ByteArray(64)
@@ -59,6 +61,7 @@ class UdpReceiver(
                     val source = datagram.address?.hostAddress ?: "desconocida"
                     val decoded = ControllerPacket.decode(datagram.data, datagram.length)
                     if (decoded == null) {
+                        ControllerDiagnostics.recordInvalidPacket()
                         onInvalidPacket(source, datagram.length)
                         continue
                     }
@@ -68,9 +71,12 @@ class UdpReceiver(
                     // The endpoint identifies a sender session. If a device reuses the same
                     // endpoint, the idle timeout still permits recovery after a restart.
                     if (!sequenceTracker.accept(senderEndpoint, decoded.sequence, now)) {
+                        ControllerDiagnostics.recordStalePacket()
                         onStalePacket(source, decoded.sequence)
                         continue
                     }
+
+                    ControllerDiagnostics.recordAcceptedPacket(senderEndpoint, decoded, now)
 
                     // Responde al puerto de origen del 3DS para que este pueda
                     // distinguir un receptor Android activo de un simple sendto exitoso.
@@ -89,12 +95,20 @@ class UdpReceiver(
                 } catch (_: SocketTimeoutException) {
                     // Periodic wake-up lets stop() terminate promptly.
                 } catch (e: SocketException) {
-                    if (running) onError("Error del socket: ${e.message ?: "desconocido"}")
+                    if (running) {
+                        val message = "Error del socket: ${e.message ?: "desconocido"}"
+                        ControllerDiagnostics.receiverFailed(message)
+                        onError(message)
+                    }
                     break
                 }
             }
         } catch (e: Exception) {
-            if (running) onError("No se pudo abrir UDP $port: ${e.message ?: e.javaClass.simpleName}")
+            if (running) {
+                val message = "No se pudo abrir UDP $port: ${e.message ?: e.javaClass.simpleName}"
+                ControllerDiagnostics.receiverFailed(message)
+                onError(message)
+            }
         } finally {
             running = false
             try { localSocket?.close() } catch (_: Exception) { }
@@ -106,6 +120,7 @@ class UdpReceiver(
     }
 
     fun stop() {
+        ControllerDiagnostics.receiverStopped()
         val thread: Thread?
         synchronized(lifecycleLock) {
             running = false

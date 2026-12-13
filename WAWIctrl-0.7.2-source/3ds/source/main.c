@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <malloc.h>
+#include <math.h>
 #include <netinet/in.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -19,19 +20,22 @@
 #include <sys/stat.h>
 
 #include "config.h"
+#include "touch_layout.h"
 
 #define SOC_ALIGN       0x1000
 #define SOC_BUFFER_SIZE 0x100000
-#define PACKET_SIZE     20
+#define PACKET_SIZE     26
 #define ACK_SIZE        8
 #define RECEIVER_TIMEOUT_MS 1500
-#define UI_REFRESH_EVERY_N_FRAMES 12  /* 5 Hz aprox.; el envio UDP sigue a 60 Hz. */
+#define UI_REFRESH_EVERY_N_FRAMES 6   /* 10 Hz; UDP sigue enviandose a 60 Hz. */
 #define CONFIG_DIR       "sdmc:/3ds/WAWIctrl"
 #define LEGACY_CONFIG_DIR "sdmc:/3ds/3DSController"
 #define IP_CONFIG_FILE   CONFIG_DIR "/ip.txt"
 #define PORT_CONFIG_FILE CONFIG_DIR "/port.txt"
 #define COMBO_CONFIG_FILE CONFIG_DIR "/shortcuts.txt"
 #define LANG_CONFIG_FILE CONFIG_DIR "/language.txt"
+#define TOUCH_LAYOUT_FILE CONFIG_DIR "/layout.txt"
+#define THEME_CONFIG_FILE CONFIG_DIR "/theme.txt"
 #define COMBO_KEY_MASK (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_START | KEY_SELECT | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT)
 
 /* Bits del protocolo propio. No dependen de los valores internos de libctru. */
@@ -54,7 +58,27 @@ static u32 *socBuffer = NULL;
 static int udpSocket = -1;
 static bool socReady = false;
 static bool lcdReady = false;
-static bool screensOff = false;
+static bool topScreenOff = false;
+static bool bottomScreenOff = false;
+static TouchLayout touchLayout;
+static bool controllerMode = true;
+static bool layoutEditorMode = false;
+static bool layoutEditorDetail = false;
+static bool layoutMacroEditMode = false;
+static bool layoutHiddenListMode = false;
+static unsigned int selectedLayoutControl = 0;
+static bool renderedRightStickActive = false;
+static bool rightStickNeedsRedraw = false;
+static int16_t renderedRightStickX = 0;
+static int16_t renderedRightStickY = 0;
+static char layoutEditorStatus[64] = "";
+static bool layoutEditorDragActive = false;
+static bool layoutEditorDragMoved = false;
+static int layoutEditorGrabOffsetX = 0;
+static int layoutEditorGrabOffsetY = 0;
+static int configTab = 0;
+static bool bottomUiNeedsRedraw = true;
+static bool topUiNeedsRedraw = true;
 static PrintConsole topConsole;
 static PrintConsole bottomConsole;
 
@@ -62,36 +86,114 @@ typedef enum { LANG_ES = 0, LANG_EN = 1 } UiLanguage;
 static UiLanguage currentLanguage = LANG_ES;
 #define UI_TEXT(es, en) (currentLanguage == LANG_ES ? (es) : (en))
 
-static bool resetPending = false;
-static unsigned int resetPendingUntilFrame = 0;
+static bool resetConfirmPending = false;
 static bool returnToCaller = false;
 static bool launchedFromHomebrew = false;
 static bool receiverConnected = false;
 static u64 lastReceiverAckMs = 0;
 
-#define UI_CACHE_ROWS 24
+#define UI_CACHE_ROWS 30
 #define UI_CACHE_WIDTH 160
+
+typedef struct {
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+} UiColor;
+
+typedef struct {
+    UiColor background;
+    UiColor panel;
+    UiColor muted;
+    UiColor active;
+    UiColor accent;
+} UiTheme;
+
+/* Las cinco paletas son las mismas que ofrece WAWIctrl para Android. */
+static const UiTheme UI_THEMES[5] = {
+    { { 11, 13, 18 }, { 21, 27, 39 }, { 147, 157, 177 }, { 49, 190, 139 }, { 155, 140, 255 } },
+    { { 9, 15, 24 }, { 19, 31, 47 }, { 145, 166, 190 }, { 49, 190, 139 }, { 75, 166, 255 } },
+    { { 9, 17, 14 }, { 20, 34, 28 }, { 151, 175, 163 }, { 55, 207, 148 }, { 67, 197, 145 } },
+    { { 20, 16, 10 }, { 39, 32, 21 }, { 183, 169, 143 }, { 83, 202, 151 }, { 239, 181, 68 } },
+    { { 20, 11, 19 }, { 39, 23, 37 }, { 181, 157, 177 }, { 55, 199, 147 }, { 231, 123, 194 } }
+};
+static const char *const UI_THEME_NAMES_ES[5] = {
+    "VIOLETA", "AZUL", "ESMERALDA", "AMBAR", "ROSA"
+};
+static const char *const UI_THEME_NAMES_EN[5] = {
+    "PURPLE", "BLUE", "EMERALD", "AMBER", "PINK"
+};
+static unsigned int currentThemeIndex = 0;
+
+static UiColor UI_BACKGROUND = { 11, 13, 18 };
+static UiColor UI_PANEL = { 21, 27, 39 };
+static UiColor UI_PANEL_ALT = { 36, 36, 53 };
+static UiColor UI_BORDER = { 55, 51, 68 };
+static UiColor UI_ACCENT = { 155, 140, 255 };
+static UiColor UI_GOOD = { 49, 190, 139 };
+static UiColor UI_WARNING = { 244, 184, 96 };
+static UiColor UI_TEXT_COLOR = { 240, 244, 250 };
+static UiColor UI_MUTED = { 147, 157, 177 };
+static UiColor uiLineFg = { 240, 244, 250 };
+static UiColor uiLineBg = { 11, 13, 18 };
+
+static UiColor ui_blend_color(UiColor base, UiColor tint, unsigned int weight) {
+    UiColor result;
+    if (weight > 100) weight = 100;
+    result.r = (uint8_t)(((unsigned int)base.r * (100 - weight) +
+                          (unsigned int)tint.r * weight) / 100);
+    result.g = (uint8_t)(((unsigned int)base.g * (100 - weight) +
+                          (unsigned int)tint.g * weight) / 100);
+    result.b = (uint8_t)(((unsigned int)base.b * (100 - weight) +
+                          (unsigned int)tint.b * weight) / 100);
+    return result;
+}
+
+static void apply_ui_theme(void) {
+    const UiTheme *theme = &UI_THEMES[currentThemeIndex % 5u];
+    UI_BACKGROUND = theme->background;
+    UI_PANEL = theme->panel;
+    UI_PANEL_ALT = ui_blend_color(theme->panel, theme->accent, 12);
+    UI_BORDER = ui_blend_color(theme->panel, theme->accent, 28);
+    UI_ACCENT = theme->accent;
+    UI_GOOD = theme->active;
+    UI_MUTED = theme->muted;
+    UI_TEXT_COLOR = (UiColor){ 240, 244, 250 };
+    UI_WARNING = (UiColor){ 244, 184, 96 };
+    uiLineFg = UI_TEXT_COLOR;
+    uiLineBg = UI_BACKGROUND;
+}
 
 /* Geometria tactil compartida: consola inferior de 40x30 celdas (8x8 px).
  * Los botones dibujados empiezan en estas filas y columnas exactas.
  */
 #define UI_CELL_SIZE 8
 #define TOUCH_LEFT_COL 1
-#define TOUCH_RIGHT_COL 23
-#define TOUCH_BUTTON_COLS 16
-#define TOUCH_ROW_IP_PORT 4
-#define TOUCH_ROW_SCREEN_IP 10
-#define TOUCH_ROW_SHORTCUTS 16
-#define TOUCH_ROW_RESET 21
+#define TOUCH_ROW_IP_PORT 8
+#define TOUCH_ROW_SHORTCUTS 8
+#define TOUCH_ROW_THEME 12
+#define TOUCH_ROW_CONFIRM 12
 #define TOUCH_ROW_CAPTURE 9
 static char topUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static char bottomUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
+static uint64_t topUiCacheStyle[UI_CACHE_ROWS];
+static uint64_t bottomUiCacheStyle[UI_CACHE_ROWS];
 static bool drawingBottomUi = false;
 static unsigned int drawingUiRow = 1;
+
+static void invalidate_bottom_ui_cache(void) {
+    memset(bottomUiCache, 0, sizeof(bottomUiCache));
+    memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
+    bottomUiNeedsRedraw = true;
+}
 
 static void invalidate_ui_cache(void) {
     memset(topUiCache, 0, sizeof(topUiCache));
     memset(bottomUiCache, 0, sizeof(bottomUiCache));
+    memset(topUiCacheStyle, 0, sizeof(topUiCacheStyle));
+    memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
+    topUiNeedsRedraw = true;
+    bottomUiNeedsRedraw = true;
 }
 
 typedef enum {
@@ -168,6 +270,48 @@ static bool save_language(void) {
     bool ok = fprintf(file, "%s\n", currentLanguage == LANG_EN ? "en" : "es") > 0;
     if (fclose(file) != 0) ok = false;
     return ok;
+}
+
+static bool save_theme(void) {
+    ensure_config_dir();
+    FILE *file = fopen(THEME_CONFIG_FILE, "w");
+    if (!file) return false;
+    bool ok = fprintf(file, "%u\n", currentThemeIndex % 5u) > 0;
+    if (fclose(file) != 0) ok = false;
+    return ok;
+}
+
+static void load_saved_theme(void) {
+    FILE *file = fopen(THEME_CONFIG_FILE, "r");
+    unsigned int value = 0;
+    currentThemeIndex = 0;
+    if (file) {
+        if (fscanf(file, "%u", &value) == 1 && value < 5u) {
+            currentThemeIndex = value;
+        }
+        fclose(file);
+    }
+    apply_ui_theme();
+}
+
+static const char *current_theme_name(void) {
+    unsigned int index = currentThemeIndex % 5u;
+    return currentLanguage == LANG_ES
+        ? UI_THEME_NAMES_ES[index] : UI_THEME_NAMES_EN[index];
+}
+
+static void cycle_ui_theme(char statusMessage[96]) {
+    currentThemeIndex = (currentThemeIndex + 1u) % 5u;
+    apply_ui_theme();
+    if (save_theme()) {
+        snprintf(statusMessage, 96, UI_TEXT("Paleta aplicada: %s", "Palette applied: %s"),
+                 current_theme_name());
+    } else {
+        snprintf(statusMessage, 96, "%s",
+                 UI_TEXT("Paleta aplicada, pero no guardada en SD.",
+                         "Palette applied but not saved to SD card."));
+    }
+    invalidate_ui_cache();
 }
 
 static void toggle_language(char statusMessage[96]) {
@@ -384,12 +528,17 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     configuredIpCombo = KEY_L | KEY_R | KEY_DUP | KEY_X | KEY_START | KEY_SELECT;
     configuredScreenCombo = KEY_L | KEY_R | KEY_DDOWN | KEY_B | KEY_START | KEY_SELECT;
     currentLanguage = LANG_ES;
-    resetPending = false;
+    resetConfirmPending = false;
     bool portOk = save_port(*targetPort);
     bool comboOk = save_combos();
     bool langOk = save_language();
-    if (portOk && comboOk && langOk)
-        snprintf(statusMessage, 96, "%s", UI_TEXT("Configuracion restaurada. IP conservada.", "Settings restored. IP kept."));
+    currentThemeIndex = 0;
+    apply_ui_theme();
+    bool themeOk = save_theme();
+    touch_layout_init_defaults(&touchLayout);
+    bool layoutOk = touch_layout_save(&touchLayout, TOUCH_LAYOUT_FILE);
+    if (portOk && comboOk && langOk && themeOk && layoutOk)
+        snprintf(statusMessage, 96, "%s", UI_TEXT("Configuracion y mando restaurados. IP conservada.", "Settings and controller restored. IP kept."));
     else
         snprintf(statusMessage, 96, "%s", UI_TEXT("Valores restaurados; hubo un error al guardar en SD.", "Settings restored; there was an error saving to SD."));
 }
@@ -424,19 +573,32 @@ static uint32_t map_buttons(u32 held) {
  */
 static void build_packet(uint8_t packet[PACKET_SIZE], uint16_t sequence,
                          uint32_t buttons, int16_t circleX, int16_t circleY,
-                         bool touchActive, uint16_t touchX, uint16_t touchY) {
+                         bool touchActive, uint16_t touchX, uint16_t touchY,
+                         const TouchLayoutInput *touchInput) {
+    uint8_t flags = touchActive ? 1u : 0u;
+
+    if (touchInput && touchInput->leftTriggerDigitalMode) flags |= (1u << 1);
+    if (touchInput && touchInput->rightTriggerDigitalMode) flags |= (1u << 2);
+    if (touchInput && touchInput->leftTriggerPressed) flags |= (1u << 3);
+    if (touchInput && touchInput->rightTriggerPressed) flags |= (1u << 4);
+
     packet[0] = '3';
     packet[1] = 'D';
     packet[2] = 'C';
     packet[3] = 'P';
-    packet[4] = 1;
-    packet[5] = touchActive ? 1 : 0;
+    packet[4] = 2;
+    packet[5] = flags;
+
     put_u16_be(&packet[6], sequence);
     put_u32_be(&packet[8], buttons);
     put_u16_be(&packet[12], (uint16_t)circleX);
     put_u16_be(&packet[14], (uint16_t)circleY);
     put_u16_be(&packet[16], touchX);
     put_u16_be(&packet[18], touchY);
+    put_u16_be(&packet[20], touchInput ? (uint16_t)touchInput->rightStickX : 0);
+    put_u16_be(&packet[22], touchInput ? (uint16_t)touchInput->rightStickY : 0);
+    packet[24] = touchInput ? touchInput->leftTrigger : 0;
+    packet[25] = touchInput ? touchInput->rightTrigger : 0;
 }
 
 /* ACK 3DCA v1: confirma que Android recibio y valido un paquete 3DCP. */
@@ -477,12 +639,11 @@ static void poll_receiver_ack(const struct sockaddr_in *destination,
 }
 
 static void cleanup(void) {
-    /* Nunca dejar las pantallas apagadas al cerrar el homebrew. */
+    /* Restaurar siempre las dos pantallas al cerrar el homebrew. */
     if (lcdReady) {
-        if (screensOff) {
-            GSPLCD_PowerOnAllBacklights();
-            screensOff = false;
-        }
+        (void)GSPLCD_PowerOnAllBacklights();
+        topScreenOff = false;
+        bottomScreenOff = false;
         gspLcdExit();
         lcdReady = false;
     }
@@ -514,28 +675,92 @@ static void wait_for_b_exit(void) {
     }
 }
 
-static void set_screens_off(bool turnOff, char statusMessage[96]) {
+static bool set_screen_power(bool turnTopOff, bool turnBottomOff,
+                             char statusMessage[96]) {
     if (!lcdReady) {
-        snprintf(statusMessage, 96, UI_TEXT("Control de pantalla LCD no disponible.", "LCD backlight control is unavailable."));
-        return;
+        snprintf(statusMessage, 96, "%s",
+                 UI_TEXT("Control de pantalla LCD no disponible.",
+                         "LCD backlight control is unavailable."));
+        return false;
     }
 
-    Result result = turnOff
-        ? GSPLCD_PowerOffAllBacklights()
-        : GSPLCD_PowerOnAllBacklights();
-
-    if (R_FAILED(result)) {
-        snprintf(statusMessage, 96, UI_TEXT("Error LCD: 0x%08X", "LCD error: 0x%08X"), (unsigned int)result);
-        return;
+    if (turnTopOff != topScreenOff) {
+        Result result = turnTopOff
+            ? GSPLCD_PowerOffBacklight(GSPLCD_SCREEN_TOP)
+            : GSPLCD_PowerOnBacklight(GSPLCD_SCREEN_TOP);
+        if (R_FAILED(result)) {
+            snprintf(statusMessage, 96, UI_TEXT("Error LCD: 0x%08X",
+                                                 "LCD error: 0x%08X"),
+                     (unsigned int)result);
+            return false;
+        }
+        topScreenOff = turnTopOff;
     }
 
-    screensOff = turnOff;
-    if (!turnOff) invalidate_ui_cache();
+    if (turnBottomOff != bottomScreenOff) {
+        Result result = turnBottomOff
+            ? GSPLCD_PowerOffBacklight(GSPLCD_SCREEN_BOTTOM)
+            : GSPLCD_PowerOnBacklight(GSPLCD_SCREEN_BOTTOM);
+        if (R_FAILED(result)) {
+            snprintf(statusMessage, 96, UI_TEXT("Error LCD: 0x%08X",
+                                                 "LCD error: 0x%08X"),
+                     (unsigned int)result);
+            return false;
+        }
+        bottomScreenOff = turnBottomOff;
+    }
+
+    if (!topScreenOff) topUiNeedsRedraw = true;
+    if (!bottomScreenOff) bottomUiNeedsRedraw = true;
     statusMessage[0] = '\0';
+    return true;
 }
 
-static void toggle_screens(char statusMessage[96]) {
-    set_screens_off(!screensOff, statusMessage);
+static bool both_screens_off(void) {
+    return topScreenOff && bottomScreenOff;
+}
+
+/* En modo mando solo se apaga la pantalla superior.
+ * En menus se apagan ambas y un toque vuelve a encenderlas.
+ */
+static void toggle_screen_power(char statusMessage[96]) {
+    if (controllerMode) {
+        (void)set_screen_power(!topScreenOff, false, statusMessage);
+    } else {
+        bool turnOff = !both_screens_off();
+        (void)set_screen_power(turnOff, turnOff, statusMessage);
+    }
+}
+
+/* Salir de modo mando siempre vuelve a encender ambas pantallas. */
+static void enter_settings_mode(char statusMessage[96]) {
+    controllerMode = false;
+    (void)set_screen_power(false, false, statusMessage);
+    layoutEditorMode = false;
+    layoutEditorDetail = false;
+    layoutMacroEditMode = false;
+    layoutHiddenListMode = false;
+    layoutEditorDragActive = false;
+    comboCaptureMode = CAPTURE_NONE;
+    resetConfirmPending = false;
+    renderedRightStickActive = false;
+    renderedRightStickX = 0;
+    renderedRightStickY = 0;
+}
+
+static void enter_gamepad_mode(char statusMessage[96]) {
+    controllerMode = true;
+    layoutEditorMode = false;
+    layoutEditorDetail = false;
+    layoutMacroEditMode = false;
+    layoutHiddenListMode = false;
+    layoutEditorDragActive = false;
+    comboCaptureMode = CAPTURE_NONE;
+    resetConfirmPending = false;
+    renderedRightStickActive = false;
+    renderedRightStickX = 0;
+    renderedRightStickY = 0;
+    (void)set_screen_power(false, false, statusMessage);
 }
 
 static bool initialize_network(struct sockaddr_in *destination,
@@ -626,6 +851,109 @@ static void change_target_ip(char targetIp[INET_ADDRSTRLEN],
         snprintf(statusMessage, 96, UI_TEXT("IP aplicada, pero no se pudo guardar en SD: %s", "IP applied but could not be saved to SD: %s"), targetIp);
 }
 
+static u16 ui_rgb565(UiColor color) {
+    return (u16)(((color.r >> 3) << 11) | ((color.g >> 2) << 5) | (color.b >> 3));
+}
+
+static void ui_fill_rect(PrintConsole *console, int x, int y, int width, int height, UiColor color) {
+    if (!console || !console->frameBuffer || width <= 0 || height <= 0) return;
+    int screenWidth = console == &topConsole ? 400 : 320;
+    if (x < 0) { width += x; x = 0; }
+    if (y < 0) { height += y; y = 0; }
+    if (x + width > screenWidth) width = screenWidth - x;
+    if (y + height > 240) height = 240 - y;
+    if (width <= 0 || height <= 0) return;
+
+    const u16 pixel = ui_rgb565(color);
+    u16 *framebuffer = console->frameBuffer;
+    for (int px = x; px < x + width; ++px) {
+        u16 *column = &framebuffer[px * 240 + (239 - y)];
+        for (int py = 0; py < height; ++py) column[-py] = pixel;
+    }
+}
+
+static void ui_draw_panel(PrintConsole *console, int x, int y, int width, int height,
+                          UiColor fill, UiColor border) {
+    ui_fill_rect(console, x, y, width, height, border);
+    ui_fill_rect(console, x + 1, y + 1, width - 2, height - 2, fill);
+}
+
+static void ui_draw_circle(PrintConsole *console, int centerX, int centerY, int radius,
+                           UiColor fill, UiColor rim) {
+    if (!console || !console->frameBuffer || radius < 2) return;
+    const int outer2 = radius * radius;
+    const int innerRadius = radius > 4 ? radius - 3 : radius - 1;
+    const int inner2 = innerRadius * innerRadius;
+    const u16 fillPixel = ui_rgb565(fill);
+    const u16 rimPixel = ui_rgb565(rim);
+    int screenWidth = console == &topConsole ? 400 : 320;
+    u16 *framebuffer = console->frameBuffer;
+    for (int dx = -radius; dx <= radius; ++dx) {
+        int px = centerX + dx;
+        if (px < 0 || px >= screenWidth) continue;
+        for (int dy = -radius; dy <= radius; ++dy) {
+            int py = centerY + dy;
+            if (py < 0 || py >= 240) continue;
+            int distance2 = dx * dx + dy * dy;
+            if (distance2 > outer2) continue;
+            framebuffer[px * 240 + (239 - py)] = distance2 >= inner2 ? rimPixel : fillPixel;
+        }
+    }
+}
+
+static uint64_t ui_style_key(UiColor fg, UiColor bg) {
+    return ((uint64_t)fg.r << 40) | ((uint64_t)fg.g << 32) |
+           ((uint64_t)fg.b << 24) | ((uint64_t)bg.r << 16) |
+           ((uint64_t)bg.g << 8) | (uint64_t)bg.b;
+}
+
+static void ui_set_text_style(UiColor foreground, UiColor background) {
+    uiLineFg = foreground;
+    uiLineBg = background;
+}
+
+static void ui_print_label(PrintConsole *console, int x, int y, int width,
+                           const char *label, UiColor foreground, UiColor background) {
+    if (!console || !label || width < 8) return;
+    size_t length = strlen(label);
+    int maxCells = width / 8;
+    if (length > (size_t)maxCells) length = (size_t)maxCells;
+    int col = x / 8 + 1;
+    int row = y / 8 + 1;
+    consoleSelect(console);
+    printf("\x1b[%d;%dH\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um%.*s\x1b[0m",
+           row, col,
+           (unsigned int)foreground.r, (unsigned int)foreground.g, (unsigned int)foreground.b,
+           (unsigned int)background.r, (unsigned int)background.g, (unsigned int)background.b,
+           (int)length, label);
+}
+
+static void ui_draw_button(PrintConsole *console, int x, int y, int width, int height,
+                           const char *label, UiColor fill, bool selected) {
+    ui_draw_panel(console, x, y, width, height, fill,
+                  selected ? UI_ACCENT : UI_BORDER);
+    int textWidth = (int)strlen(label) * 8;
+    int textX = x + (width - textWidth) / 2;
+    int textY = y + (height - 8) / 2;
+    if (textX < x + 4) textX = x + 4;
+    ui_print_label(console, textX, textY, x + width - textX,
+                   label, UI_TEXT_COLOR, fill);
+}
+
+static void ui_draw_top_base(void) {
+    ui_fill_rect(&topConsole, 0, 0, 400, 240, UI_BACKGROUND);
+    ui_draw_panel(&topConsole, 8, 2, 384, 18, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 28, 384, 38, UI_PANEL, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 70, 384, 30, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 104, 384, 50, UI_PANEL, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 158, 384, 42, UI_PANEL_ALT, UI_BORDER);
+}
+
+static void ui_draw_bottom_base(void) {
+    /* Sin cabecera fija: deja libre toda la pantalla tactil para controles. */
+    ui_fill_rect(&bottomConsole, 0, 0, 320, 240, UI_BACKGROUND);
+}
+
 static void print_ui_line(int width, const char *format, ...) {
     if (drawingUiRow > UI_CACHE_ROWS) return;
 
@@ -638,16 +966,25 @@ static void print_ui_line(int width, const char *format, ...) {
 
     if (width < 0) width = 0;
     if (width >= UI_CACHE_WIDTH) width = UI_CACHE_WIDTH - 1;
+    if (!drawingBottomUi && width > 48) width = 48;
     snprintf(rendered, sizeof(rendered), "%-*.*s", width, width, line);
-    /* Sin borrado previo: sobrescribe la fila y rellena su resto con espacios. */
+
     char (*cache)[UI_CACHE_WIDTH] = drawingBottomUi ? bottomUiCache : topUiCache;
-    if (strcmp(cache[drawingUiRow - 1], rendered) != 0) {
-        printf("\x1b[%u;1H%s", drawingUiRow, rendered);
-        snprintf(cache[drawingUiRow - 1], UI_CACHE_WIDTH, "%s", rendered);
+    uint64_t *styleCache = drawingBottomUi ? bottomUiCacheStyle : topUiCacheStyle;
+    unsigned int rowIndex = drawingUiRow - 1;
+    uint64_t style = ui_style_key(uiLineFg, uiLineBg);
+    if (strcmp(cache[rowIndex], rendered) != 0 || styleCache[rowIndex] != style) {
+        unsigned int startColumn = drawingBottomUi ? 1 : 2;
+        printf("\x1b[%u;%uH\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um%s\x1b[0m",
+               drawingUiRow, startColumn,
+               (unsigned int)uiLineFg.r, (unsigned int)uiLineFg.g, (unsigned int)uiLineFg.b,
+               (unsigned int)uiLineBg.r, (unsigned int)uiLineBg.g, (unsigned int)uiLineBg.b,
+               rendered);
+        snprintf(cache[rowIndex], UI_CACHE_WIDTH, "%s", rendered);
+        styleCache[rowIndex] = style;
     }
     drawingUiRow++;
 }
-
 static void print_ui_wrapped(int width, const char *text) {
     if (!text || !text[0]) {
         print_ui_line(width, "");
@@ -674,64 +1011,92 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
                         unsigned long sent, unsigned long errors,
                         int lastError, const char *connectionStatus,
                         const char *statusMessage) {
+    if (topUiNeedsRedraw) {
+        ui_draw_top_base();
+        memset(topUiCache, 0, sizeof(topUiCache));
+        memset(topUiCacheStyle, 0, sizeof(topUiCacheStyle));
+        topUiNeedsRedraw = false;
+    }
+
     consoleSelect(&topConsole);
     drawingBottomUi = false;
     drawingUiRow = 1;
-    print_ui_line(50, "WAWIctrl for 3DS                    UDP / 3DCP V1");
-    print_ui_line(50, "--------------------------------------------------");
-    print_ui_line(50, "%s", UI_TEXT("RED Y RECEPTOR", "NETWORK AND RECEIVER"));
-    print_ui_line(50, "%s: %s", UI_TEXT("IP 3DS", "3DS IP"), localIp);
-    print_ui_line(50, "%s: %s:%d", UI_TEXT("RECEPTOR", "RECEIVER"), targetIp, targetPort);
-    print_ui_line(50, "%s: %s", UI_TEXT("ENVIO", "SENDING"),
-                  lastError ? UI_TEXT("ERROR UDP", "UDP ERROR") : UI_TEXT("UDP ACTIVO", "UDP ACTIVE"));
-    print_ui_line(50, "");
-    print_ui_line(50, "%s", UI_TEXT("ENTRADAS", "INPUTS"));
-    print_ui_line(50, "A:%c B:%c X:%c Y:%c  L:%c R:%c",
+
+    ui_set_text_style(UI_ACCENT, UI_PANEL_ALT);
+    print_ui_line(48, "WAWIctrl for 3DS");
+    ui_set_text_style(UI_MUTED, UI_PANEL_ALT);
+    print_ui_line(48, "");
+
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(48, "RED Y RECEPTOR");
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
+    print_ui_line(48, "IP 3DS: %s", localIp);
+    print_ui_line(48, "DESTINO: %s:%d", targetIp, targetPort);
+    print_ui_line(48, "ENVIO UDP: %s",
+                  lastError ? UI_TEXT("ERROR DE ENVIO", "SEND ERROR")
+                            : UI_TEXT("ACTIVO", "ACTIVE"));
+    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+    print_ui_line(48, "");
+
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(48, "TRAFICO");
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+    print_ui_line(48, "PAQUETES: %lu       ERRORES: %lu", sent, errors);
+    print_ui_line(48, "FRECUENCIA: 60 Hz   RECEPTOR: %s",
+                  receiverConnected ? "OK" : UI_TEXT("ESPERANDO", "WAITING"));
+    print_ui_line(48, "ULTIMO ERROR: %s", lastError ? strerror(lastError) : "NINGUNO");
+
+    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+    print_ui_line(48, "");
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(48, "ENTRADAS FISICAS");
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
+    print_ui_line(48, "A:%c B:%c X:%c Y:%c     L:%c R:%c",
            (buttons & BTN_A) ? 'X' : '-', (buttons & BTN_B) ? 'X' : '-',
            (buttons & BTN_X) ? 'X' : '-', (buttons & BTN_Y) ? 'X' : '-',
            (buttons & BTN_L) ? 'X' : '-', (buttons & BTN_R) ? 'X' : '-');
-    print_ui_line(50, "START:%c SELECT:%c",
-           (buttons & BTN_START) ? 'X' : '-', (buttons & BTN_SELECT) ? 'X' : '-');
-    print_ui_line(50, "%s  UP:%c DOWN:%c LEFT:%c RIGHT:%c",
-           UI_TEXT("CRUCETA", "D-PAD"),
+    print_ui_line(48, "START:%c SELECT:%c    UP:%c DOWN:%c LEFT:%c RIGHT:%c",
+           (buttons & BTN_START) ? 'X' : '-', (buttons & BTN_SELECT) ? 'X' : '-',
            (buttons & BTN_UP) ? 'X' : '-', (buttons & BTN_DOWN) ? 'X' : '-',
            (buttons & BTN_LEFT) ? 'X' : '-', (buttons & BTN_RIGHT) ? 'X' : '-');
-    print_ui_line(50, "CIRCLE PAD  X:%4d  Y:%4d", circleX, circleY);
-    print_ui_line(50, "%s  X:%03u  Y:%03u",
-                  touchActive ? UI_TEXT("TOQUE ACTIVO", "TOUCH ACTIVE") : UI_TEXT("TOQUE INACTIVO", "TOUCH INACTIVE"),
+    print_ui_line(48, "CIRCLE PAD  X:%4d  Y:%4d", circleX, circleY);
+    print_ui_line(48, "%s  X:%03u  Y:%03u",
+                  touchActive ? UI_TEXT("TOQUE ACTIVO", "TOUCH ACTIVE")
+                              : UI_TEXT("SIN TOQUE", "NOT TOUCHING"),
                   (unsigned int)touchX, (unsigned int)touchY);
-    print_ui_line(50, "%s: %lu   %s: %lu", UI_TEXT("PAQUETES", "PACKETS"), sent,
-                  UI_TEXT("ERRORES", "ERRORS"), errors);
-    if (lastError)
-        print_ui_line(50, "%s: %d (%s)", UI_TEXT("ULTIMO ERROR", "LAST ERROR"), lastError, strerror(lastError));
-    else
-        print_ui_line(50, "%s: 60 Hz", UI_TEXT("FRECUENCIA", "RATE"));
-    print_ui_line(50, "%s: %s", UI_TEXT("ESTADO", "STATUS"),
-                  connectionStatus ? connectionStatus : UI_TEXT("Iniciando...", "Starting..."));
+
+    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+    print_ui_line(48, "");
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(48, "ESTADO");
+    ui_set_text_style(receiverConnected && !lastError ? UI_GOOD : UI_WARNING, UI_PANEL_ALT);
+    print_ui_line(48, "%s", connectionStatus ? connectionStatus : UI_TEXT("Iniciando...", "Starting..."));
+    ui_set_text_style(statusMessage && statusMessage[0] ? UI_WARNING : UI_MUTED, UI_PANEL_ALT);
     if (statusMessage && statusMessage[0]) {
-        print_ui_wrapped(50, statusMessage);
+        print_ui_wrapped(48, statusMessage);
+    } else {
+        /* Limpia tambien las filas que pudo ocupar el mensaje anterior. */
+        print_ui_line(48, "");
+        print_ui_line(48, "");
     }
 }
 
 static void draw_touch_button_pair(const char *leftLabel, const char *rightLabel) {
-    /* Cada cuadro ocupa 16 columnas; hay 6 columnas libres entre ambos. */
-    print_ui_line(40, " +--------------+      +--------------+ ");
-    print_ui_line(40, " |%-14.14s|      |%-14.14s| ", leftLabel, rightLabel);
-    print_ui_line(40, " |              |      |              | ");
-    print_ui_line(40, " +--------------+      +--------------+ ");
+    int y = ((int)drawingUiRow - 1) * UI_CELL_SIZE + 2;
+    ui_draw_button(&bottomConsole, 8, y, 148, 28, leftLabel, UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 164, y, 148, 28, rightLabel, UI_PANEL_ALT, false);
+    drawingUiRow += 4;
 }
 
 static void draw_touch_button_full(const char *label) {
-    print_ui_line(40, " +------------------------------------+");
-    print_ui_line(40, " |%-36.36s|", label);
-    print_ui_line(40, " |                                    |");
-    print_ui_line(40, " +------------------------------------+");
+    int y = ((int)drawingUiRow - 1) * UI_CELL_SIZE + 2;
+    ui_draw_button(&bottomConsole, 8, y, 304, 28, label, UI_PANEL_ALT, false);
+    drawingUiRow += 4;
 }
 
 static bool touch_in_column(uint16_t touchX, bool rightButton) {
-    unsigned int firstColumn = rightButton ? TOUCH_RIGHT_COL : TOUCH_LEFT_COL;
-    unsigned int left = firstColumn * UI_CELL_SIZE;
-    unsigned int right = (firstColumn + TOUCH_BUTTON_COLS) * UI_CELL_SIZE;
+    unsigned int left = rightButton ? 164u : 8u;
+    unsigned int right = rightButton ? 312u : 156u;
     return touchX >= left && touchX < right;
 }
 
@@ -745,46 +1110,765 @@ static bool touch_on_pair_button(const touchPosition *touch, unsigned int firstR
     return touch_in_column(touch->px, rightButton) && touch_in_rows(touch->py, firstRow, 4);
 }
 
-static bool touch_on_reset_button(const touchPosition *touch) {
+static bool touch_on_full_width_row(const touchPosition *touch,
+                                    unsigned int firstRow,
+                                    unsigned int rowCount) {
     const unsigned int left = TOUCH_LEFT_COL * UI_CELL_SIZE;
     const unsigned int right = 39 * UI_CELL_SIZE;
-    return touch->px >= left && touch->px < right && touch_in_rows(touch->py, TOUCH_ROW_RESET, 4);
+    return touch->px >= left && touch->px < right &&
+           touch_in_rows(touch->py, firstRow, rowCount);
 }
 
-static void draw_bottom_controls(void) {
+static bool touch_on_game_config(const touchPosition *touch) {
+    return touch && touch->px >= 288 && touch->px < 320 && touch->py < 24;
+}
+
+static bool touch_on_screen_power(const touchPosition *touch) {
+    return touch && touch->px < 32 && touch->py < 24;
+}
+
+static void draw_back_arrow_icon(void) {
+    ui_draw_panel(&bottomConsole, 290, 0, 28, 24, UI_PANEL_ALT, UI_ACCENT);
+    /* Flecha centrada verticalmente con el alto comun de las pestanas. */
+    ui_fill_rect(&bottomConsole, 301, 7, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 299, 9, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 297, 11, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 299, 13, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 301, 15, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 299, 11, 12, 2, UI_TEXT_COLOR);
+}
+
+static void draw_restore_icon(void) {
+    ui_draw_panel(&bottomConsole, 36, 0, 28, 24, UI_PANEL_ALT, UI_BORDER);
+    /* Bandeja con flecha ascendente: recuperar un control fuera de vista. */
+    ui_fill_rect(&bottomConsole, 41, 14, 18, 2, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 41, 11, 2, 5, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 57, 11, 2, 5, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 49, 7, 2, 7, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 46, 10, 3, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 51, 10, 3, 2, UI_TEXT_COLOR);
+}
+
+static void draw_screen_power_icon(void);
+
+static void draw_config_tabs(void) {
+    draw_screen_power_icon();
+    ui_draw_button(&bottomConsole, 36, 0, 80, 24,
+                   UI_TEXT("RED", "NETWORK"), configTab == 0 ? UI_ACCENT : UI_PANEL_ALT,
+                   configTab == 0);
+    ui_draw_button(&bottomConsole, 120, 0, 80, 24,
+                   UI_TEXT("ATAJOS", "SHORTCUTS"), configTab == 1 ? UI_ACCENT : UI_PANEL_ALT,
+                   configTab == 1);
+    ui_draw_button(&bottomConsole, 204, 0, 80, 24,
+                   UI_TEXT("AJUSTES", "SETTINGS"), configTab == 2 ? UI_ACCENT : UI_PANEL_ALT,
+                   configTab == 2);
+    draw_back_arrow_icon();
+}
+
+static int config_tab_from_touch(const touchPosition *touch) {
+    if (!touch || touch->py >= 24 || touch->px >= 320) return -1;
+    if (touch->px >= 288) return touch->py < 24 ? -2 : -1;
+    if (touch->px >= 36 && touch->px < 116) return 0;
+    if (touch->px >= 120 && touch->px < 200) return 1;
+    if (touch->px >= 204 && touch->px < 284) return 2;
+    return -1;
+}
+
+static void draw_bottom_controls(const char *statusMessage) {
+    ui_draw_bottom_base();
+    memset(bottomUiCache, 0, sizeof(bottomUiCache));
+    memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
-    drawingUiRow = 1;
+    drawingUiRow = 4;
+
     if (comboCaptureMode != CAPTURE_NONE) {
-        print_ui_line(40, "             WAWIctrl for 3DS");
+        draw_screen_power_icon();
+        draw_back_arrow_icon();
+        ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
         print_ui_line(40, "%s", UI_TEXT("CONFIGURAR ATAJO", "CONFIGURE SHORTCUT"));
-        print_ui_line(40, "");
-        print_ui_line(40, "%s", UI_TEXT("Mantiene pulsados los botones", "Hold the buttons you want"));
-        print_ui_line(40, "%s", UI_TEXT("que quieras asignar y toca", "to assign, then tap"));
-        print_ui_line(40, "%s", UI_TEXT("GUARDAR ATAJO. Minimo: dos.", "SAVE SHORTCUT. Minimum: two."));
-        print_ui_line(40, "");
-        print_ui_line(40, "");
-        draw_touch_button_pair(UI_TEXT("GUARDAR", "SAVE SHORTCUT"), UI_TEXT("CANCELAR", "CANCEL"));
-        while (drawingUiRow <= 24) print_ui_line(40, "");
+        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        print_ui_wrapped(40, UI_TEXT("Manten pulsados los botones que formaran el atajo.",
+                                      "Hold the buttons that will form the shortcut."));
+        drawingUiRow = 9;
+        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+        draw_touch_button_pair(UI_TEXT("GUARDAR", "SAVE"),
+                               UI_TEXT("CANCELAR", "CANCEL"));
+
         return;
     }
 
-    print_ui_line(40, "             WAWIctrl for 3DS");
-    print_ui_line(40, "%s", UI_TEXT("CONFIGURACION TACTIL", "TOUCH CONTROLS"));
-    print_ui_line(40, "");
-    draw_touch_button_pair(UI_TEXT("CAMBIAR IP", "CHANGE IP"), UI_TEXT("CAMBIAR PUERTO", "CHANGE PORT"));
-    print_ui_line(40, "");
-    print_ui_line(40, "");
-    draw_touch_button_pair(UI_TEXT("LUZ ON/OFF", "BACKLIGHT"), UI_TEXT("ATAJO PARA IP", "IP SHORTCUT"));
-    print_ui_line(40, "");
-    print_ui_line(40, "");
-    draw_touch_button_pair(UI_TEXT("ATAJO PANTALLA", "SCREEN COMBO"),
-                           currentLanguage == LANG_ES ? "IDIOMA: ES" : "LANGUAGE: EN");
-    print_ui_line(40, "");
-    draw_touch_button_full(resetPending
-        ? UI_TEXT("TOCA OTRA VEZ PARA CONFIRMAR RESET", "TAP AGAIN TO CONFIRM RESET")
-        : UI_TEXT("RESTABLECER CONFIGURACION", "RESET CONFIGURATION"));
-    while (drawingUiRow <= 24) print_ui_line(40, "");
+    draw_config_tabs();
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+
+    if (configTab == 0) {
+        print_ui_line(40, "%s", UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION"));
+        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        print_ui_wrapped(40, UI_TEXT("Configura el destino Android y la red local.",
+                                      "Configure the Android receiver and local network."));
+        drawingUiRow = 8;
+        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+        draw_touch_button_pair(UI_TEXT("CAMBIAR IP", "CHANGE IP"),
+                               UI_TEXT("CAMBIAR PUERTO", "CHANGE PORT"));
+    } else if (configTab == 1) {
+        print_ui_line(40, "%s", UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS"));
+        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        print_ui_wrapped(40, UI_TEXT("Captura la combinacion que mantengas pulsada.",
+                                      "Capture the button combination you hold."));
+        print_ui_wrapped(40, UI_TEXT("Los atajos no se envian al juego.",
+                                      "Shortcuts are not sent to the game."));
+        drawingUiRow = 8;
+        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+        draw_touch_button_pair(UI_TEXT("ATAJO PARA IP", "IP SHORTCUT"),
+                               UI_TEXT("ATAJO PANTALLA", "SCREEN SHORTCUT"));
+    } else if (resetConfirmPending) {
+        print_ui_line(40, "%s", UI_TEXT("RESTABLECER CONFIGURACION?",
+                                        "RESET CONFIGURATION?"));
+        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        print_ui_wrapped(40, UI_TEXT(
+            "Se restauran idioma, paleta, puerto, asignaciones y diseno del mando. La IP se conserva.",
+            "Restores language, palette, port, button mappings and gamepad layout. The receiver IP is kept."));
+        if (statusMessage && statusMessage[0]) {
+            ui_set_text_style(UI_WARNING, UI_BACKGROUND);
+            print_ui_wrapped(40, statusMessage);
+        }
+        drawingUiRow = TOUCH_ROW_CONFIRM;
+        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+        draw_touch_button_pair(UI_TEXT("SI, RESTABLECER", "YES, RESET"),
+                               UI_TEXT("NO, CANCELAR", "NO, CANCEL"));
+    } else {
+        char themeLabel[32];
+        snprintf(themeLabel, sizeof(themeLabel), UI_TEXT("COLOR: %s", "COLOR: %s"),
+                 current_theme_name());
+        print_ui_line(40, "%s", UI_TEXT("AJUSTES", "SETTINGS"));
+        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        print_ui_wrapped(40, UI_TEXT("Idioma, diseno del mando y paleta.",
+                                      "Language, gamepad layout and color palette."));
+        if (statusMessage && statusMessage[0]) {
+            ui_set_text_style(UI_WARNING, UI_BACKGROUND);
+            print_ui_wrapped(40, statusMessage);
+        }
+        drawingUiRow = 8;
+        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+        draw_touch_button_pair(currentLanguage == LANG_ES ? "IDIOMA: ESPANOL" : "LANG: ENGLISH",
+                               UI_TEXT("EDITAR MANDO", "EDIT GAMEPAD"));
+        drawingUiRow = TOUCH_ROW_THEME;
+        draw_touch_button_pair(themeLabel,
+                               UI_TEXT("RESTABLECER", "RESET"));
+    }
+
+}
+static const char *touch_control_label(const TouchLayoutControl *control) {
+    if (!control) return "?";
+
+    switch (control->id) {
+        case TOUCH_CONTROL_RIGHT_STICK: return "R-STICK";
+        case TOUCH_CONTROL_L2: return control->mode == TOUCH_TRIGGER_DIGITAL ? "L2-D" : "L2-A";
+        case TOUCH_CONTROL_R2: return control->mode == TOUCH_TRIGGER_DIGITAL ? "R2-D" : "R2-A";
+        case TOUCH_CONTROL_L3: return "L3";
+        case TOUCH_CONTROL_R3: return "R3";
+        case TOUCH_CONTROL_L: return "L";
+        case TOUCH_CONTROL_R: return "R";
+        case TOUCH_CONTROL_MACRO1: return "M1";
+        case TOUCH_CONTROL_MACRO2: return "M2";
+        case TOUCH_CONTROL_MACRO3: return "M3";
+        case TOUCH_CONTROL_MACRO4: return "M4";
+        default: return "?";
+    }
+}
+
+static UiColor touch_control_color(const TouchLayoutControl *control) {
+    if (!control) return UI_PANEL_ALT;
+    switch (control->id) {
+        case TOUCH_CONTROL_RIGHT_STICK:
+            return ui_blend_color(UI_PANEL, UI_ACCENT, 42);
+        case TOUCH_CONTROL_L2:
+        case TOUCH_CONTROL_R2:
+            return ui_blend_color(UI_PANEL, UI_GOOD, 32);
+        case TOUCH_CONTROL_L3:
+        case TOUCH_CONTROL_R3:
+            return ui_blend_color(UI_PANEL, UI_ACCENT, 22);
+        case TOUCH_CONTROL_L:
+        case TOUCH_CONTROL_R:
+            return ui_blend_color(UI_PANEL, UI_ACCENT, 34);
+        default:
+            return ui_blend_color(UI_PANEL, UI_ACCENT, 28);
+    }
+}
+
+static bool editor_control_contains(const TouchLayoutControl *control,
+                                    const touchPosition *touch) {
+    if (!control || !touch || !control->visible) return false;
+    float left = (float)control->x * UI_CELL_SIZE;
+    float top = (float)control->y * UI_CELL_SIZE;
+    float width = (float)control->w * UI_CELL_SIZE;
+    float height = (float)control->h * UI_CELL_SIZE;
+    if (control->id == TOUCH_CONTROL_RIGHT_STICK) {
+        float radius = fminf(width, height) * 0.5f;
+        float dx = (float)touch->px - (left + width * 0.5f);
+        float dy = (float)touch->py - (top + height * 0.5f);
+        return dx * dx + dy * dy <= radius * radius;
+    }
+    return touch->px >= left && touch->px < left + width &&
+           touch->py >= top && touch->py < top + height;
+}
+
+static int editor_pick_control(const touchPosition *touch) {
+    if (!touch) return -1;
+    for (int i = TOUCH_LAYOUT_CONTROL_COUNT - 1; i >= 0; --i) {
+        if (editor_control_contains(&touchLayout.controls[i], touch)) return i;
+    }
+    return -1;
+}
+
+static void draw_layout_control(const TouchLayoutControl *control, bool selected) {
+    if (!control || !control->visible || control->w < 2 || control->h < 2) return;
+
+    int x = (int)control->x * UI_CELL_SIZE;
+    int y = (int)control->y * UI_CELL_SIZE;
+    int width = (int)control->w * UI_CELL_SIZE;
+    int height = (int)control->h * UI_CELL_SIZE;
+    UiColor fill = touch_control_color(control);
+    UiColor border = selected ? UI_ACCENT : UI_BORDER;
+
+    if (control->id == TOUCH_CONTROL_RIGHT_STICK) {
+        int radius = (width < height ? width : height) / 2 - 2;
+        int centerX = x + width / 2;
+        int centerY = y + height / 2;
+        int knobRadius = radius / 3;
+        if (knobRadius < 6) knobRadius = 6;
+        int knobX = centerX;
+        int knobY = centerY;
+        if (controllerMode && renderedRightStickActive) {
+            int travel = radius - knobRadius - 4;
+            if (travel < 1) travel = 1;
+            knobX += ((int)renderedRightStickX * travel) / 156;
+            knobY -= ((int)renderedRightStickY * travel) / 156;
+        }
+
+        ui_draw_circle(&bottomConsole, centerX, centerY, radius, UI_PANEL_ALT, border);
+        ui_draw_circle(&bottomConsole, centerX, centerY, radius - 4,
+                       UI_PANEL, ui_blend_color(UI_MUTED, UI_PANEL, 35));
+        ui_fill_rect(&bottomConsole, centerX - 1, centerY - radius + 7,
+                     2, radius * 2 - 14, ui_blend_color(UI_MUTED, UI_PANEL, 55));
+        ui_fill_rect(&bottomConsole, centerX - radius + 7, centerY - 1,
+                     radius * 2 - 14, 2, ui_blend_color(UI_MUTED, UI_PANEL, 55));
+        /* La perilla sigue el dedo; RS permanece centrado en el joystick. */
+        ui_draw_circle(&bottomConsole, knobX, knobY, knobRadius,
+                       UI_ACCENT, UI_TEXT_COLOR);
+        ui_print_label(&bottomConsole, centerX - 8, centerY - 4, 16,
+                       "RS", UI_TEXT_COLOR, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, centerX - 1, centerY - radius + 4, 2, 2, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, centerX - 1, centerY + radius - 6, 2, 2, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, centerX - radius + 4, centerY - 1, 2, 2, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, centerX + radius - 6, centerY - 1, 2, 2, UI_TEXT_COLOR);
+    } else {
+        ui_draw_button(&bottomConsole, x + 1, y + 1, width - 2, height - 2,
+                       touch_control_label(control), fill, selected);
+    }
+}
+
+static void draw_right_stick_region(void) {
+    const TouchLayoutControl *control = &touchLayout.controls[TOUCH_CONTROL_RIGHT_STICK];
+    if (!control->visible || control->w < 2 || control->h < 2) return;
+
+    int x = (int)control->x * UI_CELL_SIZE;
+    int y = (int)control->y * UI_CELL_SIZE;
+    int width = (int)control->w * UI_CELL_SIZE;
+    int height = (int)control->h * UI_CELL_SIZE;
+    ui_fill_rect(&bottomConsole, x, y, width, height, UI_BACKGROUND);
+    draw_layout_control(control, false);
+}
+
+static void draw_screen_power_icon(void) {
+    bool anyScreenOff = topScreenOff || bottomScreenOff;
+    ui_draw_panel(&bottomConsole, 4, 0, 28, 24, UI_PANEL_ALT,
+                  anyScreenOff ? UI_WARNING : UI_ACCENT);
+    ui_draw_panel(&bottomConsole, 10, 6, 16, 8, UI_PANEL,
+                  anyScreenOff ? UI_WARNING : UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 16, 14, 4, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 13, 16, 10, 1, UI_TEXT_COLOR);
+    if (anyScreenOff) {
+        ui_fill_rect(&bottomConsole, 12, 7, 2, 2, UI_WARNING);
+        ui_fill_rect(&bottomConsole, 14, 9, 2, 2, UI_WARNING);
+        ui_fill_rect(&bottomConsole, 16, 11, 2, 2, UI_WARNING);
+        ui_fill_rect(&bottomConsole, 18, 13, 2, 2, UI_WARNING);
+    }
+}
+
+#define LAYOUT_EDITOR_FIRST_ROW 3
+#define LAYOUT_EDITOR_ITEM_HEIGHT 4
+#define LAYOUT_EDITOR_ITEM_WIDTH 18
+#define LAYOUT_EDITOR_LEFT_COLUMN 1
+#define LAYOUT_EDITOR_RIGHT_COLUMN 21
+#define LAYOUT_EDITOR_W_ROW 8
+#define LAYOUT_EDITOR_H_ROW 12
+#define LAYOUT_EDITOR_ACTION_ROW 16
+#define MACRO_EDITOR_FIRST_ROW 6
+
+static const uint32_t macroButtonBits[12] = {
+    1u << 0, 1u << 1, 1u << 2, 1u << 3,
+    1u << 4, 1u << 5, 1u << 6, 1u << 7,
+    1u << 8, 1u << 9, 1u << 10, 1u << 11
+};
+static const char *macroButtonNames[12] = {
+    "A", "B", "X", "Y", "L", "R",
+    "START", "SELECT", "UP", "DOWN", "LEFT", "RIGHT"
+};
+
+static void draw_editor_item(int x, int y, const char *label) {
+    int pixelX = x * UI_CELL_SIZE;
+    int pixelY = y * UI_CELL_SIZE;
+    ui_draw_button(&bottomConsole, pixelX + 1, pixelY + 1,
+                   LAYOUT_EDITOR_ITEM_WIDTH * UI_CELL_SIZE - 2,
+                   LAYOUT_EDITOR_ITEM_HEIGHT * UI_CELL_SIZE - 2,
+                   label, UI_PANEL_ALT, false);
+}
+
+static void draw_macro_item(int x, int y, uint32_t mask, unsigned int keyIndex) {
+    char label[32];
+    snprintf(label, sizeof(label), "[%c] %s",
+             (mask & macroButtonBits[keyIndex]) ? 'X' : ' ',
+             macroButtonNames[keyIndex]);
+    draw_editor_item(x, y, label);
+}
+
+static bool editor_back_touched(const touchPosition *touch) {
+    return touch && touch->px >= 288 && touch->px < 320 &&
+           touch->py < 24;
+}
+
+static bool editor_recover_touched(const touchPosition *touch) {
+    return touch && touch->px >= 36 && touch->px < 68 && touch->py < 24;
+}
+
+static void draw_dimension_control_row(unsigned int firstRow,
+                                       const char *label,
+                                       unsigned int value) {
+    int y = ((int)firstRow - 1) * UI_CELL_SIZE + 2;
+    char valueLabel[32];
+    snprintf(valueLabel, sizeof(valueLabel), "%s %02u", label, value);
+    ui_draw_button(&bottomConsole, 8, y, 56, 28, "-", UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 72, y, 176, 28,
+                   valueLabel, UI_PANEL, false);
+    ui_draw_button(&bottomConsole, 256, y, 56, 28, "+", UI_PANEL_ALT, false);
+}
+
+static int editor_dimension_delta(const touchPosition *touch,
+                                  unsigned int firstRow) {
+    if (!touch || !touch_in_rows(touch->py, firstRow, 4)) return 0;
+    if (touch->px >= 8 && touch->px < 64) return -1;
+    if (touch->px >= 256 && touch->px < 312) return 1;
+    return 0;
+}
+
+static int editor_hidden_pick(const touchPosition *touch) {
+    if (!touch || touch->py < 36 || touch->px >= 312 || touch->px < 8) return -1;
+    unsigned int row = (touch->py - 36u) / 32u;
+    if (row >= 6) return -1;
+    unsigned int column = touch->px < 160 ? 0u : 1u;
+    unsigned int target = row * 2u + column;
+    unsigned int hiddenIndex = 0;
+    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+        if (touchLayout.controls[i].visible) continue;
+        if (hiddenIndex++ == target) {
+            int x = column == 0 ? 8 : 164;
+            int y = 36 + (int)row * 32;
+            if ((int)touch->px >= x && (int)touch->px < x + 148 &&
+                (int)touch->py >= y && (int)touch->py < y + 28) {
+                return (int)i;
+            }
+            return -1;
+        }
+    }
+    return -1;
+}
+
+
+
+static bool editor_macro_pick(const touchPosition *touch, unsigned int *keyIndex) {
+    if (!touch || !keyIndex) return false;
+    unsigned int gridX = touch->px / UI_CELL_SIZE;
+    unsigned int gridY = touch->py / UI_CELL_SIZE;
+    if (gridY < MACRO_EDITOR_FIRST_ROW) return false;
+    unsigned int row = (gridY - MACRO_EDITOR_FIRST_ROW) / LAYOUT_EDITOR_ITEM_HEIGHT;
+    if (row >= 6) return false;
+    if (gridX >= LAYOUT_EDITOR_LEFT_COLUMN &&
+        gridX < LAYOUT_EDITOR_LEFT_COLUMN + LAYOUT_EDITOR_ITEM_WIDTH) {
+        *keyIndex = row;
+        return true;
+    }
+    if (gridX >= LAYOUT_EDITOR_RIGHT_COLUMN &&
+        gridX < LAYOUT_EDITOR_RIGHT_COLUMN + LAYOUT_EDITOR_ITEM_WIDTH) {
+        *keyIndex = row + 6;
+        return *keyIndex < 12;
+    }
+    return false;
+}
+
+static bool editor_rectangles_overlap(const TouchLayoutControl *a,
+                                      const TouchLayoutControl *b) {
+    return (unsigned int)a->x < (unsigned int)b->x + b->w &&
+           (unsigned int)b->x < (unsigned int)a->x + a->w &&
+           (unsigned int)a->y < (unsigned int)b->y + b->h &&
+           (unsigned int)b->y < (unsigned int)a->y + a->h;
+}
+
+static bool editor_candidate_fits(unsigned int index,
+                                  const TouchLayoutControl *candidate) {
+    if (!candidate->visible) return true;
+    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+        const TouchLayoutControl *other = &touchLayout.controls[i];
+        if (i == index || !other->visible) continue;
+        if (editor_rectangles_overlap(candidate, other)) return false;
+    }
+    return true;
+}
+
+static void editor_save_layout(void) {
+    if (touch_layout_save(&touchLayout, TOUCH_LAYOUT_FILE)) {
+        layoutEditorStatus[0] = '\0';
+    } else {
+        snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
+                 UI_TEXT("Error al guardar en SD.", "Could not save to SD card."));
+    }
+}
+
+
+
+static void editor_resize_selected(int dw, int dh) {
+    if (selectedLayoutControl >= TOUCH_LAYOUT_CONTROL_COUNT) return;
+    TouchLayoutControl candidate = touchLayout.controls[selectedLayoutControl];
+    bool isStick = candidate.id == TOUCH_CONTROL_RIGHT_STICK;
+    int stickDelta = dw != 0 ? dw : dh * 2; /* Radio +/- equivale a un paso radial completo. */
+    int nextW = (int)candidate.w + (isStick ? stickDelta : dw);
+    int nextH = isStick ? nextW : (int)candidate.h + dh;
+    if (nextW < (isStick ? 6 : 2) || nextH < (isStick ? 6 : 2) ||
+        (int)candidate.x + nextW > TOUCH_LAYOUT_COLUMNS ||
+        (int)candidate.y + nextH > TOUCH_LAYOUT_ROWS) {
+        snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
+                 UI_TEXT("Tamano fuera de limites.", "Size outside screen bounds."));
+        return;
+    }
+    candidate.w = (uint8_t)nextW;
+    candidate.h = (uint8_t)nextH;
+    if (!editor_candidate_fits(selectedLayoutControl, &candidate)) {
+        snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
+                 UI_TEXT("Evita superponer controles.", "Controls cannot overlap."));
+        return;
+    }
+    touchLayout.controls[selectedLayoutControl] = candidate;
+    editor_save_layout();
+}
+
+static void editor_toggle_visibility(void) {
+    TouchLayoutControl candidate = touchLayout.controls[selectedLayoutControl];
+    candidate.visible = candidate.visible ? 0 : 1;
+    if (!editor_candidate_fits(selectedLayoutControl, &candidate)) {
+        snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
+                 UI_TEXT("Sin espacio libre.", "No free space."));
+        return;
+    }
+    touchLayout.controls[selectedLayoutControl] = candidate;
+    editor_save_layout();
+}
+
+static bool editor_restore_hidden(unsigned int index) {
+    if (index >= TOUCH_LAYOUT_CONTROL_COUNT) return false;
+    TouchLayoutControl candidate = touchLayout.controls[index];
+    if (candidate.visible) return false;
+    candidate.visible = 1;
+
+    /* La fila superior queda reservada para los iconos de navegacion. */
+    if (candidate.y < 2 || !editor_candidate_fits(index, &candidate)) {
+        bool placed = false;
+        for (unsigned int y = 2; y + candidate.h <= TOUCH_LAYOUT_ROWS && !placed; ++y) {
+            for (unsigned int x = 0; x + candidate.w <= TOUCH_LAYOUT_COLUMNS; ++x) {
+                candidate.x = (uint8_t)x;
+                candidate.y = (uint8_t)y;
+                if (editor_candidate_fits(index, &candidate)) {
+                    placed = true;
+                    break;
+                }
+            }
+        }
+        if (!placed) {
+            snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
+                     UI_TEXT("Sin espacio para recuperarlo.", "Not enough room to restore."));
+            return false;
+        }
+    }
+
+    touchLayout.controls[index] = candidate;
+    editor_save_layout();
+    if (!layoutEditorStatus[0]) {
+        snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
+                 UI_TEXT("Control recuperado.", "Control restored."));
+    }
+    return true;
+}
+
+static void editor_toggle_trigger_mode(void) {
+    TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
+    if (control->id != TOUCH_CONTROL_L2 && control->id != TOUCH_CONTROL_R2) return;
+    control->mode = control->mode == TOUCH_TRIGGER_ANALOG
+        ? TOUCH_TRIGGER_DIGITAL : TOUCH_TRIGGER_ANALOG;
+    editor_save_layout();
+}
+
+static void draw_layout_editor_list(void) {
+    ui_draw_bottom_base();
+    consoleSelect(&bottomConsole);
+    drawingBottomUi = true;
+    draw_screen_power_icon();
+    draw_restore_icon();
+    draw_back_arrow_icon();
+    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+        draw_layout_control(&touchLayout.controls[i],
+                            layoutEditorDragActive && i == selectedLayoutControl);
+    }
+}
+
+static void draw_layout_hidden_list(void) {
+    ui_draw_bottom_base();
+    consoleSelect(&bottomConsole);
+    drawingBottomUi = true;
+    draw_screen_power_icon();
+    ui_print_label(&bottomConsole, 40, 4, 240,
+                   UI_TEXT("CONTROLES ELIMINADOS", "REMOVED CONTROLS"),
+                   UI_ACCENT, UI_BACKGROUND);
+    draw_back_arrow_icon();
+
+    unsigned int hiddenCount = 0;
+    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+        const TouchLayoutControl *control = &touchLayout.controls[i];
+        if (control->visible) continue;
+        unsigned int row = hiddenCount / 2u;
+        unsigned int column = hiddenCount % 2u;
+        int x = column == 0 ? 8 : 164;
+        int y = 36 + (int)row * 32;
+        char label[32];
+        snprintf(label, sizeof(label), UI_TEXT("AGREGAR %s", "ADD %s"),
+                 touch_control_label(control));
+        ui_draw_button(&bottomConsole, x, y, 148, 28,
+                       label, UI_PANEL_ALT, false);
+        hiddenCount++;
+    }
+
+    if (hiddenCount == 0) {
+        ui_print_label(&bottomConsole, 12, 48, 296,
+                       UI_TEXT("No hay botones eliminados.",
+                               "No removed buttons."),
+                       UI_MUTED, UI_BACKGROUND);
+    }
+    if (layoutEditorStatus[0]) {
+        ui_print_label(&bottomConsole, 8, 228, 280,
+                       layoutEditorStatus, UI_WARNING, UI_BACKGROUND);
+    }
+}
+
+static void draw_layout_editor_detail(void) {
+    if (selectedLayoutControl >= TOUCH_LAYOUT_CONTROL_COUNT) return;
+    TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
+    bool isStick = control->id == TOUCH_CONTROL_RIGHT_STICK;
+    char visibilityLabel[32];
+    snprintf(visibilityLabel, sizeof(visibilityLabel),
+             control->visible ? UI_TEXT("ELIMINAR %s", "REMOVE %s")
+                              : UI_TEXT("AGREGAR %s", "ADD %s"),
+             touch_control_label(control));
+    ui_draw_bottom_base();
+    draw_screen_power_icon();
+    draw_back_arrow_icon();
+
+    ui_print_label(&bottomConsole, 8, 28, 200, touch_control_label(control),
+                   UI_TEXT_COLOR, UI_BACKGROUND);
+    ui_print_label(&bottomConsole, 8, 40, 280,
+                   UI_TEXT("MOVER DESDE LA VISTA PREVIA.",
+                           "MOVE IN THE PREVIEW."),
+                   UI_MUTED, UI_BACKGROUND);
+    if (layoutEditorStatus[0]) {
+        ui_print_label(&bottomConsole, 8, 48, 280, layoutEditorStatus,
+                       UI_WARNING, UI_BACKGROUND);
+    }
+
+    draw_dimension_control_row(LAYOUT_EDITOR_W_ROW,
+                               isStick ? UI_TEXT("TAMANO", "SIZE")
+                                       : UI_TEXT("ANCHO", "WIDTH"),
+                               control->w);
+    if (!isStick) {
+        draw_dimension_control_row(LAYOUT_EDITOR_H_ROW,
+                                   UI_TEXT("ALTO", "HEIGHT"), control->h);
+    }
+
+    if (control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2) {
+        drawingUiRow = LAYOUT_EDITOR_ACTION_ROW;
+        draw_touch_button_pair(
+            visibilityLabel,
+            control->mode == TOUCH_TRIGGER_ANALOG ? UI_TEXT("MODO DIGITAL", "DIGITAL MODE")
+                                                   : UI_TEXT("MODO ANALOGICO", "ANALOG MODE"));
+    } else if (control->id >= TOUCH_CONTROL_MACRO1 && control->id <= TOUCH_CONTROL_MACRO4) {
+        drawingUiRow = LAYOUT_EDITOR_ACTION_ROW;
+        draw_touch_button_pair(
+            visibilityLabel,
+            UI_TEXT("ASIGNAR BOTONES", "MAP BUTTONS"));
+    } else {
+        drawingUiRow = LAYOUT_EDITOR_ACTION_ROW;
+        draw_touch_button_full(visibilityLabel);
+    }
+}
+
+static void draw_layout_macro_editor(void) {
+    if (selectedLayoutControl >= TOUCH_LAYOUT_CONTROL_COUNT) return;
+    TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
+    ui_draw_bottom_base();
+    draw_screen_power_icon();
+    draw_back_arrow_icon();
+    ui_print_label(&bottomConsole, 8, 28, 240,
+                   touch_control_label(control), UI_TEXT_COLOR, UI_BACKGROUND);
+    ui_print_label(&bottomConsole, 8, 40, 280,
+                   UI_TEXT("TOCA PARA ACTIVAR O DESACTIVAR.",
+                           "TAP TO ENABLE OR DISABLE."),
+                   UI_MUTED, UI_BACKGROUND);
+    for (unsigned int row = 0; row < 6; ++row) {
+        unsigned int y = MACRO_EDITOR_FIRST_ROW + row * LAYOUT_EDITOR_ITEM_HEIGHT;
+        draw_macro_item(LAYOUT_EDITOR_LEFT_COLUMN, y, control->buttonMask, row);
+        draw_macro_item(LAYOUT_EDITOR_RIGHT_COLUMN, y, control->buttonMask, row + 6);
+    }
+}
+
+static void handle_layout_editor_touch(
+    const touchPosition *touch,
+    bool *modeChanged,
+    bool *forceUiRefresh
+) {
+    if (!touch || !modeChanged || !forceUiRefresh) return;
+
+    if (!layoutEditorDetail) {
+        if (editor_back_touched(touch)) {
+            if (layoutHiddenListMode) {
+                layoutHiddenListMode = false;
+            } else {
+                layoutEditorMode = false;
+                layoutMacroEditMode = false;
+                layoutEditorDragActive = false;
+            }
+            *modeChanged = true;
+            *forceUiRefresh = true;
+            return;
+        }
+
+        if (layoutHiddenListMode) {
+            int hidden = editor_hidden_pick(touch);
+            if (hidden >= 0) (void)editor_restore_hidden((unsigned int)hidden);
+            *forceUiRefresh = true;
+            return;
+        }
+
+        if (editor_recover_touched(touch)) {
+            layoutHiddenListMode = true;
+            layoutEditorStatus[0] = '\0';
+            *modeChanged = true;
+            *forceUiRefresh = true;
+            return;
+        }
+
+        int selected = editor_pick_control(touch);
+        if (selected >= 0) {
+            selectedLayoutControl = (unsigned int)selected;
+            TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
+            layoutEditorDragActive = true;
+            layoutEditorDragMoved = false;
+            layoutEditorGrabOffsetX = (int)touch->px - (int)control->x * UI_CELL_SIZE;
+            layoutEditorGrabOffsetY = (int)touch->py - (int)control->y * UI_CELL_SIZE;
+            layoutEditorStatus[0] = '\0';
+            *forceUiRefresh = true;
+        }
+        return;
+    }
+
+    if (layoutMacroEditMode) {
+        if (editor_back_touched(touch)) {
+            layoutMacroEditMode = false;
+            *modeChanged = true;
+            *forceUiRefresh = true;
+            return;
+        }
+        unsigned int keyIndex;
+        if (editor_macro_pick(touch, &keyIndex)) {
+            TouchLayoutControl *macro = &touchLayout.controls[selectedLayoutControl];
+            macro->buttonMask ^= macroButtonBits[keyIndex];
+            macro->buttonMask &= 0x0FFFu;
+            editor_save_layout();
+            *forceUiRefresh = true;
+        }
+        return;
+    }
+
+    if (editor_back_touched(touch)) {
+        layoutEditorDetail = false;
+        *modeChanged = true;
+        *forceUiRefresh = true;
+        return;
+    }
+
+    int widthDelta = editor_dimension_delta(touch, LAYOUT_EDITOR_W_ROW);
+    if (widthDelta != 0) {
+        editor_resize_selected(widthDelta, 0);
+    } else if (touchLayout.controls[selectedLayoutControl].id != TOUCH_CONTROL_RIGHT_STICK) {
+        int heightDelta = editor_dimension_delta(touch, LAYOUT_EDITOR_H_ROW);
+        if (heightDelta != 0) {
+            editor_resize_selected(0, heightDelta);
+        }
+    }
+
+    TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
+    if (control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2 ||
+        (control->id >= TOUCH_CONTROL_MACRO1 && control->id <= TOUCH_CONTROL_MACRO4)) {
+        if (touch_on_pair_button(touch, LAYOUT_EDITOR_ACTION_ROW, false)) {
+            editor_toggle_visibility();
+        } else if (touch_on_pair_button(touch, LAYOUT_EDITOR_ACTION_ROW, true)) {
+            if (control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2) {
+                editor_toggle_trigger_mode();
+            } else {
+                layoutMacroEditMode = true;
+                *modeChanged = true;
+            }
+        }
+    } else if (touch_on_full_width_row(touch, LAYOUT_EDITOR_ACTION_ROW, 4)) {
+        editor_toggle_visibility();
+    }
+    *forceUiRefresh = true;
+}
+
+static void editor_update_drag(const touchPosition *touch, bool *forceUiRefresh) {
+    if (!layoutEditorDragActive || !touch || !forceUiRefresh ||
+        selectedLayoutControl >= TOUCH_LAYOUT_CONTROL_COUNT) return;
+
+    TouchLayoutControl candidate = touchLayout.controls[selectedLayoutControl];
+    int x = ((int)touch->px - layoutEditorGrabOffsetX) / UI_CELL_SIZE;
+    int y = ((int)touch->py - layoutEditorGrabOffsetY) / UI_CELL_SIZE;
+    if (x < 0 || y < 2 || x + candidate.w > TOUCH_LAYOUT_COLUMNS ||
+        y + candidate.h > TOUCH_LAYOUT_ROWS) return;
+
+    candidate.x = (uint8_t)x;
+    candidate.y = (uint8_t)y;
+    if (candidate.x == touchLayout.controls[selectedLayoutControl].x &&
+        candidate.y == touchLayout.controls[selectedLayoutControl].y) return;
+    if (!editor_candidate_fits(selectedLayoutControl, &candidate)) return;
+
+    touchLayout.controls[selectedLayoutControl] = candidate;
+    layoutEditorDragMoved = true;
+    *forceUiRefresh = true;
+}
+
+static void draw_touch_gamepad(void) {
+    ui_draw_bottom_base();
+    draw_screen_power_icon();
+    draw_back_arrow_icon();
+
+    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+        draw_layout_control(&touchLayout.controls[i], false);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -816,9 +1900,14 @@ int main(int argc, char **argv) {
 
     ensure_config_dir();
     load_saved_language();
+    load_saved_theme();
     int targetPort = TARGET_PORT;
     load_saved_port(&targetPort);
     load_saved_combos();
+    touch_layout_init_defaults(&touchLayout);
+    if (!touch_layout_load(&touchLayout, TOUCH_LAYOUT_FILE)) {
+        (void)touch_layout_save(&touchLayout, TOUCH_LAYOUT_FILE);
+    }
 
     char targetIp[INET_ADDRSTRLEN] = TARGET_IP;
     char normalizedDefault[INET_ADDRSTRLEN];
@@ -882,19 +1971,14 @@ int main(int argc, char **argv) {
         bool ipCombo = ipComboCandidate && !comboConflict;
         bool screenCombo = screenComboCandidate && !comboConflict;
         bool forceUiRefresh = false;
-        if (resetPending && (int)(frame - resetPendingUntilFrame) > 0) {
-            resetPending = false;
-            statusMessage[0] = '\0';
-            forceUiRefresh = true;
-        }
-
+        bool modeChanged = false;
         if (ipCombo && !ipComboWasActive) {
             change_target_ip(targetIp, &targetAddress, &destination, statusMessage);
             forceUiRefresh = true;
         }
         if (screenCombo && !screenComboWasActive) {
-            toggle_screens(statusMessage);
-            forceUiRefresh = !screensOff;
+            toggle_screen_power(statusMessage);
+            forceUiRefresh = true;
         }
         ipComboWasActive = ipCombo;
         screenComboWasActive = screenCombo;
@@ -912,17 +1996,36 @@ int main(int argc, char **argv) {
             touchY = touch.py;
         }
 
-        /* La pantalla tactil puede volver a encender la retroiluminacion desde cualquier punto. */
+        /* Un toque despierta ambas pantallas cuando el modo de menu las apago. */
         bool touchPressed = touchActive && !touchWasActive;
         touchWasActive = touchActive;
-        if (screensOff && touchPressed) {
-            set_screens_off(false, statusMessage);
+        if (both_screens_off() && touchPressed) {
+            (void)set_screen_power(false, false, statusMessage);
             forceUiRefresh = true;
-        } else if (!screensOff && touchPressed) {
+        } else if (touchPressed) {
             touchPosition pressedTouch;
             pressedTouch.px = touchX;
             pressedTouch.py = touchY;
-            if (comboCaptureMode != CAPTURE_NONE) {
+
+            /* El icono de pantalla esta arriba a la izquierda en todos los menus. */
+            if (touch_on_screen_power(&pressedTouch)) {
+                toggle_screen_power(statusMessage);
+                forceUiRefresh = true;
+            } else if (controllerMode) {
+                /* La flecha superior derecha sale del modo mando hacia las secciones. */
+                if (touch_on_game_config(&pressedTouch)) {
+                    enter_settings_mode(statusMessage);
+                    modeChanged = true;
+                    forceUiRefresh = true;
+                }
+            } else if (layoutEditorMode) {
+                handle_layout_editor_touch(&pressedTouch, &modeChanged, &forceUiRefresh);
+            } else if (touch_on_game_config(&pressedTouch)) {
+                /* La misma flecha permite volver al mando desde Red, Atajos o Ajustes. */
+                enter_gamepad_mode(statusMessage);
+                modeChanged = true;
+                forceUiRefresh = true;
+            } else if (comboCaptureMode != CAPTURE_NONE) {
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_CAPTURE, false)) {
                     bool saved = finish_combo_capture(held, statusMessage);
                     if (saved) {
@@ -937,47 +2040,112 @@ int main(int argc, char **argv) {
                     screenComboWasActive = (held & configuredScreenCombo) == configuredScreenCombo;
                     forceUiRefresh = true;
                 }
-            } else if (touch_in_rows(touchY, TOUCH_ROW_IP_PORT, 4)) {
+            } else if (touchY < 24) {
+                int requestedTab = config_tab_from_touch(&pressedTouch);
+                if (requestedTab >= 0 && requestedTab != configTab) {
+                    configTab = requestedTab;
+                    forceUiRefresh = true;
+                }
+            } else if (configTab == 0 && touch_in_rows(touchY, TOUCH_ROW_IP_PORT, 4)) {
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_IP_PORT, false)) {
                     change_target_ip(targetIp, &targetAddress, &destination, statusMessage);
                 } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_IP_PORT, true)) {
                     change_target_port(&targetPort, &destination, statusMessage);
                 }
                 forceUiRefresh = true;
-            } else if (touch_in_rows(touchY, TOUCH_ROW_SCREEN_IP, 4)) {
-                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SCREEN_IP, false)) {
-                    toggle_screens(statusMessage);
-                    forceUiRefresh = !screensOff;
-                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SCREEN_IP, true)) {
+            } else if (configTab == 1 && touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {
                     begin_combo_capture(CAPTURE_IP_COMBO, statusMessage);
                     ipComboWasActive = false;
                     screenComboWasActive = false;
                     forceUiRefresh = true;
-                }
-            } else if (touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
-                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {
+                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, true)) {
                     begin_combo_capture(CAPTURE_SCREEN_COMBO, statusMessage);
                     ipComboWasActive = false;
                     screenComboWasActive = false;
                     forceUiRefresh = true;
-                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, true)) {
-                    toggle_language(statusMessage);
-                    forceUiRefresh = true;
                 }
-            } else if (touch_on_reset_button(&pressedTouch)) {
-                if (!resetPending) {
-                    resetPending = true;
-                    resetPendingUntilFrame = frame + 240;
-                    snprintf(statusMessage, sizeof(statusMessage), "%s",
-                             UI_TEXT("Toca otra vez para confirmar el reset.", "Tap again to confirm the reset."));
-                } else {
+            } else if (configTab == 2 && resetConfirmPending &&
+                       touch_in_rows(touchY, TOUCH_ROW_CONFIRM, 4)) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_CONFIRM, false)) {
                     reset_configuration(targetIp, &targetPort, &destination, statusMessage);
+                    resetConfirmPending = false;
                     ipComboWasActive = false;
                     screenComboWasActive = false;
+                    layoutEditorMode = false;
+                    layoutHiddenListMode = false;
+                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_CONFIRM, true)) {
+                    resetConfirmPending = false;
+                    statusMessage[0] = '\0';
+                }
+                forceUiRefresh = true;
+            } else if (configTab == 2 && !resetConfirmPending &&
+                       touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {
+                    toggle_language(statusMessage);
+                    forceUiRefresh = true;
+                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, true)) {
+                    layoutEditorMode = true;
+                    layoutEditorDetail = false;
+                    layoutMacroEditMode = false;
+                    layoutHiddenListMode = false;
+                    layoutEditorDragActive = false;
+                    layoutEditorStatus[0] = '\0';
+                    modeChanged = true;
+                    forceUiRefresh = true;
+                    statusMessage[0] = '\0';
+                }
+            } else if (configTab == 2 && !resetConfirmPending &&
+                       touch_in_rows(touchY, TOUCH_ROW_THEME, 4)) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_THEME, false)) {
+                    cycle_ui_theme(statusMessage);
+                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_THEME, true)) {
+                    resetConfirmPending = true;
+                    statusMessage[0] = '\0';
                 }
                 forceUiRefresh = true;
             }
         }
+
+        if (layoutEditorMode && !layoutEditorDetail && layoutEditorDragActive) {
+            if (touchActive) {
+                editor_update_drag(&touch, &forceUiRefresh);
+            } else {
+                layoutEditorDragActive = false;
+                if (layoutEditorDragMoved) {
+                    editor_save_layout();
+                } else {
+                    layoutEditorDetail = true;
+                    modeChanged = true;
+                }
+                forceUiRefresh = true;
+            }
+        }
+
+        if (modeChanged) {
+            invalidate_bottom_ui_cache();
+        }
+
+        bool configTouchActive = controllerMode && touchActive && touchY < 24 &&
+            (touchX < 32 || touchX >= 288);
+
+        TouchLayoutInput touchInput;
+        touch_layout_apply(
+            &touchLayout,
+            controllerMode && !modeChanged && touchActive && !configTouchActive,
+            touchX,
+            touchY,
+            &touchInput
+        );
+
+        /* Repintar la perilla mientras se mueve y una vez al soltar para centrarla. */
+        bool nextRightStickActive = controllerMode && touchInput.rightStickActive;
+        if (renderedRightStickActive || nextRightStickActive) {
+            rightStickNeedsRedraw = true;
+        }
+        renderedRightStickActive = nextRightStickActive;
+        renderedRightStickX = renderedRightStickActive ? touchInput.rightStickX : 0;
+        renderedRightStickY = renderedRightStickActive ? touchInput.rightStickY : 0;
 
         uint32_t buttons = map_buttons(held);
         /* Durante la captura y al ejecutar atajos configurados, no se filtran botones normales. */
@@ -989,10 +2157,13 @@ int main(int argc, char **argv) {
             if (comboConflict) buttons &= ~(ipComboMask | screenComboMask);
         }
 
+        buttons |= touchInput.buttons;
+        buttons |= ((uint32_t)(touchInput.macroMask & 0x0Fu) << 14);
+
         uint8_t packet[PACKET_SIZE];
         build_packet(packet, sequence++, buttons,
                      (int16_t)circle.dx, (int16_t)circle.dy,
-                     touchActive, touchX, touchY);
+                     touchActive, touchX, touchY, &touchInput);
 
         if ((frame % SEND_EVERY_N_FRAMES) == 0) {
             ssize_t result = sendto(udpSocket, packet, sizeof(packet), 0,
@@ -1023,11 +2194,46 @@ int main(int argc, char **argv) {
             connectionStatus = UI_TEXT("Iniciando envio UDP...", "Starting UDP transmission...");
         }
 
-        if (!screensOff && (forceUiRefresh || (frame % UI_REFRESH_EVERY_N_FRAMES) == 0)) {
-            draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
-                        (int16_t)circle.dy, touchActive, touchX, touchY,
-                        sentPackets, sendErrors, lastError, connectionStatus, statusMessage);
-            draw_bottom_controls();
+        bool editorDragFrame = layoutEditorMode && !layoutEditorDetail && layoutEditorDragActive;
+        bool regularUiRefresh = (forceUiRefresh && !editorDragFrame) ||
+            (frame % UI_REFRESH_EVERY_N_FRAMES) == 0;
+        bool stickUiRefresh = rightStickNeedsRedraw && (frame % 2u) == 0;
+        if (forceUiRefresh && !editorDragFrame) bottomUiNeedsRedraw = true;
+        if (editorDragFrame && regularUiRefresh && layoutEditorDragMoved) {
+            bottomUiNeedsRedraw = true;
+        }
+        if (regularUiRefresh || stickUiRefresh) {
+            if (!topScreenOff && regularUiRefresh) {
+                draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
+                            (int16_t)circle.dy, touchActive, touchX, touchY,
+                            sentPackets, sendErrors, lastError, connectionStatus, statusMessage);
+            }
+            bool bottomWasDrawn = false;
+            if (!bottomScreenOff && bottomUiNeedsRedraw && regularUiRefresh) {
+                if (controllerMode) {
+                    draw_touch_gamepad();
+                } else if (layoutEditorMode) {
+                    if (!layoutEditorDetail) {
+                        if (layoutHiddenListMode) draw_layout_hidden_list();
+                        else draw_layout_editor_list();
+                    } else if (layoutMacroEditMode) draw_layout_macro_editor();
+                    else draw_layout_editor_detail();
+                } else {
+                    draw_bottom_controls(statusMessage);
+                }
+                bottomUiNeedsRedraw = false;
+                rightStickNeedsRedraw = false;
+                bottomWasDrawn = true;
+            } else if (!bottomScreenOff && controllerMode && !bottomUiNeedsRedraw &&
+                       rightStickNeedsRedraw && stickUiRefresh) {
+                draw_right_stick_region();
+                rightStickNeedsRedraw = false;
+                bottomWasDrawn = true;
+            }
+            /* El editor limita el repintado completo; UDP conserva sus 60 Hz. */
+            if ((!topScreenOff && regularUiRefresh) || bottomWasDrawn) {
+                gfxFlushBuffers();
+            }
         }
 
         frame++;

@@ -1,0 +1,72 @@
+#ifndef WAWICTRL_TOUCH_LAYOUT_H
+#define WAWICTRL_TOUCH_LAYOUT_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#define TOUCH_LAYOUT_CONTROL_COUNT 11
+#define TOUCH_LAYOUT_COLUMNS 40
+#define TOUCH_LAYOUT_ROWS 30
+#define TOUCH_LAYOUT_CELL_SIZE 8
+
+typedef enum {
+    TOUCH_CONTROL_RIGHT_STICK = 0,
+    TOUCH_CONTROL_L2,
+    TOUCH_CONTROL_R2,
+    TOUCH_CONTROL_L3,
+    TOUCH_CONTROL_R3,
+    TOUCH_CONTROL_L,
+    TOUCH_CONTROL_R,
+    TOUCH_CONTROL_MACRO1,
+    TOUCH_CONTROL_MACRO2,
+    TOUCH_CONTROL_MACRO3,
+    TOUCH_CONTROL_MACRO4
+} TouchControlId;
+
+typedef enum {
+    TOUCH_TRIGGER_ANALOG = 0,
+    TOUCH_TRIGGER_DIGITAL = 1
+} TouchTriggerMode;
+
+typedef struct {
+    uint8_t id;
+    uint8_t visible;
+    uint8_t x;
+    uint8_t y;
+    uint8_t w;
+    uint8_t h;
+    uint8_t mode;
+    uint32_t buttonMask;
+} TouchLayoutControl;
+
+typedef struct {
+    TouchLayoutControl controls[TOUCH_LAYOUT_CONTROL_COUNT];
+} TouchLayout;
+
+typedef struct {
+    uint32_t buttons;
+    uint8_t macroMask;
+    int16_t rightStickX;
+    int16_t rightStickY;
+    bool rightStickActive;
+    uint8_t leftTrigger;
+    uint8_t rightTrigger;
+    bool leftTriggerDigitalMode;
+    bool rightTriggerDigitalMode;
+    bool leftTriggerPressed;
+    bool rightTriggerPressed;
+} TouchLayoutInput;
+
+void touch_layout_init_defaults(TouchLayout *layout);
+bool touch_layout_load(TouchLayout *layout, const char *path);
+bool touch_layout_save(const TouchLayout *layout, const char *path);
+
+void touch_layout_apply(
+    const TouchLayout *layout,
+    bool active,
+    uint16_t touchX,
+    uint16_t touchY,
+    TouchLayoutInput *output
+);
+
+#endif

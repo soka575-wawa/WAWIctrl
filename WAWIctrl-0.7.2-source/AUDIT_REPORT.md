@@ -68,3 +68,27 @@ WAWIctrl is licensed under GNU GPL-3.0-or-later. The repository includes the com
 ## Audit conclusion
 
 The v1.0.0 source, release artifacts, local Android signing verification, physical tests on the configurations listed above, and CI checks on the integrated `main` commit are complete. This is a first stable release, not a claim of universal compatibility or a security-hardened network protocol.
+
+
+## Subsequent release-candidate review — 13 December 2026
+
+This section records changes made after the historical v1.0.0 audit above; it does not rewrite the results or scope of that earlier validation.
+
+- Android candidate version: 1.0.6 (versionCode 16).
+- Nintendo 3DS candidate version: 1.0.5. No 3DS source or packaged assets were changed in this candidate.
+- The current 3DS sender uses the 26-byte `3DCP` v2 packet. Android accepts both v2 and the legacy 20-byte v1 packet. See `docs/PROTOCOL.md` for the current field layout.
+- The release-candidate branch restores the `ControllerKeyboardService` declaration in `AndroidManifest.xml`, including `BIND_INPUT_METHOD`, the `android.view.InputMethod` action and `android.view.im` metadata. The omission in the prior workbench branch prevented Android from discovering WAWIctrl Keyboard.
+- A Python static guard now checks the IME declaration and its XML metadata in CI.
+- Keyboard discovery and key delivery still require physical verification on Android after installing this candidate. CI/static checks cannot prove that a particular ROM or game accepts IME-generated key events.
+- Remote Android touchscreen gesture injection remains postponed.
+
+
+## 1.1 release-candidate review — 13 December 2026
+
+- Android candidate version: **1.1** (versionCode **17**).
+- Nintendo 3DS CIA version: **1.1.0**.
+- The 3DS top-screen heading and startup title now identify the console build as **WAWIctrl for 3DS**.
+- Android's Circle Pad and right-stick monitors now occupy equal-width side-by-side columns and use equal-height views. Their circular fill and outline share the same radius.
+- The Android keyboard input-method declaration and the existing UDP v2 / legacy v1 compatibility are retained.
+- Automated Android tests, lint, debug/release builds and the native devkitPro 3DS build must be completed against this exact candidate before publication.
+- Physical verification of the revised stick-monitor layout, independent axis values, 3DS title and CIA update behavior remains required. This review does not authorize a public release or merge.
