@@ -1023,7 +1023,7 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
     drawingUiRow = 1;
 
     ui_set_text_style(UI_ACCENT, UI_PANEL_ALT);
-    print_ui_line(48, "WAWIctrl for Android");
+    print_ui_line(48, "WAWIctrl for 3DS");
     ui_set_text_style(UI_MUTED, UI_PANEL_ALT);
     print_ui_line(48, "");
 
@@ -1923,7 +1923,7 @@ int main(int argc, char **argv) {
     snprintf(targetIp, sizeof(targetIp), "%s", normalizedDefault);
     load_saved_ip(targetIp, &targetAddress);
 
-    printf("WAWIctrl for Android\n\n");
+    printf("WAWIctrl for 3DS\n\n");
     printf("%s\n", UI_TEXT("Conectando con la red Wi-Fi guardada...", "Connecting to the saved Wi-Fi network..."));
     printf("%s\n", UI_TEXT("La 3DS debe estar conectada al mismo", "The 3DS must be connected to the same"));
     printf("%s\n\n", UI_TEXT("hotspot que el receptor.", "hotspot as the receiver."));
