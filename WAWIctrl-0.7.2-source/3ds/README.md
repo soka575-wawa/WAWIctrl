@@ -1,12 +1,12 @@
-# WAWIctrl for Nintendo 3DS 1.0.0
+# WAWIctrl for Nintendo 3DS 1.0.5
 
 Nintendo 3DS homebrew that samples the console's physical controls and sends them to WAWIctrl for Android over UDP.
 
 ## Features
 
-- Sends the `3DCP` v1 packet format at approximately one packet per frame (up to about 60 packets per second).
-- Receives `3DCA` acknowledgements from Android and displays receiver connectivity.
-- Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad and touchscreen coordinates.
+- Sends the `3DCP` v2 packet format at approximately one packet per frame (up to about 60 packets per second).
+- Receives `3DCA` v1 acknowledgements from Android and displays receiver connectivity. Android remains backward-compatible with v1 input packets.
+- Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, analog/digital L2/R2, L3/R3, macro buttons and touchscreen coordinates.
 - Saves receiver IP, UDP port, language and shortcut combinations on the SD card.
 - Migrates old settings from `sdmc:/3ds/3DSController` to `sdmc:/3ds/WAWIctrl`.
 - Spanish and English interface.
@@ -52,7 +52,7 @@ This generates `WAWIctrl.cia`. Copy it to the SD card and install it with FBI.
 
 **Before distributing a CIA:** the configured `UniqueId` is `0xF0A01` (full Title ID `000400000F0A0100`). It did not appear in the public TID-DB homebrew or NUS title lists checked on 11 December 2026, but this is not a global uniqueness guarantee. Check the current homebrew Title ID database and the target console's installed titles before distribution. Keep the ID stable for future updates of the same installation.
 
-## Banner and audio assets
+See [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md) for the current v2 packet layout and legacy v1 compatibility.\n\n## Banner and audio assets
 
 `assets/banner.png` and `assets/banner.wav` contain the custom banner artwork and audio included with this release.
 
