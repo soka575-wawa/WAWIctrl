@@ -10,6 +10,7 @@ ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "app/src/main/AndroidManifest.xml"
 IME_XML = ROOT / "app/src/main/res/xml/controller_keyboard_method.xml"
+STRINGS_XML = ROOT / "app/src/main/res/values/strings.xml"
 SERVICE_KT = (
     ROOT
     / "app/src/main/java/com/wiwi/wawictrl/android/ControllerKeyboardService.kt"
@@ -27,7 +28,8 @@ def main() -> int:
 
     try:
         manifest = ET.parse(MANIFEST).getroot()
-        ime_definition = ET.parse(IME_XML).getroot()\n        strings = ET.parse(STRINGS_XML).getroot()
+        ime_definition = ET.parse(IME_XML).getroot()
+        strings = ET.parse(STRINGS_XML).getroot()
     except ET.ParseError as error:
         raise SystemExit(f"IME validation failed: invalid XML: {error}") from error
 
