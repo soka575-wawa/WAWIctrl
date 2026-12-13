@@ -641,16 +641,11 @@ static void poll_receiver_ack(const struct sockaddr_in *destination,
 }
 
 static void cleanup(void) {
-    /* Restaurar ambas pantallas al salir, incluso tras apagar las dos manualmente. */
+    /* Restaurar siempre las dos pantallas al cerrar el homebrew. */
     if (lcdReady) {
-        if (topScreenOff) {
-            GSPLCD_PowerOnBacklight(GSPLCD_SCREEN_TOP);
-            topScreenOff = false;
-        }
-        if (bottomScreenOff) {
-            GSPLCD_PowerOnBacklight(GSPLCD_SCREEN_BOTTOM);
-            bottomScreenOff = false;
-        }
+        (void)GSPLCD_PowerOnAllBacklights();
+        topScreenOff = false;
+        bottomScreenOff = false;
         gspLcdExit();
         lcdReady = false;
     }
@@ -1242,7 +1237,7 @@ static void draw_bottom_controls(const char *statusMessage) {
         draw_touch_button_pair(UI_TEXT("ATAJO PARA IP", "IP SHORTCUT"),
                                UI_TEXT("ATAJO PANTALLA", "SCREEN SHORTCUT"));
     } else if (resetConfirmPending) {
-        print_ui_line(40, "%s", UI_TEXT("¿RESTABLECER CONFIGURACION?",
+        print_ui_line(40, "%s", UI_TEXT("RESTABLECER CONFIGURACION?",
                                         "RESET CONFIGURATION?"));
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
         print_ui_wrapped(40, UI_TEXT(
@@ -2211,14 +2206,18 @@ int main(int argc, char **argv) {
             connectionStatus = UI_TEXT("Iniciando envio UDP...", "Starting UDP transmission...");
         }
 
+        bool regularUiRefresh = forceUiRefresh ||
+            (frame % UI_REFRESH_EVERY_N_FRAMES) == 0;
+        bool stickUiRefresh = renderedRightStickActive && (frame % 2u) == 0;
         if (forceUiRefresh) bottomUiNeedsRedraw = true;
-        if (forceUiRefresh || (frame % UI_REFRESH_EVERY_N_FRAMES) == 0) {
-            if (!topScreenOff) {
+        if (regularUiRefresh || stickUiRefresh) {
+            if (!topScreenOff && regularUiRefresh) {
                 draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
                             (int16_t)circle.dy, touchActive, touchX, touchY,
                             sentPackets, sendErrors, lastError, connectionStatus, statusMessage);
             }
-            if (!bottomScreenOff && bottomUiNeedsRedraw) {
+            if (!bottomScreenOff && bottomUiNeedsRedraw &&
+                (regularUiRefresh || stickUiRefresh)) {
                 if (controllerMode) {
                     draw_touch_gamepad();
                 } else if (layoutEditorMode) {
@@ -2233,7 +2232,10 @@ int main(int argc, char **argv) {
                 bottomUiNeedsRedraw = false;
             }
             /* El render sigue a 10 Hz; el envio UDP conserva sus 60 Hz. */
-            if (!topScreenOff || !bottomScreenOff) gfxFlushBuffers();
+            if ((!topScreenOff && regularUiRefresh) ||
+                (!bottomScreenOff && (regularUiRefresh || stickUiRefresh))) {
+                gfxFlushBuffers();
+            }
         }
 
         frame++;
