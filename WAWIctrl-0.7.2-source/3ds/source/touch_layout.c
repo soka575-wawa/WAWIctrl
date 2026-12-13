@@ -148,7 +148,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
         TouchLayoutControl *left = &loaded.controls[TOUCH_CONTROL_L2];
         TouchLayoutControl *right = &loaded.controls[TOUCH_CONTROL_R2];
 
-        /* Migra únicamente los dos gatillos de la distribución antigua. */
+        /* Migra solamente los dos gatillos de la distribucion antigua. */
         if (left->x == 1 && left->y == 1 && left->w == 7 && left->h == 4) {
             left->x = 1; left->y = 8; left->w = 6; left->h = 15;
         }
