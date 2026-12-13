@@ -1345,6 +1345,15 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
         int centerY = y + height / 2;
         int knobRadius = radius / 3;
         if (knobRadius < 6) knobRadius = 6;
+        int knobX = centerX;
+        int knobY = centerY;
+        if (controllerMode && renderedRightStickActive) {
+            int travel = radius - knobRadius - 4;
+            if (travel < 1) travel = 1;
+            knobX += ((int)renderedRightStickX * travel) / 156;
+            knobY -= ((int)renderedRightStickY * travel) / 156;
+        }
+
         ui_draw_circle(&bottomConsole, centerX, centerY, radius, UI_PANEL_ALT, border);
         ui_draw_circle(&bottomConsole, centerX, centerY, radius - 4,
                        UI_PANEL, ui_blend_color(UI_MUTED, UI_PANEL, 35));
@@ -1352,11 +1361,11 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
                      2, radius * 2 - 14, ui_blend_color(UI_MUTED, UI_PANEL, 55));
         ui_fill_rect(&bottomConsole, centerX - radius + 7, centerY - 1,
                      radius * 2 - 14, 2, ui_blend_color(UI_MUTED, UI_PANEL, 55));
-        ui_draw_circle(&bottomConsole, centerX, centerY, knobRadius,
+        /* La perilla sigue el dedo; al soltar, vuelve al centro. */
+        ui_draw_circle(&bottomConsole, knobX, knobY, knobRadius,
                        UI_ACCENT, UI_TEXT_COLOR);
-        ui_print_label(&bottomConsole, centerX - 8, centerY - 4, 16,
+        ui_print_label(&bottomConsole, knobX - 8, knobY - 4, 16,
                        "RS", UI_TEXT_COLOR, UI_ACCENT);
-        /* Marcas discretas de direccion en los cuatro ejes. */
         ui_fill_rect(&bottomConsole, centerX - 1, centerY - radius + 4, 2, 2, UI_TEXT_COLOR);
         ui_fill_rect(&bottomConsole, centerX - 1, centerY + radius - 6, 2, 2, UI_TEXT_COLOR);
         ui_fill_rect(&bottomConsole, centerX - radius + 4, centerY - 1, 2, 2, UI_TEXT_COLOR);
@@ -1367,28 +1376,19 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
     }
 }
 
-static void draw_settings_icon(void) {
-    ui_draw_panel(&bottomConsole, 4, 0, 28, 16, UI_PANEL_ALT, UI_BORDER);
-    ui_fill_rect(&bottomConsole, 9, 3, 18, 2, UI_MUTED);
-    ui_fill_rect(&bottomConsole, 9, 7, 18, 2, UI_MUTED);
-    ui_fill_rect(&bottomConsole, 9, 11, 18, 2, UI_MUTED);
-    ui_draw_circle(&bottomConsole, 15, 4, 2, UI_ACCENT, UI_TEXT_COLOR);
-    ui_draw_circle(&bottomConsole, 22, 8, 2, UI_ACCENT, UI_TEXT_COLOR);
-    ui_draw_circle(&bottomConsole, 18, 12, 2, UI_ACCENT, UI_TEXT_COLOR);
-}
-
 static void draw_screen_power_icon(void) {
-    ui_draw_panel(&bottomConsole, 288, 0, 28, 16, UI_PANEL_ALT,
-                  screensOff ? UI_WARNING : UI_ACCENT);
-    ui_draw_panel(&bottomConsole, 294, 2, 16, 8, UI_PANEL,
-                  screensOff ? UI_WARNING : UI_ACCENT);
-    ui_fill_rect(&bottomConsole, 300, 10, 4, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 297, 12, 10, 1, UI_TEXT_COLOR);
-    if (screensOff) {
-        ui_fill_rect(&bottomConsole, 296, 3, 2, 2, UI_WARNING);
-        ui_fill_rect(&bottomConsole, 298, 5, 2, 2, UI_WARNING);
-        ui_fill_rect(&bottomConsole, 300, 7, 2, 2, UI_WARNING);
-        ui_fill_rect(&bottomConsole, 302, 9, 2, 2, UI_WARNING);
+    bool anyScreenOff = topScreenOff || bottomScreenOff;
+    ui_draw_panel(&bottomConsole, 4, 0, 28, 16, UI_PANEL_ALT,
+                  anyScreenOff ? UI_WARNING : UI_ACCENT);
+    ui_draw_panel(&bottomConsole, 10, 2, 16, 8, UI_PANEL,
+                  anyScreenOff ? UI_WARNING : UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 16, 10, 4, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 13, 12, 10, 1, UI_TEXT_COLOR);
+    if (anyScreenOff) {
+        ui_fill_rect(&bottomConsole, 12, 3, 2, 2, UI_WARNING);
+        ui_fill_rect(&bottomConsole, 14, 5, 2, 2, UI_WARNING);
+        ui_fill_rect(&bottomConsole, 16, 7, 2, 2, UI_WARNING);
+        ui_fill_rect(&bottomConsole, 18, 9, 2, 2, UI_WARNING);
     }
 }
 
@@ -1435,7 +1435,7 @@ static bool editor_back_touched(const touchPosition *touch) {
 }
 
 static bool editor_recover_touched(const touchPosition *touch) {
-    return touch && touch->px < 32 && touch->py < 16;
+    return touch && touch->px >= 36 && touch->px < 68 && touch->py < 16;
 }
 
 static void draw_dimension_control_row(unsigned int firstRow,
@@ -1616,6 +1616,7 @@ static void draw_layout_editor_list(void) {
     ui_draw_bottom_base();
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
+    draw_screen_power_icon();
     draw_restore_icon();
     draw_back_arrow_icon();
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
@@ -1628,7 +1629,8 @@ static void draw_layout_hidden_list(void) {
     ui_draw_bottom_base();
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
-    ui_print_label(&bottomConsole, 8, 4, 272,
+    draw_screen_power_icon();
+    ui_print_label(&bottomConsole, 40, 4, 240,
                    UI_TEXT("CONTROLES FUERA DE VISTA", "CONTROLS OUT OF VIEW"),
                    UI_ACCENT, UI_BACKGROUND);
     draw_back_arrow_icon();
@@ -1665,18 +1667,20 @@ static void draw_layout_editor_detail(void) {
     if (selectedLayoutControl >= TOUCH_LAYOUT_CONTROL_COUNT) return;
     TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
     bool isStick = control->id == TOUCH_CONTROL_RIGHT_STICK;
+    char visibilityLabel[32];
+    snprintf(visibilityLabel, sizeof(visibilityLabel),
+             control->visible ? UI_TEXT("ELIMINAR %s", "REMOVE %s")
+                              : UI_TEXT("AGREGAR %s", "ADD %s"),
+             touch_control_label(control));
     ui_draw_bottom_base();
+    draw_screen_power_icon();
     draw_back_arrow_icon();
 
-    ui_print_label(&bottomConsole, 8, 28, 72, touch_control_label(control),
+    ui_print_label(&bottomConsole, 8, 28, 200, touch_control_label(control),
                    UI_TEXT_COLOR, UI_BACKGROUND);
-    ui_print_label(&bottomConsole, 96, 28, 208,
-                   control->visible ? UI_TEXT("EN VISTA", "ON SCREEN")
-                                    : UI_TEXT("FUERA DE VISTA", "OFF SCREEN"),
-                   UI_MUTED, UI_BACKGROUND);
     ui_print_label(&bottomConsole, 8, 40, 280,
-                   UI_TEXT("MUEVELO DESDE LA VISTA PREVIA.",
-                           "DRAG IT IN THE PREVIEW."),
+                   UI_TEXT("MOVER DESDE LA VISTA PREVIA.",
+                           "MOVE IN THE PREVIEW."),
                    UI_MUTED, UI_BACKGROUND);
     if (layoutEditorStatus[0]) {
         ui_print_label(&bottomConsole, 8, 48, 280, layoutEditorStatus,
@@ -1695,21 +1699,17 @@ static void draw_layout_editor_detail(void) {
     if (control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2) {
         drawingUiRow = LAYOUT_EDITOR_ACTION_ROW;
         draw_touch_button_pair(
-            control->visible ? UI_TEXT("QUITAR DE VISTA", "REMOVE")
-                             : UI_TEXT("ACTIVAR CONTROL", "ENABLE"),
+            visibilityLabel,
             control->mode == TOUCH_TRIGGER_ANALOG ? UI_TEXT("MODO DIGITAL", "DIGITAL MODE")
                                                    : UI_TEXT("MODO ANALOGICO", "ANALOG MODE"));
     } else if (control->id >= TOUCH_CONTROL_MACRO1 && control->id <= TOUCH_CONTROL_MACRO4) {
         drawingUiRow = LAYOUT_EDITOR_ACTION_ROW;
         draw_touch_button_pair(
-            control->visible ? UI_TEXT("QUITAR DE VISTA", "REMOVE")
-                             : UI_TEXT("ACTIVAR CONTROL", "ENABLE"),
+            visibilityLabel,
             UI_TEXT("ASIGNAR BOTONES", "MAP BUTTONS"));
     } else {
         drawingUiRow = LAYOUT_EDITOR_ACTION_ROW;
-        draw_touch_button_full(control->visible
-            ? UI_TEXT("QUITAR DE VISTA", "REMOVE")
-            : UI_TEXT("ACTIVAR CONTROL", "ENABLE"));
+        draw_touch_button_full(visibilityLabel);
     }
 }
 
@@ -1717,6 +1717,7 @@ static void draw_layout_macro_editor(void) {
     if (selectedLayoutControl >= TOUCH_LAYOUT_CONTROL_COUNT) return;
     TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
     ui_draw_bottom_base();
+    draw_screen_power_icon();
     draw_back_arrow_icon();
     ui_print_label(&bottomConsole, 8, 28, 240,
                    touch_control_label(control), UI_TEXT_COLOR, UI_BACKGROUND);
@@ -1858,8 +1859,8 @@ static void editor_update_drag(const touchPosition *touch, bool *forceUiRefresh)
 
 static void draw_touch_gamepad(void) {
     ui_draw_bottom_base();
-    draw_settings_icon();
     draw_screen_power_icon();
+    draw_back_arrow_icon();
 
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         draw_layout_control(&touchLayout.controls[i], false);
