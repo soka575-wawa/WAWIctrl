@@ -170,12 +170,12 @@ static void apply_ui_theme(void) {
 #define TOUCH_LEFT_COL 1
 #define TOUCH_RIGHT_COL 23
 #define TOUCH_BUTTON_COLS 16
-#define TOUCH_ROW_IP_PORT 7
-#define TOUCH_ROW_SHORTCUTS 7
+#define TOUCH_ROW_IP_PORT 8
+#define TOUCH_ROW_SHORTCUTS 8
 #define TOUCH_ROW_THEME 12
 #define TOUCH_ROW_RESET 17
 #define TOUCH_ROW_CONFIRM 12
-#define TOUCH_ROW_CAPTURE 7
+#define TOUCH_ROW_CAPTURE 9
 static char topUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static char bottomUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static uint64_t topUiCacheStyle[UI_CACHE_ROWS];
