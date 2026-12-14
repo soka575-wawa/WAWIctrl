@@ -343,6 +343,8 @@ class MainActivity : Activity() {
 
     private enum class ControlMode { GAMEPAD, KEYBOARD }
     @Volatile private var controlMode = ControlMode.GAMEPAD
+    private var autoStartWaitingForShizuku = false
+    private var autoStartWaitingForKeyboard = false
 
     @Volatile private var hidService: IHidUserService? = null
     @Volatile private var hidRemoteProcessController: ShizukuRemoteProcessHidController? = null
@@ -535,6 +537,23 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (::modeStatusView.isInitialized) updateControlModeUi()
+
+        if (autoStartWaitingForShizuku && controlMode == ControlMode.GAMEPAD) {
+            mainHandler.postDelayed({
+                if (autoStartWaitingForShizuku && Shizuku.pingBinder()) {
+                    autoStartWaitingForShizuku = false
+                    toggleHidController()
+                }
+            }, 700L)
+        }
+
+        if (autoStartWaitingForKeyboard && controlMode == ControlMode.KEYBOARD) {
+            val (enabled, selected) = keyboardImeState()
+            if (enabled) {
+                autoStartWaitingForKeyboard = false
+                if (!selected) showKeyboardPicker()
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -2036,7 +2055,10 @@ class MainActivity : Activity() {
                         .setTitle(tr("MANDO VIRTUAL ANDROID"))
                         .setMessage(tr("Shizuku no está iniciado. Inícialo para poder solicitar el permiso del mando."))
                         .setPositiveButton(tr("Abrir Shizuku")) { _, _ ->
-                            if (launchIntent != null) startActivity(launchIntent)
+                            if (launchIntent != null) {
+                                autoStartWaitingForShizuku = true
+                                startActivity(launchIntent)
+                            }
                         }
                         .setNegativeButton(tr("Cancelar"), null)
                         .show()
@@ -2048,7 +2070,10 @@ class MainActivity : Activity() {
                     !enabled -> AlertDialog.Builder(this)
                         .setTitle(tr("MODO TECLADO"))
                         .setMessage(tr("Para iniciar el modo teclado, habilita WAWIctrl Keyboard en los ajustes de Android."))
-                        .setPositiveButton(tr("Abrir ajustes del teclado")) { _, _ -> openKeyboardSettings() }
+                        .setPositiveButton(tr("Abrir ajustes del teclado")) { _, _ ->
+                            autoStartWaitingForKeyboard = true
+                            openKeyboardSettings()
+                        }
                         .setNegativeButton(tr("Cancelar"), null)
                         .show()
                     !selected -> {
