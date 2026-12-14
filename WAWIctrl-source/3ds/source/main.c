@@ -92,6 +92,15 @@ static bool launchedFromHomebrew = false;
 static bool receiverConnected = false;
 static u64 lastReceiverAckMs = 0;
 
+#define RECENT_ENDPOINT_COUNT 5
+#define RECENT_ENDPOINT_FILE CONFIG_DIR "/recent_endpoints.txt"
+typedef struct {
+    char ip[INET_ADDRSTRLEN];
+    int port;
+} RecentEndpoint;
+static RecentEndpoint recentEndpoints[RECENT_ENDPOINT_COUNT];
+static unsigned int recentEndpointCount = 0;
+
 #define UI_CACHE_ROWS 30
 #define UI_CACHE_WIDTH 160
 
@@ -418,6 +427,94 @@ static bool save_port(int port) {
     return ok;
 }
 
+static bool save_recent_endpoints(void) {
+    ensure_config_dir();
+    FILE *file = fopen(RECENT_ENDPOINT_FILE, "w");
+    if (!file) return false;
+    bool ok = true;
+    for (unsigned int i = 0; i < recentEndpointCount && i < RECENT_ENDPOINT_COUNT; ++i) {
+        if (fprintf(file, "%s %d\n", recentEndpoints[i].ip, recentEndpoints[i].port) < 0) {
+            ok = false;
+            break;
+        }
+    }
+    if (fclose(file) != 0) ok = false;
+    return ok;
+}
+
+static void load_recent_endpoints(void) {
+    FILE *file = fopen(RECENT_ENDPOINT_FILE, "r");
+    char line[64];
+    recentEndpointCount = 0;
+    memset(recentEndpoints, 0, sizeof(recentEndpoints));
+    if (!file) return;
+
+    while (fgets(line, sizeof(line), file) &&
+           recentEndpointCount < RECENT_ENDPOINT_COUNT) {
+        char inputIp[INET_ADDRSTRLEN];
+        char normalized[INET_ADDRSTRLEN];
+        int port = 0;
+        struct in_addr parsed;
+        if (sscanf(line, "%15s %d", inputIp, &port) != 2 ||
+            port < 1024 || port > 65535 ||
+            !parse_ipv4(inputIp, normalized, &parsed)) {
+            continue;
+        }
+
+        bool duplicate = false;
+        for (unsigned int i = 0; i < recentEndpointCount; ++i) {
+            if (strcmp(recentEndpoints[i].ip, normalized) == 0 &&
+                recentEndpoints[i].port == port) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate) {
+            snprintf(recentEndpoints[recentEndpointCount].ip, INET_ADDRSTRLEN, "%s", normalized);
+            recentEndpoints[recentEndpointCount].port = port;
+            recentEndpointCount++;
+        }
+    }
+    fclose(file);
+}
+
+static void remember_recent_endpoint(const struct sockaddr_in *destination) {
+    if (!destination || destination->sin_family != AF_INET) return;
+    const char *addressText = inet_ntoa(destination->sin_addr);
+    if (!addressText) return;
+
+    RecentEndpoint candidate;
+    snprintf(candidate.ip, sizeof(candidate.ip), "%s", addressText);
+    candidate.port = (int)ntohs(destination->sin_port);
+
+    if (recentEndpointCount > 0 &&
+        strcmp(recentEndpoints[0].ip, candidate.ip) == 0 &&
+        recentEndpoints[0].port == candidate.port) {
+        return;
+    }
+
+    RecentEndpoint updated[RECENT_ENDPOINT_COUNT];
+    memset(updated, 0, sizeof(updated));
+    updated[0] = candidate;
+    unsigned int count = 1;
+    for (unsigned int i = 0; i < recentEndpointCount && count < RECENT_ENDPOINT_COUNT; ++i) {
+        bool duplicate = strcmp(recentEndpoints[i].ip, candidate.ip) == 0 &&
+                         recentEndpoints[i].port == candidate.port;
+        if (!duplicate) updated[count++] = recentEndpoints[i];
+    }
+    memcpy(recentEndpoints, updated, sizeof(recentEndpoints));
+    recentEndpointCount = count;
+    (void)save_recent_endpoints();
+}
+
+static void format_recent_endpoint_label(unsigned int index, char output[32]) {
+    if (index >= recentEndpointCount || index >= RECENT_ENDPOINT_COUNT) {
+        snprintf(output, 32, "%s", UI_TEXT("SIN HISTORIAL", "NO HISTORY"));
+        return;
+    }
+    snprintf(output, 32, "%s", recentEndpoints[index].ip);
+}
+
 static bool valid_combo_mask(u32 mask) {
     return (mask & ~COMBO_KEY_MASK) == 0 && __builtin_popcount(mask) >= 2;
 }
@@ -476,6 +573,8 @@ static void change_target_port(int *targetPort, struct sockaddr_in *destination,
 
     *targetPort = (int)value;
     destination->sin_port = htons((uint16_t)*targetPort);
+    receiverConnected = false;
+    lastReceiverAckMs = 0;
     if (save_port(*targetPort)) {
         snprintf(statusMessage, 96, UI_TEXT("Puerto UDP actualizado: %d", "UDP port updated: %d"), *targetPort);
     } else {
@@ -525,6 +624,8 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     (void)targetIp; /* La IP depende de la red local; se conserva para evitar perder el destino valido. */
     *targetPort = TARGET_PORT;
     destination->sin_port = htons((uint16_t)TARGET_PORT);
+    receiverConnected = false;
+    lastReceiverAckMs = 0;
     configuredIpCombo = KEY_L | KEY_R | KEY_DUP | KEY_X | KEY_START | KEY_SELECT;
     configuredScreenCombo = KEY_L | KEY_R | KEY_DDOWN | KEY_B | KEY_START | KEY_SELECT;
     currentLanguage = LANG_ES;
@@ -633,6 +734,7 @@ static void poll_receiver_ack(const struct sockaddr_in *destination,
         uint16_t age = (uint16_t)(nextSequence - ackSequence);
         if (age >= 120) continue;
 
+        if (!receiverConnected) remember_recent_endpoint(destination);
         receiverConnected = true;
         lastReceiverAckMs = osGetTime();
     }
@@ -844,11 +946,49 @@ static void change_target_ip(char targetIp[INET_ADDRSTRLEN],
     snprintf(targetIp, INET_ADDRSTRLEN, "%s", normalized);
     *targetAddress = parsed;
     destination->sin_addr = parsed;
+    receiverConnected = false;
+    lastReceiverAckMs = 0;
 
     if (save_ip(targetIp))
         snprintf(statusMessage, 96, UI_TEXT("IP actualizada y guardada: %s", "IP updated and saved: %s"), targetIp);
     else
         snprintf(statusMessage, 96, UI_TEXT("IP aplicada, pero no se pudo guardar en SD: %s", "IP applied but could not be saved to SD: %s"), targetIp);
+}
+
+static bool select_recent_endpoint(unsigned int index,
+                                   char targetIp[INET_ADDRSTRLEN],
+                                   struct in_addr *targetAddress,
+                                   int *targetPort,
+                                   struct sockaddr_in *destination,
+                                   char statusMessage[96]) {
+    if (index >= recentEndpointCount || index >= RECENT_ENDPOINT_COUNT) return false;
+
+    char normalized[INET_ADDRSTRLEN];
+    struct in_addr parsed;
+    RecentEndpoint selected = recentEndpoints[index];
+    if (!parse_ipv4(selected.ip, normalized, &parsed) ||
+        selected.port < 1024 || selected.port > 65535) {
+        snprintf(statusMessage, 96, "%s", UI_TEXT("Entrada de historial invalida.", "Invalid history entry."));
+        return false;
+    }
+
+    snprintf(targetIp, INET_ADDRSTRLEN, "%s", normalized);
+    *targetAddress = parsed;
+    *targetPort = selected.port;
+    destination->sin_addr = parsed;
+    destination->sin_port = htons((uint16_t)selected.port);
+    receiverConnected = false;
+    lastReceiverAckMs = 0;
+
+    bool ipSaved = save_ip(targetIp);
+    bool portSaved = save_port(*targetPort);
+    if (ipSaved && portSaved) {
+        snprintf(statusMessage, 96, UI_TEXT("Conectando con %s:%d...", "Connecting to %s:%d..."),
+                 targetIp, *targetPort);
+    } else {
+        snprintf(statusMessage, 96, UI_TEXT("Destino aplicado; no se pudo guardar en SD.", "Endpoint applied; could not save to SD."));
+    }
+    return true;
 }
 
 static u16 ui_rgb565(UiColor color) {
@@ -1210,6 +1350,19 @@ static void draw_bottom_controls(const char *statusMessage) {
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_pair(UI_TEXT("CAMBIAR IP", "CHANGE IP"),
                                UI_TEXT("CAMBIAR PUERTO", "CHANGE PORT"));
+
+        char history0[32], history1[32], history2[32], history3[32], history4[32];
+        format_recent_endpoint_label(0, history0);
+        format_recent_endpoint_label(1, history1);
+        format_recent_endpoint_label(2, history2);
+        format_recent_endpoint_label(3, history3);
+        format_recent_endpoint_label(4, history4);
+        drawingUiRow = 12;
+        draw_touch_button_pair(history0, history1);
+        drawingUiRow = 16;
+        draw_touch_button_pair(history2, history3);
+        drawingUiRow = 20;
+        draw_touch_button_full(history4);
     } else if (configTab == 1) {
         print_ui_line(40, "%s", UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS"));
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
@@ -1922,6 +2075,7 @@ int main(int argc, char **argv) {
     }
     snprintf(targetIp, sizeof(targetIp), "%s", normalizedDefault);
     load_saved_ip(targetIp, &targetAddress);
+    load_recent_endpoints();
 
     printf("WAWIctrl for 3DS\n\n");
     printf("%s\n", UI_TEXT("Conectando con la red Wi-Fi guardada...", "Connecting to the saved Wi-Fi network..."));
@@ -2052,6 +2206,28 @@ int main(int argc, char **argv) {
                 } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_IP_PORT, true)) {
                     change_target_port(&targetPort, &destination, statusMessage);
                 }
+                forceUiRefresh = true;
+            } else if (configTab == 0 && touch_in_rows(touchY, 12, 4)) {
+                if (touch_on_pair_button(&pressedTouch, 12, false)) {
+                    if (recentEndpointCount > 0)
+                        select_recent_endpoint(0, targetIp, &targetAddress, &targetPort, &destination, statusMessage);
+                } else if (touch_on_pair_button(&pressedTouch, 12, true)) {
+                    if (recentEndpointCount > 1)
+                        select_recent_endpoint(1, targetIp, &targetAddress, &targetPort, &destination, statusMessage);
+                }
+                forceUiRefresh = true;
+            } else if (configTab == 0 && touch_in_rows(touchY, 16, 4)) {
+                if (touch_on_pair_button(&pressedTouch, 16, false)) {
+                    if (recentEndpointCount > 2)
+                        select_recent_endpoint(2, targetIp, &targetAddress, &targetPort, &destination, statusMessage);
+                } else if (touch_on_pair_button(&pressedTouch, 16, true)) {
+                    if (recentEndpointCount > 3)
+                        select_recent_endpoint(3, targetIp, &targetAddress, &targetPort, &destination, statusMessage);
+                }
+                forceUiRefresh = true;
+            } else if (configTab == 0 && touch_on_full_width_row(&pressedTouch, 20, 4)) {
+                if (recentEndpointCount > 4)
+                    select_recent_endpoint(4, targetIp, &targetAddress, &targetPort, &destination, statusMessage);
                 forceUiRefresh = true;
             } else if (configTab == 1 && touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {

@@ -2,13 +2,13 @@
 
 This checklist is for maintainers preparing a public Android + Nintendo 3DS release. A successful CI run is necessary, but it does not replace physical-device testing.
 
-## Published v1.1 version identifiers
+## WAWIctrl 1.2 version identifiers
 
-- Android: **1.1** (versionCode **17**).
-- Nintendo 3DS: **1.1.0** (CIA version fields: major **1**, minor **1**, micro **0**).
-- Both applications share the 1.1 release line; the Android versionCode and 3DS CIA version metadata remain platform-specific.
+- Android: **1.2** (versionCode **18**).
+- Nintendo 3DS: **1.2.0** (CIA version fields: major **1**, minor **2**, micro **0**).
+- Both applications share the 1.2 release line; the Android versionCode and 3DS CIA version metadata remain platform-specific.
 
-**Publication status:** v1.1 was published on 13 December 2026. This checklist is retained as a record of release criteria and as a template for future releases. Unchecked items are not a live publication block and do not, by themselves, establish whether a test was or was not performed.
+**Publication status:** source changes and automated CI have passed. Local signed APK packaging, 3DS native packaging, checksum verification and publication remain to be completed.
 
 ## Before building
 
@@ -82,6 +82,15 @@ For a signed Android release, configure the four Gradle properties `WAWICTRL_STO
 - [ ] Attach the Android APK, CIA, 3DSX, SMDH, checksums and source archive to a tagged GitHub Release.
 - [ ] Publish known limitations clearly: Shizuku/`/system/bin/hid` ROM compatibility, game-specific IME support, single-point 3DS touch input, and unauthenticated/unencrypted UDP on the local network.
 - [ ] Update release notes and documentation so protocol/version/build instructions match the shipped binaries.
+
+## Additional v1.2 regression checks
+
+- [ ] Confirm a Key Mapper UUID can be assigned per Keyboard-mode input and that each pressed input triggers the corresponding configured Key Map once per press.
+- [ ] Edit UUID fields, leave/reopen Settings and confirm values persist; verify the Save action still works.
+- [ ] Save, load and switch keyboard profiles from Settings.
+- [ ] Enable/disable last-used-mode restoration and verify the selected mode is restored as configured.
+- [ ] Open Android battery-optimization and app-notification settings using the new shortcuts.
+- [ ] On 3DS, confirm only successfully acknowledged endpoints enter the five-entry history, IP and port remain paired, and selecting an entry reconnects.
 
 ## Explicitly out of scope for this release
 

@@ -22,6 +22,7 @@ import kotlin.math.roundToInt
 class ControllerKeyboardService : InputMethodService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val heldKeys = linkedMapOf<Int, Long>()
+    private val keyMapperTriggerTracker = KeyMapperTriggerTracker()
     private var keyMapping: Map<String, Int> = emptyMap()
 
     override fun onCreate() {
@@ -47,6 +48,7 @@ class ControllerKeyboardService : InputMethodService() {
     }
 
     override fun onFinishInput() {
+        keyMapperTriggerTracker.reset()
         releaseAllKeys()
         KeyboardInputBridge.setInputConnectionAvailable(false)
         super.onFinishInput()
@@ -54,11 +56,13 @@ class ControllerKeyboardService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         // Do not leave a movement key held when Android hides or switches the IME.
+        keyMapperTriggerTracker.reset()
         releaseAllKeys()
         super.onFinishInputView(finishingInput)
     }
 
     override fun onDestroy() {
+        keyMapperTriggerTracker.reset()
         releaseAllKeys()
         KeyboardInputBridge.detach(this)
         super.onDestroy()
@@ -70,6 +74,12 @@ class ControllerKeyboardService : InputMethodService() {
     }
 
     private fun processPacket(packet: ControllerPacket) {
+        // Trigger macros independently from the target app's InputConnection.
+        val controls = desiredControls(packet)
+        keyMapperTriggerTracker.newlyPressed(controls).forEach { controlId ->
+            KeyMapperIntegrationStore.trigger(this, controlId)
+        }
+
         val connection = currentInputConnection
         if (connection == null) {
             releaseAllKeys()
@@ -77,7 +87,9 @@ class ControllerKeyboardService : InputMethodService() {
             return
         }
         KeyboardInputBridge.setInputConnectionAvailable(true)
-        val wanted = desiredKeys(packet)
+        val wanted = controls.mapNotNull { controlId ->
+            keyMapping[controlId]?.takeIf { it != KeyEvent.KEYCODE_UNKNOWN }
+        }.toSet()
         val releasing = heldKeys.keys.filter { it !in wanted }
         val pressing = wanted.filter { it !in heldKeys }
         releasing.forEach { sendKeyTransition(connection, it, down = false) }
@@ -85,35 +97,33 @@ class ControllerKeyboardService : InputMethodService() {
     }
 
     fun releaseAllFromBridge() {
-        mainHandler.post { releaseAllKeys() }
+        mainHandler.post {
+            keyMapperTriggerTracker.reset()
+            releaseAllKeys()
+        }
     }
 
     fun reloadMappingFromBridge() {
         mainHandler.post {
+            keyMapperTriggerTracker.reset()
             releaseAllKeys()
             keyMapping = KeyboardMappingStore.load(this)
         }
     }
 
-    private fun desiredKeys(packet: ControllerPacket): Set<Int> {
-        val keys = linkedSetOf<Int>()
+    private fun desiredControls(packet: ControllerPacket): Set<String> {
+        val controls = linkedSetOf<String>()
         fun pressed(bit: Int) = (packet.buttons and (1L shl bit)) != 0L
-        fun add(id: String) {
-            val keyCode = keyMapping[id] ?: KeyEvent.KEYCODE_UNKNOWN
-            if (keyCode != KeyEvent.KEYCODE_UNKNOWN) keys += keyCode
-        }
+        if (pressed(0)) controls += "A"
+        if (pressed(1)) controls += "B"
+        if (pressed(2)) controls += "X"
+        if (pressed(3)) controls += "Y"
+        if (pressed(4)) controls += "L"
+        if (pressed(5)) controls += "R"
+        if (pressed(6)) controls += "START"
+        if (pressed(7)) controls += "SELECT"
 
-        if (pressed(0)) add("A")
-        if (pressed(1)) add("B")
-        if (pressed(2)) add("X")
-        if (pressed(3)) add("Y")
-        if (pressed(4)) add("L")
-        if (pressed(5)) add("R")
-        if (pressed(6)) add("START")
-        if (pressed(7)) add("SELECT")
-
-        // D-pad and Circle Pad share directional mappings. Sensitivity controls
-        // the analog activation threshold; the deadzone prevents accidental drift.
+        // D-pad and Circle Pad share directional mappings.
         val settings = ControllerTuningStore.current
         val sensitivityThreshold = (78f * (100f / settings.sensitivityPercent)).roundToInt()
         val deadzoneThreshold = (156f * settings.deadzonePercent / 100f).roundToInt()
@@ -122,11 +132,11 @@ class ControllerKeyboardService : InputMethodService() {
         val down = pressed(9) || packet.circleY <= -threshold
         val left = pressed(10) || packet.circleX <= -threshold
         val right = pressed(11) || packet.circleX >= threshold
-        if (up && !down) add("UP")
-        if (down && !up) add("DOWN")
-        if (left && !right) add("LEFT")
-        if (right && !left) add("RIGHT")
-        return keys
+        if (up && !down) controls += "UP"
+        if (down && !up) controls += "DOWN"
+        if (left && !right) controls += "LEFT"
+        if (right && !left) controls += "RIGHT"
+        return controls
     }
 
     private fun sendKeyTransition(connection: InputConnection, keyCode: Int, down: Boolean) {
