@@ -1,11 +1,11 @@
-# WAWIctrl 1.1 build and packaging guide
+# WAWIctrl 1.2 build and packaging guide
 
-This is the historical build and packaging procedure for WAWIctrl 1.1, published on 13 December 2026. It remains useful for reproducing the release build. **Do not rerun the v1.1 publication command or reuse the v1.1 tag for another build.** For a future release, update the platform versions, asset names, tag and target commit first.
+This guide prepares the WAWIctrl 1.2 Android and Nintendo 3DS release. Build from the reviewed `main` commit after merging the release branch. **Never move or overwrite the existing `v1.1` tag.**
 
 ## Version identifiers
 
-- Android: versionName **1.1**, versionCode **17**.
-- Nintendo 3DS CIA: major **1**, minor **1**, micro **0**.
+- Android: versionName **1.2**, versionCode **18**.
+- Nintendo 3DS CIA: major **1**, minor **2**, micro **0**.
 - Keep the existing Android application ID and 3DS Title ID unchanged.
 
 ## Android signing key
@@ -65,11 +65,11 @@ From the repository root, after verifying that the Gradle release APK is signed:
 
 ```bash
 ROOT="$PWD/WAWIctrl-source"
-OUT="$PWD/dist/WAWIctrl-1.1"
+OUT="$PWD/dist/WAWIctrl-1.2"
 mkdir -p "$OUT"
 
 cp "$ROOT/android/app/build/outputs/apk/release/app-release.apk" \
-  "$OUT/WAWIctrl-Android-1.1.apk"
+  "$OUT/WAWIctrl-Android-1.2.apk"
 cp "$ROOT/3ds/WAWIctrl.cia" "$OUT/"
 cp "$ROOT/3ds/WAWIctrl.3dsx" "$OUT/"
 cp "$ROOT/3ds/WAWIctrl.smdh" "$OUT/"
@@ -78,15 +78,13 @@ cp "$ROOT/3ds/WAWIctrl.smdh" "$OUT/"
   cd "$OUT"
   sha256sum WAWIctrl-Android-1.1.apk WAWIctrl.cia WAWIctrl.3dsx WAWIctrl.smdh \
     > SHA256SUMS.txt
-  zip -9 "../WAWIctrl-1.1.zip" \
+  zip -9 "../WAWIctrl-1.2.zip" \
     WAWIctrl-Android-1.1.apk WAWIctrl.cia WAWIctrl.3dsx WAWIctrl.smdh SHA256SUMS.txt
 )
 ```
 
 For the original v1.1 publication, the archive, checksums, Android signing certificate, CIA version/Title ID and physical-device test results had to be verified before publishing. WAWIctrl 1.1 is now public; use a new version and tag for any future release.
 
-## Publication status
+## Publication
 
-WAWIctrl v1.1 is already published at [github.com/soka575-wawa/WAWIctrl/releases/tag/v1.1](https://github.com/soka575-wawa/WAWIctrl/releases/tag/v1.1). Its tag and six release assets are present. The original `gh release create v1.1` command has intentionally been removed from this guide so it cannot be copied and run a second time.
-
-For a later version, create a new tag and release only after its binaries, signatures, checksums and physical regression results have been reviewed. Do not move or overwrite an existing published tag.
+After the signed APK and 3DS files have been built and verified, create and push the new `v1.2` tag, then publish the assets with `gh release create v1.2`. Attach `WAWIctrl-Android-1.2.apk`, `WAWIctrl.cia`, `WAWIctrl.3dsx`, `WAWIctrl.smdh`, `WAWIctrl-1.2.zip` and `SHA256SUMS.txt`. Never reuse the `v1.1` tag or distribute an unsigned APK.
