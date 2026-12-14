@@ -60,12 +60,6 @@ These are independent projects that can extend WAWIctrl. They are not bundled wi
 - With WAWIctrl 1.2, configure a Key Map in Key Mapper, enable its **Trigger from other apps** option, copy its UUID and assign that UUID to a WAWIctrl input in Android Keyboard mode. Pressing that 3DS input then runs the Key Map.
 - This is useful for discrete screen actions, such as tapping an on-screen button. Android restricts accessibility-based touch injection: Key Mapper can only touch one location at a time and cannot provide simultaneous multi-touch or a continuous virtual joystick. It is therefore not a substitute for a full gamepad-to-touch mapper.
 
-### OpenMapper — gamepad-to-touch mapping
-
-- [GitHub repository](https://github.com/kinou-p/android-open-mapper) · [Latest releases](https://github.com/kinou-p/android-open-mapper/releases/latest).
-- OpenMapper is a separate Android mapper intended to translate gamepad inputs into touchscreen controls. You can try it with WAWIctrl's **Virtual Gamepad (HID)** mode if Android and OpenMapper recognize the virtual gamepad on your device.
-- This integration is external to WAWIctrl and is not guaranteed on every ROM. OpenMapper is in early development; check its repository for current compatibility and license terms.
-
 ## Install and use
 
 ### Requirements
