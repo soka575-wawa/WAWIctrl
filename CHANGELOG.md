@@ -2,7 +2,7 @@
 
 This file records user-visible changes. Published releases are distinguished from earlier development candidates.
 
-## 1.2 — 2026-12-14 (release prepared; awaiting local signed packaging)
+## 1.2 — 2026-12-14 (published)
 
 ### Android
 - Adds optional Key Mapper integration in Keyboard mode: assign a Key Map UUID to each configured controller input and trigger that map when the input transitions to pressed.
@@ -16,7 +16,7 @@ This file records user-visible changes. Published releases are distinguished fro
 
 ### Versioning
 - Android versionCode 18 / versionName 1.2; 3DS CIA version 1.2.0.
-- The source and automated CI checks are prepared for v1.2. The signed Android APK and final 3DS release package must be built and verified locally before publication.
+- Published the signed Android APK and Nintendo 3DS packages with SHA-256 checksums in the v1.2 GitHub Release.
 
 ## 1.1 — 2026-12-13 (published)
 
