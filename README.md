@@ -2,52 +2,73 @@
 
 **Use a Nintendo 3DS as a configurable wireless controller for an Android device.**
 
-WAWIctrl connects a Nintendo 3DS to Android over a local Wi-Fi network. The 3DS sends its physical controls and inputs from a configurable virtual controller on the lower touchscreen. The Android app receives them and can expose them as a virtual HID gamepad or keyboard input.
+WAWIctrl connects a Nintendo 3DS to Android over a local Wi-Fi network. The 3DS sends its physical controls and inputs from a configurable virtual controller on the lower touchscreen. Android can receive them as a virtual HID gamepad or as keyboard input.
 
-Current public release: **WAWIctrl 1.2** — Android 1.2 (versionCode 18) and Nintendo 3DS 1.2.0.
+Current release: **[WAWIctrl 1.2](https://github.com/soka575-wawa/WAWIctrl/releases/tag/v1.2)** — Android 1.2 (versionCode 18) and Nintendo 3DS 1.2.0.
 
-## What's new in v1.2
+## Features
 
-### Android
+### Nintendo 3DS controller
 
-- **Key Mapper integration:** in Keyboard mode, assign a Key Mapper Key Map UUID to an individual WAWIctrl input. When that input is pressed, WAWIctrl sends the trigger broadcast to Key Mapper; configure the corresponding Key Map in Key Mapper first.
-- **Automatic ID saving:** Key Map UUID fields are saved as they are edited, with the explicit Save action still available.
-- **Profiles in Settings:** save and load keyboard mappings for different games from Settings, directly below Map Keyboard Keys.
-- **Startup and system shortcuts:** optionally restore the last-used input mode on launch, and open Android's battery-optimization and app-notification settings directly from WAWIctrl.
-- **Clearer Settings:** grouped controls include short explanations; GitHub and Instagram links remain at the end.
+- Use the 3DS physical buttons, D-pad and Circle Pad as controller inputs.
+- Extend the lower touchscreen with a configurable virtual controller: **right stick, L2, R2, L3, R3, L and R**, plus four macro buttons (**M1–M4**).
+- Customize the touchscreen layout: move, resize, hide and restore controls, then keep the layout saved on the console.
+- Configure L2 and R2 independently as analog pressure controls or digital on/off buttons.
+- Set each macro to send a combination of standard controller buttons.
+- Choose from five themes and configure language, shortcuts and layout.
+- Use the input monitor and connection HUD to check controller activity. The upper display can be turned off while keeping the lower touchscreen available.
 
-### Nintendo 3DS
+### Android virtual gamepad (HID)
 
-- **Recent Android receivers:** remembers the five most recently successful receiver endpoints, storing each IP address and UDP port. Select an entry to reconnect to it automatically.
+- Expose WAWIctrl to Android as a virtual game controller.
+- Supports A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, L3/R3 and L2/R2.
+- L2/R2 can be delivered as analog trigger axes or digital buttons, according to the 3DS configuration.
+- M1–M4 send their configured combinations of standard controller buttons.
+- Uses Shizuku to access Android's HID interface through `/system/bin/hid`; root is not required. Compatibility depends on the Android device and ROM.
 
-### Previous v1.1 features
+### Android keyboard and Key Mapper integration
 
+- Send controller inputs as configurable keyboard keys through **WAWIctrl Keyboard**, the app's Android input method.
+- Assign a separate **Key Mapper Key Map UUID** to individual WAWIctrl inputs. When an assigned input is pressed in Keyboard mode, WAWIctrl triggers the corresponding Key Map in Key Mapper.
+- UUIDs are saved automatically while editing. Keyboard mappings can also be saved as profiles and loaded for different games.
+- Keyboard mode does not require Shizuku or root. The foreground app or game must accept Android input-method events.
 
-### Configurable touchscreen controller on Nintendo 3DS
+### Diagnostics and communication
 
-- Adds a virtual controller to the 3DS lower touchscreen, extending the console's physical controls with a **right stick, L2, R2, L3, R3, L and R**, plus four configurable macro buttons (**M1–M4**).
-- Includes a layout editor: move and resize controls, hide or restore them, and save a personalized layout without overlapping visible controls.
-- L2 and R2 can be set independently to **analog pressure** or **digital on/off** operation.
-- Each macro can emit a configured combination of standard controller buttons. Macros are shortcuts for button combinations, not four additional independent HID button IDs.
-- Adds five themes, persistent language/theme/shortcut/layout settings, an updated input monitor and connection HUD.
-- Allows the upper display to be turned off while keeping the lower touchscreen available for controller input.
+- View live diagnostics for UDP reception, packet rate, estimated packet loss, invalid and stale packets, timing/jitter, Shizuku/HID status and WAWIctrl Keyboard.
+- Copy a technical diagnostic report without including the device's IP or MAC address.
+- Uses the **3DCP v2** UDP protocol at up to approximately 60 packets per second; Android also accepts legacy **3DCP v1** packets.
+- Receiver acknowledgements improve connection status and recovery after sender restarts or network-session changes.
+- On the 3DS, save and quickly reconnect to the five most recently successful Android receiver endpoints, including each endpoint's IP address and UDP port.
 
-### Android controls and diagnostics
+## Recommended companion apps
 
-- Extends Gamepad/HID input to include the right stick, L3/R3 and L2/R2. The triggers can be delivered as analog axes or digital buttons.
-- Adds live diagnostics for UDP reception, packet loss estimates, invalid and stale packets, packet rate, timing/jitter, Shizuku and HID status, and WAWIctrl Keyboard.
-- Adds a technical diagnostic report that can be copied without including the device's IP or MAC address.
-- Expands the input monitor and places the Circle Pad and right-stick monitors side by side.
+These are independent projects that can extend WAWIctrl. They are not bundled with WAWIctrl, and their compatibility depends on your Android device and ROM.
 
-### Communication
+### Shizuku-Next — recommended for Android hotspot setups
 
-- The 3DS sends the **3DCP v2** UDP format at up to approximately 60 packets per second.
-- Android remains compatible with legacy **3DCP v1** packets.
-- Receiver acknowledgements improve the connection indicator and recovery after sender restarts or network-session changes.
+- [GitHub repository](https://github.com/rushiranpise/Shizuku-Next) · [Latest releases](https://github.com/rushiranpise/Shizuku-Next/releases/latest).
+- Shizuku-Next is a Shizuku fork that retains the Shizuku package/API compatibility used by WAWIctrl.
+- Its experimental **Start without Wi-Fi** option can start the Shizuku service on supported Android 11–16 devices while the phone's hotspot is active, without connecting the phone to a separate Wi-Fi network. This is especially convenient when the 3DS connects directly to the Android phone's hotspot.
+- This method is experimental and device/ROM dependent. The project currently documents Android 11–16 support; Android 17 changed the system behavior this method relies on. Check the project's current instructions before installing.
+- **Switching from the original Shizuku:** Shizuku-Next is signed with a different key. Uninstall the original Shizuku or another fork before installing it. A server started by the previous app may remain active until stopped or the phone is rebooted.
+
+### Key Mapper — turn controller inputs into screen actions
+
+- [GitHub repository](https://github.com/keymapperorg/KeyMapper) · [Documentation](https://keymapper.app/) · [Google Play](https://play.google.com/store/apps/details?id=io.github.sds100.keymapper).
+- Key Mapper can create macros that perform actions such as screen taps, swipes, keyboard input, launching apps and sending intents.
+- With WAWIctrl 1.2, configure a Key Map in Key Mapper, enable its **Trigger from other apps** option, copy its UUID and assign that UUID to a WAWIctrl input in Android Keyboard mode. Pressing that 3DS input then runs the Key Map.
+- This is useful for discrete screen actions, such as tapping an on-screen button. Android restricts accessibility-based touch injection: Key Mapper can only touch one location at a time and cannot provide simultaneous multi-touch or a continuous virtual joystick. It is therefore not a substitute for a full gamepad-to-touch mapper.
+
+### OpenMapper — gamepad-to-touch mapping
+
+- [GitHub repository](https://github.com/kinou-p/android-open-mapper) · [Latest releases](https://github.com/kinou-p/android-open-mapper/releases/latest).
+- OpenMapper is a separate Android mapper intended to translate gamepad inputs into touchscreen controls. You can try it with WAWIctrl's **Virtual Gamepad (HID)** mode if Android and OpenMapper recognize the virtual gamepad on your device.
+- This integration is external to WAWIctrl and is not guaranteed on every ROM. OpenMapper is in early development; check its repository for current compatibility and license terms.
 
 ## Install and use
 
-### What you need
+### Requirements
 
 - A Nintendo 3DS that can run homebrew.
 - An Android device running Android 8.0 (API 26) or later.
@@ -55,7 +76,7 @@ Current public release: **WAWIctrl 1.2** — Android 1.2 (versionCode 18) and Ni
 
 ### Install
 
-1. Download the Android APK and the 3DS files from the [latest release](https://github.com/soka575-wawa/WAWIctrl/releases/latest).
+1. Download the Android APK and 3DS files from the [latest release](https://github.com/soka575-wawa/WAWIctrl/releases/latest).
 2. Install the Android APK included in that release.
 3. On the 3DS, install `WAWIctrl.cia` with FBI, or copy `WAWIctrl.3dsx` and `WAWIctrl.smdh` to `sdmc:/3ds/WAWIctrl/` and launch it from Homebrew Launcher.
 
@@ -65,46 +86,26 @@ Current public release: **WAWIctrl 1.2** — Android 1.2 (versionCode 18) and Ni
 2. In WAWIctrl on the 3DS, set the receiver IP to the Android address and make sure both devices use the same UDP port. The default IP-change shortcut is **L + R + D-pad Up + X + Start + Select**.
 3. Open the controller on the 3DS. The Android packet counter and the 3DS connection indicator should confirm that they are communicating.
 
-### Choose an input mode on Android
+### Choose an Android input mode
 
 **Virtual Gamepad (HID)**
 
 - Makes Android see WAWIctrl as a virtual game controller.
-- Supports A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, L3/R3 and L2/R2.
-- L2/R2 can act as analog trigger axes or digital buttons, depending on their configured mode on the 3DS.
-- M1–M4 macros send their configured combinations of standard buttons.
 - Requires Shizuku to be installed, running and authorized. WAWIctrl first tries its UserService method and automatically tries a compatibility fallback if startup fails.
 - Also requires an Android ROM that supports `/system/bin/hid`. Compatibility varies by device; root is not required.
 
 **Keyboard**
 
-- Sends controller inputs as configurable keyboard keys.
 - Enable **WAWIctrl Keyboard** in Android's input-method settings, select it as the active keyboard, and configure the key mappings in WAWIctrl.
 - Does not require Shizuku or root.
+- For Key Mapper integration, create a Key Map in Key Mapper, enable **Trigger from other apps**, copy its UUID and enter it for the desired WAWIctrl input. Key Mapper must be installed and its required permissions/services configured.
 - This is not a hardware gamepad: the game or app must accept input from an Android keyboard/input method. Some games do not.
-
-### Recommended companion apps
-
-**[Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next) — an alternative Shizuku build for hotspot-only setups**
-
-- [Source repository](https://github.com/rushiranpise/Shizuku-Next) · [Latest releases](https://github.com/rushiranpise/Shizuku-Next/releases/latest).
-- Shizuku-Next keeps Shizuku's package name and API, so apps that support Shizuku, including WAWIctrl, can use it. Its documentation describes an experimental **Start without Wi-Fi** method for Android 11–16. With the phone's hotspot enabled, this can let the Shizuku service start without connecting the phone to a separate Wi-Fi network — useful when the 3DS connects directly to the Android hotspot.
-- This startup method is experimental and depends on the Android version and device ROM; it is not guaranteed to work on every phone. Follow the project's setup instructions and test it on your device.
-- **Before switching:** Shizuku-Next uses a different signing key. Uninstall the official Shizuku app or another Shizuku fork before installing it. A server started by the previous app may remain active until it is stopped or the phone is rebooted.
-
-**[OpenMapper](https://github.com/kinou-p/android-open-mapper) — map gamepad inputs to touchscreen controls**
-
-- [Source repository](https://github.com/kinou-p/android-open-mapper) · [Latest releases](https://github.com/kinou-p/android-open-mapper/releases/latest).
-- OpenMapper is a separate Android gamepad mapper that converts controller inputs into screen touches for games that only accept touchscreen controls. It requires Shizuku for touch injection and an overlay permission for its in-game editor.
-- You can try it with WAWIctrl's **Virtual Gamepad (HID)** mode as the controller source, provided Android and OpenMapper recognize the virtual gamepad on your device. This pairing is external to WAWIctrl and is not guaranteed on every ROM.
-- OpenMapper is in early development/beta, so expect possible bugs and device-specific compatibility issues. Its repository uses the **PolyForm Noncommercial License 1.0.0**; it is intended for non-commercial use.
-
-The 3DS touchscreen has a single touch point, so it can activate only one virtual control at a time. Touch coordinates are transported as telemetry; WAWIctrl does not inject those coordinates as touchscreen gestures on Android.
 
 ## Compatibility and important notes
 
 - Gamepad mode may not work on Android ROMs that do not provide or allow `/system/bin/hid`.
 - Keyboard mode depends on the game or app accepting input-method events.
+- Key Mapper's screen-touch actions are limited by Android accessibility restrictions and support only one active touch location at a time.
 - Guest Wi-Fi isolation, hotspot client isolation or firewall settings can prevent the devices from communicating.
 - UDP traffic is not encrypted or authenticated. Use WAWIctrl only on a trusted local network.
 - Physical testing has covered a Nintendo 3DS with a Xiaomi device running Android 15, and the Shizuku fallback on an Infinix X6855 with Shizuku 13.6.0. Compatibility with other devices, ROMs and games is not guaranteed.
