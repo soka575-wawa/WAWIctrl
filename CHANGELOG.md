@@ -2,6 +2,22 @@
 
 This file records user-visible changes. Published releases are distinguished from earlier development candidates.
 
+## 1.2 — development (unpublished)
+
+### Android
+- Adds optional Key Mapper integration in Keyboard mode, mapping 3DS controls to Key Map UUIDs through explicit broadcast intents.
+- Moves controller profiles into the Keyboard mode options and keeps key remapping in Settings.
+- Adds optional last-used-mode startup, battery-optimization settings shortcut and app-notification settings shortcut.
+- Reorganizes Settings with descriptions and keeps GitHub and Instagram links at the end.
+
+### Nintendo 3DS
+- Adds a persistent five-entry history of successfully acknowledged Android receiver endpoints.
+- Stores each recent receiver IP together with its UDP port and reconnects when a history entry is selected.
+
+### Versioning
+- Android versionCode 18 / versionName 1.2; 3DS CIA version 1.2.0.
+- This is an unpublished development build, not a release.
+
 ## 1.1 — 2026-12-13 (published)
 
 ### Android

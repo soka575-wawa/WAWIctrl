@@ -27,6 +27,7 @@ import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import java.net.Inet4Address
@@ -71,6 +72,40 @@ class MainActivity : Activity() {
         "RESTABLECER CONFIGURACIÓN" to "RESET CONFIGURATION",
         "RESTABLECER CONFIGURACION" to "RESET CONFIGURATION",
         "MANTENIMIENTO" to "MAINTENANCE",
+        "INICIO Y SEGUNDO PLANO" to "STARTUP AND BACKGROUND",
+        "INICIAR AUTOMÁTICAMENTE" to "START AUTOMATICALLY",
+        "Al abrir WAWIctrl, prepara el último modo utilizado. Android puede pedir confirmación para Shizuku o el teclado." to "On launch, prepare the last used mode. Android may ask you to authorize Shizuku or select the keyboard.",
+        "EXCLUIR DE OPTIMIZACIÓN DE BATERÍA" to "EXEMPT FROM BATTERY OPTIMIZATION",
+        "Abre los ajustes del sistema para permitir que WAWIctrl siga activo en segundo plano." to "Open system settings to let WAWIctrl keep running in the background.",
+        "NOTIFICACIONES DE WAWICTRL" to "WAWICTRL NOTIFICATIONS",
+        "Abre los ajustes de Android para activar o desactivar todas las notificaciones de la aplicación." to "Open Android settings to enable or disable all app notifications.",
+        "CONFIGURACIÓN DEL CONTROLADOR" to "CONTROLLER CONFIGURATION",
+        "MAPEAR TECLAS" to "MAP KEYS",
+        "AJUSTAR CIRCLE PAD" to "TUNE CIRCLE PAD",
+        "WAWIctrl ya está excluido de la optimización de batería." to "WAWIctrl is already exempt from battery optimization.",
+        "Edita las teclas que envía el modo teclado." to "Edit the keys sent by Keyboard mode.",
+        "Ajusta la zona muerta y sensibilidad del Circle Pad." to "Adjust Circle Pad dead zone and sensitivity.",
+        "Restaura los ajustes de WAWIctrl en este teléfono." to "Restore WAWIctrl settings on this phone.",
+        "Abre el repositorio del código y las versiones." to "Open the source repository and releases.",
+        "Abre el perfil de Instagram del proyecto." to "Open the project's Instagram profile.",
+        "PERFILES" to "PROFILES",
+        "Guarda o carga configuraciones para distintos juegos." to "Save or load configurations for different games.",
+        "INTEGRACIÓN CON KEY MAPPER" to "KEY MAPPER INTEGRATION",
+        "Envía una señal a Key Mapper al presionar un control. Requiere habilitar «Allow other apps to trigger this key map» en cada macro." to "Send a signal to Key Mapper when a control is pressed. Enable “Allow other apps to trigger this key map” for each macro.",
+        "CONFIGURAR UUID DE KEY MAPPER" to "CONFIGURE KEY MAPPER UUIDS",
+        "Integración con Key Mapper" to "Key Mapper integration",
+        "UUID inválido. Usa el identificador completo de Key Mapper." to "Invalid UUID. Enter the full Key Mapper identifier.",
+        "Identificador UUID de la macro" to "Key Mapper macro UUID",
+        "UUID guardados." to "UUIDs saved.",
+        "Para iniciar el modo teclado, habilita WAWIctrl Keyboard en los ajustes de Android." to "To start Keyboard mode, enable WAWIctrl Keyboard in Android settings.",
+        "Abrir ajustes del teclado" to "Open keyboard settings",
+        "Para iniciar el modo teclado, selecciona WAWIctrl Keyboard." to "To start Keyboard mode, select WAWIctrl Keyboard.",
+        "Abrir Shizuku" to "Open Shizuku",
+        "Shizuku no está iniciado. Inícialo para poder solicitar el permiso del mando." to "Shizuku is not running. Start it to request gamepad permission.",
+        "MODO TECLADO" to "KEYBOARD MODE",
+        "Idioma de la interfaz de WAWIctrl." to "WAWIctrl interface language.",
+        "Cambia la paleta de colores de la aplicación." to "Change the app color palette.",
+        "Pega el UUID de cada Key Map. Deja vacío un control para no asignarle una macro." to "Paste the UUID for each Key Map. Leave a control blank to leave it unassigned.",
         "ESTADÍSTICAS DE RECEPCIÓN" to "RECEPTION STATISTICS",
         "DIAGNÓSTICO DEL MANDO" to "CONTROLLER DIAGNOSTICS",
         "PAQUETES" to "PACKETS",
@@ -494,6 +529,7 @@ class MainActivity : Activity() {
         refreshLocalAddresses()
         startReceiver()
         mainHandler.post(statusTicker)
+        mainHandler.postDelayed({ attemptAutoStartLastMode() }, 1800L)
     }
 
     override fun onResume() {
@@ -578,6 +614,9 @@ class MainActivity : Activity() {
             }
         }
         appearanceCard.addView(languageButton, verticalParams(top = 7))
+        appearanceCard.addView(label("Idioma de la interfaz de WAWIctrl.", 11f, mutedColor, false).apply {
+            setPadding(0, dp(2), 0, dp(5))
+        })
         val themeButton = Button(this).apply {
             text = tr("CAMBIAR COLORES")
             setTextColor(Color.WHITE)
@@ -585,7 +624,46 @@ class MainActivity : Activity() {
             setOnClickListener { showThemePicker() }
         }
         appearanceCard.addView(themeButton, verticalParams(top = 5))
+        appearanceCard.addView(label("Cambia la paleta de colores de la aplicación.", 11f, mutedColor, false).apply {
+            setPadding(0, dp(2), 0, dp(5))
+        })
         settingsPage.addView(appearanceCard, verticalParams(bottom = 12))
+
+        val backgroundCard = card()
+        backgroundCard.addView(label("INICIO Y SEGUNDO PLANO", 11f, mutedColor, true))
+        val autoStartSwitch = Switch(this).apply {
+            text = tr("INICIAR AUTOMÁTICAMENTE")
+            setTextColor(Color.WHITE)
+            isChecked = getPreferences(MODE_PRIVATE).getBoolean("auto_start_last_mode", false)
+            setOnCheckedChangeListener { _, enabled ->
+                getPreferences(MODE_PRIVATE).edit().putBoolean("auto_start_last_mode", enabled).apply()
+            }
+        }
+        backgroundCard.addView(autoStartSwitch, verticalParams(top = 5))
+        backgroundCard.addView(label("Al abrir WAWIctrl, prepara el último modo utilizado. Android puede pedir confirmación para Shizuku o el teclado.", 11f, mutedColor, false).apply {
+            setPadding(0, dp(2), 0, dp(7))
+        })
+        val batteryButton = Button(this).apply {
+            text = tr("EXCLUIR DE OPTIMIZACIÓN DE BATERÍA")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { openBatteryOptimizationSettings() }
+        }
+        backgroundCard.addView(batteryButton, verticalParams(top = 4))
+        backgroundCard.addView(label("Abre los ajustes del sistema para permitir que WAWIctrl siga activo en segundo plano.", 11f, mutedColor, false).apply {
+            setPadding(0, dp(2), 0, dp(7))
+        })
+        val notificationsButton = Button(this).apply {
+            text = tr("NOTIFICACIONES DE WAWICTRL")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { openNotificationSettings() }
+        }
+        backgroundCard.addView(notificationsButton, verticalParams(top = 4))
+        backgroundCard.addView(label("Abre los ajustes de Android para activar o desactivar todas las notificaciones de la aplicación.", 11f, mutedColor, false).apply {
+            setPadding(0, dp(2), 0, dp(5))
+        })
+        settingsPage.addView(backgroundCard, verticalParams(bottom = 12))
 
         val maintenanceCard = card()
         maintenanceCard.addView(label("MANTENIMIENTO", 11f, mutedColor, true))
@@ -596,6 +674,9 @@ class MainActivity : Activity() {
             setOnClickListener { showResetConfigurationDialog() }
         }
         maintenanceCard.addView(resetButton, verticalParams(top = 7))
+        maintenanceCard.addView(label("Restaura los ajustes de WAWIctrl en este teléfono.", 11f, mutedColor, false).apply {
+            setPadding(0, dp(2), 0, dp(5))
+        })
         settingsPage.addView(maintenanceCard, verticalParams(bottom = 12))
 
         val pageContainers = linkedMapOf(
@@ -713,7 +794,7 @@ class MainActivity : Activity() {
         }
         modeCard.addView(modeStatusView)
 
-        keyboardActionsView = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        keyboardActionsView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         configureKeyboardButton = Button(this).apply {
             text = "CONFIGURAR"
             setTextColor(Color.WHITE)
@@ -726,24 +807,67 @@ class MainActivity : Activity() {
             setBackground(tintBackground(cardColor, 14))
             setOnClickListener { showKeyboardPicker() }
         }
-        keyboardActionsView.addView(configureKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
-        keyboardActionsView.addView(selectKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
+        val keyboardSetupRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        keyboardSetupRow.addView(configureKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
+        keyboardSetupRow.addView(selectKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
+        keyboardActionsView.addView(keyboardSetupRow)
+        val profilesButton = Button(this).apply {
+            text = tr("PERFILES")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showControllerProfilesDialog() }
+        }
+        keyboardActionsView.addView(profilesButton, verticalParams(top = 5))
+        keyboardActionsView.addView(label("Guarda o carga configuraciones para distintos juegos.", 11f, mutedColor, false).apply {
+            setPadding(0, dp(2), 0, dp(7))
+        })
+        keyboardActionsView.addView(label("INTEGRACIÓN CON KEY MAPPER", 11f, mutedColor, true).apply {
+            setPadding(0, dp(7), 0, dp(2))
+        })
+        val keyMapperSwitch = Switch(this).apply {
+            text = tr("Integración con Key Mapper")
+            setTextColor(Color.WHITE)
+            isChecked = KeyMapperIntegrationStore.isEnabled(this@MainActivity)
+            setOnCheckedChangeListener { _, enabled ->
+                KeyMapperIntegrationStore.setEnabled(this@MainActivity, enabled)
+            }
+        }
+        keyboardActionsView.addView(keyMapperSwitch, verticalParams(top = 3))
+        keyboardActionsView.addView(label("Envía una señal a Key Mapper al presionar un control. Requiere habilitar «Allow other apps to trigger this key map» en cada macro.", 11f, mutedColor, false).apply {
+            setPadding(0, dp(2), 0, dp(5))
+        })
+        val keyMapperConfigButton = Button(this).apply {
+            text = tr("CONFIGURAR UUID DE KEY MAPPER")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showKeyMapperConfigurationDialog() }
+        }
+        keyboardActionsView.addView(keyMapperConfigButton, verticalParams(top = 3))
         modeCard.addView(keyboardActionsView, verticalParams(top = 6))
 
+        val controllerSettingsCard = card()
+        controllerSettingsCard.addView(label("CONFIGURACIÓN DEL CONTROLADOR", 11f, mutedColor, true))
         mapKeyboardButton = Button(this).apply {
-            text = "MAPEAR TECLAS · PERFILES"
+            text = tr("MAPEAR TECLAS")
             setTextColor(Color.WHITE)
             setBackground(tintBackground(cardColor, 14))
             setOnClickListener { showKeyboardMappingDialog() }
         }
-        settingsPage.addView(mapKeyboardButton, verticalParams(top = 5))
+        controllerSettingsCard.addView(mapKeyboardButton, verticalParams(top = 6))
+        controllerSettingsCard.addView(label("Edita las teclas que envía el modo teclado.", 11f, mutedColor, false).apply {
+            setPadding(0, dp(2), 0, dp(7))
+        })
         tuneCirclePadButton = Button(this).apply {
-            text = "AJUSTAR CIRCLE PAD"
+            text = tr("AJUSTAR CIRCLE PAD")
             setTextColor(Color.WHITE)
             setBackground(tintBackground(cardColor, 14))
             setOnClickListener { showControllerTuningDialog() }
         }
-        settingsPage.addView(tuneCirclePadButton, verticalParams(top = 5))
+        controllerSettingsCard.addView(tuneCirclePadButton, verticalParams(top = 4))
+        controllerSettingsCard.addView(label("Ajusta la zona muerta y sensibilidad del Circle Pad.", 11f, mutedColor, false).apply {
+            setPadding(0, dp(2), 0, dp(5))
+        })
+        settingsPage.addView(controllerSettingsCard, verticalParams(bottom = 12))
 
         val linksCard = card()
         linksCard.addView(label(tr("ENLACES"), 11f, mutedColor, true))
@@ -778,14 +902,18 @@ class MainActivity : Activity() {
                 openExternalLink("https://www.instagram.com/_soka575_/")
             }
         }
-        linksRow.addView(
-            githubButton,
-            LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(5) }
-        )
-        linksRow.addView(
-            instagramButton,
-            LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(5) }
-        )
+        val githubColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        githubColumn.addView(githubButton, LinearLayout.LayoutParams(-1, dp(48)))
+        githubColumn.addView(label("Abre el repositorio del código y las versiones.", 10f, mutedColor, false).apply {
+            setPadding(dp(2), dp(3), dp(2), 0)
+        })
+        val instagramColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        instagramColumn.addView(instagramButton, LinearLayout.LayoutParams(-1, dp(48)))
+        instagramColumn.addView(label("Abre el perfil de Instagram del proyecto.", 10f, mutedColor, false).apply {
+            setPadding(dp(2), dp(3), dp(2), 0)
+        })
+        linksRow.addView(githubColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
+        linksRow.addView(instagramColumn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
         linksCard.addView(linksRow, verticalParams(top = 7))
         settingsPage.addView(linksCard, verticalParams(top = 10, bottom = 12))
 
@@ -1585,7 +1713,7 @@ class MainActivity : Activity() {
                 !info.second -> "Método habilitado. Pulsa SELECCIONAR y elige «WAWIctrl Keyboard»."
                 else -> "Teclado 3DS seleccionado. La app destino debe aceptar eventos de un método de entrada."
             }
-            "$setup\nLas teclas se pueden personalizar con MAPEAR TECLAS. Cruceta y Circle Pad comparten asignación."
+            "$setup\nLas teclas se pueden personalizar con MAPEAR TECLAS. Cruceta y Circle Pad comparten asignación. Usa PERFILES para guardar configuraciones."
         })
         modeStatusView.setTextColor(if (isGamepad) mutedColor else activeColor)
         keyboardActionsView.visibility = if (isGamepad) android.view.View.GONE else android.view.View.VISIBLE
@@ -1604,6 +1732,55 @@ class MainActivity : Activity() {
             selectKeyboardButton.alpha = 1f
             mapKeyboardButton.alpha = 1f
         }
+    }
+
+    private fun showKeyMapperConfigurationDialog() {
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+        }
+        val editors = linkedMapOf<String, EditText>()
+        KeyboardMappingStore.entries.forEach { entry ->
+            list.addView(label(tr(entry.label), 12f, Color.WHITE, true).apply {
+                setPadding(0, dp(7), 0, dp(3))
+            })
+            val editor = EditText(this).apply {
+                setSingleLine(true)
+                inputType = InputType.TYPE_CLASS_TEXT
+                hint = tr("Identificador UUID de la macro")
+                setText(KeyMapperIntegrationStore.getUuid(this@MainActivity, entry.id))
+            }
+            editors[entry.id] = editor
+            list.addView(editor, verticalParams(bottom = 3))
+        }
+        val scroll = ScrollView(this).apply {
+            addView(list)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(420))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(tr("CONFIGURAR UUID DE KEY MAPPER"))
+            .setMessage(tr("Pega el UUID de cada Key Map. Deja vacío un control para no asignarle una macro."))
+            .setView(scroll)
+            .setNegativeButton(tr("Cancelar"), null)
+            .setPositiveButton(tr("Guardar"), null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                for ((_, editor) in editors) {
+                    val value = editor.text.toString().trim()
+                    if (value.isNotEmpty() && !KeyMapperIntegrationStore.isValidUuid(value)) {
+                        editor.error = tr("UUID inválido. Usa el identificador completo de Key Mapper.")
+                        return@setOnClickListener
+                    }
+                }
+                editors.forEach { (id, editor) ->
+                    KeyMapperIntegrationStore.setUuid(this, id, editor.text.toString().trim())
+                }
+                Toast.makeText(this, tr("UUID guardados."), Toast.LENGTH_SHORT).show()
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
     }
 
     private fun showKeyboardMappingDialog() {
@@ -1631,16 +1808,6 @@ class MainActivity : Activity() {
             }
             list.addView(row, verticalParams(bottom = 4))
         }
-
-        val profilesButton = Button(this).apply {
-            text = tr("GESTIONAR PERFILES")
-            setTextColor(Color.WHITE)
-            setOnClickListener {
-                dialog.dismiss()
-                showControllerProfilesDialog()
-            }
-        }
-        list.addView(profilesButton, verticalParams(top = 7))
 
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
@@ -1678,12 +1845,12 @@ class MainActivity : Activity() {
                             KeyboardInputBridge.reloadMapping()
                             Toast.makeText(this, tr("Perfil $slot cargado."), Toast.LENGTH_SHORT).show()
                         }
-                        showKeyboardMappingDialog()
+                        showControllerProfilesDialog()
                     }
                     .setNegativeButton(tr("Cancelar"), null)
                     .show()
             }
-            .setNegativeButton(tr("Volver")) { _, _ -> showKeyboardMappingDialog() }
+            .setNegativeButton(tr("Cerrar"), null)
             .show()
     }
 
@@ -1807,15 +1974,90 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 3402 && grantResults.isNotEmpty() && grantResults[0] != PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, tr("Permite las notificaciones para ver «WAWIctrl for Android · Servicio activo»."), Toast.LENGTH_LONG).show()
+        if (requestCode == 3402) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("notification_permission_requested", true).apply()
+            if (grantResults.isNotEmpty() && grantResults[0] != PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(this, tr("Permite las notificaciones para ver «WAWIctrl for Android · Servicio activo»."), Toast.LENGTH_LONG).show()
+            }
         }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= 33 &&
+        val requested = getPreferences(MODE_PRIVATE).getBoolean("notification_permission_requested", false)
+        if (Build.VERSION.SDK_INT >= 33 && !requested &&
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3402)
+        }
+    }
+
+    private fun openBatteryOptimizationSettings() {
+        val powerManager = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        if (powerManager.isIgnoringBatteryOptimizations(packageName)) {
+            Toast.makeText(this, tr("WAWIctrl ya está excluido de la optimización de batería."), Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                .setData(Uri.parse("package:$packageName")))
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.parse("package:$packageName")))
+            }
+        }
+    }
+
+    private fun openNotificationSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.parse("package:$packageName")))
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            }
+        }
+    }
+
+    private fun attemptAutoStartLastMode() {
+        if (!getPreferences(MODE_PRIVATE).getBoolean("auto_start_last_mode", false)) return
+        when (controlMode) {
+            ControlMode.GAMEPAD -> {
+                if (Shizuku.pingBinder()) {
+                    toggleHidController()
+                } else {
+                    setHidStatus("Shizuku no está iniciado. Inícialo para poder solicitar el permiso del mando.", muted = true)
+                    val launchIntent = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                    AlertDialog.Builder(this)
+                        .setTitle(tr("MANDO VIRTUAL ANDROID"))
+                        .setMessage(tr("Shizuku no está iniciado. Inícialo para poder solicitar el permiso del mando."))
+                        .setPositiveButton(tr("Abrir Shizuku")) { _, _ ->
+                            if (launchIntent != null) startActivity(launchIntent)
+                        }
+                        .setNegativeButton(tr("Cancelar"), null)
+                        .show()
+                }
+            }
+            ControlMode.KEYBOARD -> {
+                val (enabled, selected) = keyboardImeState()
+                when {
+                    !enabled -> AlertDialog.Builder(this)
+                        .setTitle(tr("MODO TECLADO"))
+                        .setMessage(tr("Para iniciar el modo teclado, habilita WAWIctrl Keyboard en los ajustes de Android."))
+                        .setPositiveButton(tr("Abrir ajustes del teclado")) { _, _ -> openKeyboardSettings() }
+                        .setNegativeButton(tr("Cancelar"), null)
+                        .show()
+                    !selected -> {
+                        Toast.makeText(this, tr("Para iniciar el modo teclado, selecciona WAWIctrl Keyboard."), Toast.LENGTH_LONG).show()
+                        showKeyboardPicker()
+                    }
+                    else -> updateControlModeUi()
+                }
+            }
         }
     }
 
