@@ -1,6 +1,6 @@
 # WAWIctrl for Android
 
-Current app version: **1.1** (versionCode **17**).
+Current app version: **1.2** (versionCode **18**).
 
 Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displays the received controls and can forward them through one of two input modes.
 
@@ -23,8 +23,12 @@ Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displ
 - Maps controller inputs to the selected keys/profile.
 - This is not a system-wide hardware gamepad. It works only in apps that expose a compatible `InputConnection`; some games will not accept IME-generated key input.
 
-## Version 1.1 features
+## Version 1.2 features
 
+- **Key Mapper integration:** assign an individual Key Mapper Key Map UUID to supported controller inputs in Keyboard mode. A Key Map is triggered when its associated input is pressed; Key Mapper must be installed and the map must already exist.
+- **Automatic UUID persistence:** UUID fields are saved as they are edited; the Save action remains available.
+- **Keyboard profiles:** save and load per-game keyboard mappings from Settings, below Map Keyboard Keys.
+- **Startup and system settings:** optionally restore the last-used input mode at launch, and open Android battery-optimization and notification settings from WAWIctrl.
 - The **Inputs** section displays the Circle Pad and right-stick monitors side by side, together with extended button and trigger state.
 - A movable floating controller panel provides on-screen controls over other apps and games.
 - **Diagnostics** reports UDP packet counts, estimated loss, receive rate, timing/jitter, Shizuku and HID state, and WAWIctrl Keyboard status.
