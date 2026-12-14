@@ -34,7 +34,6 @@ Current public release: **WAWIctrl 1.2** — Android 1.2 (versionCode 18) and Ni
 
 ### Android controls and diagnostics
 
-- Adds a movable floating controller panel that can stay over other apps and games.
 - Extends Gamepad/HID input to include the right stick, L3/R3 and L2/R2. The triggers can be delivered as analog axes or digital buttons.
 - Adds live diagnostics for UDP reception, packet loss estimates, invalid and stale packets, packet rate, timing/jitter, Shizuku and HID status, and WAWIctrl Keyboard.
 - Adds a technical diagnostic report that can be copied without including the device's IP or MAC address.
@@ -84,9 +83,23 @@ Current public release: **WAWIctrl 1.2** — Android 1.2 (versionCode 18) and Ni
 - Does not require Shizuku or root.
 - This is not a hardware gamepad: the game or app must accept input from an Android keyboard/input method. Some games do not.
 
-The Android floating controller panel provides additional on-screen inputs over other apps. It can be moved by dragging its header and closed from the panel.
+### Recommended companion apps
 
-The 3DS touchscreen has a single touch point, so it can activate only one virtual control at a time. Touch coordinates are transported as telemetry; they are not injected as touchscreen gestures on Android.
+**[Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next) — an alternative Shizuku build for hotspot-only setups**
+
+- [Source repository](https://github.com/rushiranpise/Shizuku-Next) · [Latest releases](https://github.com/rushiranpise/Shizuku-Next/releases/latest).
+- Shizuku-Next keeps Shizuku's package name and API, so apps that support Shizuku, including WAWIctrl, can use it. Its documentation describes an experimental **Start without Wi-Fi** method for Android 11–16. With the phone's hotspot enabled, this can let the Shizuku service start without connecting the phone to a separate Wi-Fi network — useful when the 3DS connects directly to the Android hotspot.
+- This startup method is experimental and depends on the Android version and device ROM; it is not guaranteed to work on every phone. Follow the project's setup instructions and test it on your device.
+- **Before switching:** Shizuku-Next uses a different signing key. Uninstall the official Shizuku app or another Shizuku fork before installing it. A server started by the previous app may remain active until it is stopped or the phone is rebooted.
+
+**[OpenMapper](https://github.com/kinou-p/android-open-mapper) — map gamepad inputs to touchscreen controls**
+
+- [Source repository](https://github.com/kinou-p/android-open-mapper) · [Latest releases](https://github.com/kinou-p/android-open-mapper/releases/latest).
+- OpenMapper is a separate Android gamepad mapper that converts controller inputs into screen touches for games that only accept touchscreen controls. It requires Shizuku for touch injection and an overlay permission for its in-game editor.
+- You can try it with WAWIctrl's **Virtual Gamepad (HID)** mode as the controller source, provided Android and OpenMapper recognize the virtual gamepad on your device. This pairing is external to WAWIctrl and is not guaranteed on every ROM.
+- OpenMapper is in early development/beta, so expect possible bugs and device-specific compatibility issues. Its repository uses the **PolyForm Noncommercial License 1.0.0**; it is intended for non-commercial use.
+
+The 3DS touchscreen has a single touch point, so it can activate only one virtual control at a time. Touch coordinates are transported as telemetry; WAWIctrl does not inject those coordinates as touchscreen gestures on Android.
 
 ## Compatibility and important notes
 
