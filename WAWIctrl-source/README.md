@@ -2,7 +2,7 @@
 
 **Use a Nintendo 3DS as a wireless controller for an Android device.** WAWIctrl is a two-part homebrew project: the 3DS reads its physical controls and sends them over the local network; the Android app receives those inputs and can expose them as a virtual HID gamepad or a keyboard input method.
 
-> **Current release prepared: WAWIctrl 1.2** — Android 1.2 (versionCode 18) and Nintendo 3DS 1.2.0. See the [v1.2 release notes](../RELEASE_NOTES_1.2.md). The release was published on 13 December 2026. It includes the configurable 3DS touchscreen controller, extended Android HID inputs, live diagnostics and UDP 3DCP v2. See the [release notes](../RELEASE_NOTES_1.1.md) and [GitHub release](https://github.com/soka575-wawa/WAWIctrl/releases/tag/v1.1).
+> **Current release: WAWIctrl 1.2** — Android 1.2 (versionCode 18) and Nintendo 3DS 1.2.0. See the [v1.2 release notes](../RELEASE_NOTES_1.2.md) and [GitHub release](https://github.com/soka575-wawa/WAWIctrl/releases/tag/v1.2).
 
 ## What it does
 
