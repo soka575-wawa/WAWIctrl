@@ -76,14 +76,14 @@ cp "$ROOT/3ds/WAWIctrl.smdh" "$OUT/"
 
 (
   cd "$OUT"
-  sha256sum WAWIctrl-Android-1.1.apk WAWIctrl.cia WAWIctrl.3dsx WAWIctrl.smdh \
+  sha256sum WAWIctrl-Android-1.2.apk WAWIctrl.cia WAWIctrl.3dsx WAWIctrl.smdh \
     > SHA256SUMS.txt
   zip -9 "../WAWIctrl-1.2.zip" \
-    WAWIctrl-Android-1.1.apk WAWIctrl.cia WAWIctrl.3dsx WAWIctrl.smdh SHA256SUMS.txt
+    WAWIctrl-Android-1.2.apk WAWIctrl.cia WAWIctrl.3dsx WAWIctrl.smdh SHA256SUMS.txt
 )
 ```
 
-For the original v1.1 publication, the archive, checksums, Android signing certificate, CIA version/Title ID and physical-device test results had to be verified before publishing. WAWIctrl 1.1 is now public; use a new version and tag for any future release.
+Before publication, verify the APK signature against the existing v1.1 release, confirm the CIA metadata is 1.2.0 with the unchanged Title ID, and verify the generated SHA-256 checksums.
 
 ## Publication
 
