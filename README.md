@@ -4,9 +4,24 @@
 
 WAWIctrl connects a Nintendo 3DS to Android over a local Wi-Fi network. The 3DS sends its physical controls and inputs from a configurable virtual controller on the lower touchscreen. The Android app receives them and can expose them as a virtual HID gamepad or keyboard input.
 
-Current public release: **WAWIctrl 1.1** — Android 1.1 (versionCode 17) and Nintendo 3DS 1.1.0.
+Current public release: **WAWIctrl 1.2** — Android 1.2 (versionCode 18) and Nintendo 3DS 1.2.0.
 
-## What's new in v1.1
+## What's new in v1.2
+
+### Android
+
+- **Key Mapper integration:** in Keyboard mode, assign a Key Mapper Key Map UUID to an individual WAWIctrl input. When that input is pressed, WAWIctrl sends the trigger broadcast to Key Mapper; configure the corresponding Key Map in Key Mapper first.
+- **Automatic ID saving:** Key Map UUID fields are saved as they are edited, with the explicit Save action still available.
+- **Profiles in Settings:** save and load keyboard mappings for different games from Settings, directly below Map Keyboard Keys.
+- **Startup and system shortcuts:** optionally restore the last-used input mode on launch, and open Android's battery-optimization and app-notification settings directly from WAWIctrl.
+- **Clearer Settings:** grouped controls include short explanations; GitHub and Instagram links remain at the end.
+
+### Nintendo 3DS
+
+- **Recent Android receivers:** remembers the five most recently successful receiver endpoints, storing each IP address and UDP port. Select an entry to reconnect to it automatically.
+
+### Previous v1.1 features
+
 
 ### Configurable touchscreen controller on Nintendo 3DS
 
@@ -93,6 +108,7 @@ The source code is in [`WAWIctrl-source/`](WAWIctrl-source/).
 - [Changelog](CHANGELOG.md)
 - [Maintainer release checklist](RELEASE_CHECKLIST.md)
 - [Release build and packaging guide](RELEASE_GUIDE.md)
+- [WAWIctrl 1.2 release notes](RELEASE_NOTES_1.2.md)
 - [WAWIctrl 1.1 release notes](RELEASE_NOTES_1.1.md)
 
 ## License and development
