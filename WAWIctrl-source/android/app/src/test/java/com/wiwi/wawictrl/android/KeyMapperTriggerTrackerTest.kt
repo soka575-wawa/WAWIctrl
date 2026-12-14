@@ -11,6 +11,14 @@ class KeyMapperTriggerTrackerTest {
     }
 
     @Test
+    fun acceptsTheKeyMapperIdReportedByTheUser() {
+        assertEquals(
+            true,
+            KeyMapperIntegrationStore.isValidUuid("02001fd6-3450-43d3-b0e1-748edd378363")
+        )
+    }
+
+    @Test
     fun firesOnlyOnReleasedToPressedTransition() {
         val tracker = KeyMapperTriggerTracker()
         assertEquals(setOf("A"), tracker.newlyPressed(setOf("A")))

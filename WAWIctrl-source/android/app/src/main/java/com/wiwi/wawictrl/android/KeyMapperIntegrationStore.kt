@@ -33,6 +33,16 @@ object KeyMapperIntegrationStore {
             .putString("uuid_$controlId", normalized).apply()
     }
 
+    /**
+     * Persists text as it is edited, including temporarily incomplete UUIDs.
+     * Invalid drafts are harmless: trigger() validates the UUID before broadcasting.
+     */
+    fun saveUuidDraft(context: Context, controlId: String, value: String) {
+        require(controlId in KeyboardMappingStore.entries.map { it.id })
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("uuid_$controlId", value.trim()).apply()
+    }
+
     fun isValidUuid(value: String): Boolean = try {
         value.matches(Regex("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")) &&
             UUID.fromString(value).toString().equals(value, ignoreCase = true)

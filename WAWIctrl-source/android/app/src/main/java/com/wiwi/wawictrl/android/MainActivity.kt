@@ -105,7 +105,7 @@ class MainActivity : Activity() {
         "MODO TECLADO" to "KEYBOARD MODE",
         "Idioma de la interfaz de WAWIctrl." to "WAWIctrl interface language.",
         "Cambia la paleta de colores de la aplicación." to "Change the app color palette.",
-        "Pega el UUID de cada Key Map. Deja vacío un control para no asignarle una macro." to "Paste the UUID for each Key Map. Leave a control blank to leave it unassigned.",
+        "Pega el UUID de cada Key Map. Deja vacío un control para no asignarle una macro. Los cambios se guardan automáticamente al escribir." to "Paste the UUID for each Key Map. Leave a control blank to leave it unassigned. Changes are saved automatically as you type.",
         "ESTADÍSTICAS DE RECEPCIÓN" to "RECEPTION STATISTICS",
         "DIAGNÓSTICO DEL MANDO" to "CONTROLLER DIAGNOSTICS",
         "PAQUETES" to "PACKETS",
@@ -830,16 +830,6 @@ class MainActivity : Activity() {
         keyboardSetupRow.addView(configureKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
         keyboardSetupRow.addView(selectKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
         keyboardActionsView.addView(keyboardSetupRow)
-        val profilesButton = Button(this).apply {
-            text = tr("PERFILES")
-            setTextColor(Color.WHITE)
-            setBackground(tintBackground(cardColor, 14))
-            setOnClickListener { showControllerProfilesDialog() }
-        }
-        keyboardActionsView.addView(profilesButton, verticalParams(top = 5))
-        keyboardActionsView.addView(label("Guarda o carga configuraciones para distintos juegos.", 11f, mutedColor, false).apply {
-            setPadding(0, dp(2), 0, dp(7))
-        })
         keyboardActionsView.addView(label("INTEGRACIÓN CON KEY MAPPER", 11f, mutedColor, true).apply {
             setPadding(0, dp(7), 0, dp(2))
         })
@@ -874,6 +864,16 @@ class MainActivity : Activity() {
         }
         controllerSettingsCard.addView(mapKeyboardButton, verticalParams(top = 6))
         controllerSettingsCard.addView(label("Edita las teclas que envía el modo teclado.", 11f, mutedColor, false).apply {
+            setPadding(0, dp(2), 0, dp(7))
+        })
+        val profilesButton = Button(this).apply {
+            text = tr("PERFILES")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showControllerProfilesDialog() }
+        }
+        controllerSettingsCard.addView(profilesButton, verticalParams(top = 4))
+        controllerSettingsCard.addView(label("Guarda o carga configuraciones para distintos juegos.", 11f, mutedColor, false).apply {
             setPadding(0, dp(2), 0, dp(7))
         })
         tuneCirclePadButton = Button(this).apply {
@@ -1732,7 +1732,7 @@ class MainActivity : Activity() {
                 !info.second -> "Método habilitado. Pulsa SELECCIONAR y elige «WAWIctrl Keyboard»."
                 else -> "Teclado 3DS seleccionado. La app destino debe aceptar eventos de un método de entrada."
             }
-            "$setup\nLas teclas se pueden personalizar con MAPEAR TECLAS. Cruceta y Circle Pad comparten asignación. Usa PERFILES para guardar configuraciones."
+            "$setup\nLas teclas se pueden personalizar con MAPEAR TECLAS. Cruceta y Circle Pad comparten asignación. Usa PERFILES en AJUSTES para guardar configuraciones."
         })
         modeStatusView.setTextColor(if (isGamepad) mutedColor else activeColor)
         keyboardActionsView.visibility = if (isGamepad) android.view.View.GONE else android.view.View.VISIBLE
@@ -1770,6 +1770,19 @@ class MainActivity : Activity() {
                 setText(KeyMapperIntegrationStore.getUuid(this@MainActivity, entry.id))
             }
             editors[entry.id] = editor
+            editor.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    KeyMapperIntegrationStore.saveUuidDraft(
+                        this@MainActivity,
+                        entry.id,
+                        s?.toString().orEmpty()
+                    )
+                }
+
+                override fun afterTextChanged(s: android.text.Editable?) = Unit
+            })
             list.addView(editor, verticalParams(bottom = 3))
         }
         val scroll = ScrollView(this).apply {
@@ -1778,7 +1791,7 @@ class MainActivity : Activity() {
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle(tr("CONFIGURAR UUID DE KEY MAPPER"))
-            .setMessage(tr("Pega el UUID de cada Key Map. Deja vacío un control para no asignarle una macro."))
+            .setMessage(tr("Pega el UUID de cada Key Map. Deja vacío un control para no asignarle una macro. Los cambios se guardan automáticamente al escribir."))
             .setView(scroll)
             .setNegativeButton(tr("Cancelar"), null)
             .setPositiveButton(tr("Guardar"), null)
