@@ -30,9 +30,14 @@ Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displ
 - **Keyboard profiles:** save and load per-game keyboard mappings from Settings, below Map Keyboard Keys.
 - **Startup and system settings:** optionally restore the last-used input mode at launch, and open Android battery-optimization and notification settings from WAWIctrl.
 - The **Inputs** section displays the Circle Pad and right-stick monitors side by side, together with extended button and trigger state.
-- A movable floating controller panel provides on-screen controls over other apps and games.
 - **Diagnostics** reports UDP packet counts, estimated loss, receive rate, timing/jitter, Shizuku and HID state, and WAWIctrl Keyboard status.
 - The diagnostic report can be copied without including IP or MAC addresses.
+
+## Optional touchscreen mapping
+
+WAWIctrl does not inject Android touchscreen gestures. For games that only accept touch input, you can try the separate [OpenMapper](https://github.com/kinou-p/android-open-mapper) project, which maps gamepad inputs to screen touches through Shizuku. It is in early development/beta, requires Shizuku and an overlay permission, and uses the PolyForm Noncommercial License 1.0.0. You can test it with WAWIctrl's Virtual Gamepad (HID) mode if OpenMapper recognizes the virtual controller on your device; compatibility is not guaranteed.
+
+For a phone-hotspot setup that does not use another Wi-Fi access point, [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next) documents an experimental **Start without Wi-Fi** method for Android 11–16. Its availability depends on the device and ROM. Shizuku-Next uses a different signing key, so uninstall the official Shizuku app or another Shizuku fork before switching.
 
 ## Requirements
 
