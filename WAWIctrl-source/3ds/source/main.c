@@ -343,11 +343,14 @@ static bool apply_brightness_level(int level) {
 }
 
 static bool set_display_brightness(int level, char statusMessage[96]) {
-    if (level < 1 || level > 5 || !lcdReady) {
+    if (!lcdReady) {
         snprintf(statusMessage, 96, "%s",
                  UI_TEXT("No se pudo cambiar el brillo.", "Could not change screen brightness."));
         return false;
     }
+    if (level < 1) level = 1;
+    if (level > 5) level = 5;
+
     if (!apply_brightness_level(level)) {
         snprintf(statusMessage, 96, "%s",
                  UI_TEXT("Error al aplicar el brillo a las pantallas.",
@@ -376,19 +379,25 @@ static void load_saved_brightness(void) {
         originalSystemBrightnessValid = true;
     }
 
-    brightnessLevel = originalSystemBrightness;
+    int selectedLevel = originalSystemBrightness;
     FILE *file = fopen(BRIGHTNESS_CONFIG_FILE, "r");
     int savedLevel = 0;
     if (file) {
         if (fscanf(file, "%d", &savedLevel) == 1 && savedLevel >= 1 && savedLevel <= 5) {
-            brightnessLevel = savedLevel;
+            selectedLevel = savedLevel;
         }
         fclose(file);
     }
 
-    if (lcdReady && brightnessLevel != originalSystemBrightness &&
-        !apply_brightness_level(brightnessLevel)) {
-        brightnessLevel = originalSystemBrightness;
+    /* Let apply_brightness_level() know the level actually present before applying the preference. */
+    brightnessLevel = originalSystemBrightness;
+    if (lcdReady && (selectedLevel != originalSystemBrightness ||
+                     !originalSystemBrightnessValid)) {
+        if (!apply_brightness_level(selectedLevel)) {
+            brightnessLevel = originalSystemBrightness;
+        }
+    } else {
+        brightnessLevel = selectedLevel;
     }
 }
 
@@ -1295,6 +1304,8 @@ static void draw_battery_indicator(void) {
     if (batteryPercent >= 0) snprintf(percentText, sizeof(percentText), "%d%%", batteryPercent);
     else snprintf(percentText, sizeof(percentText), "--%%");
 
+    /* Clear the reserved text area so a change such as 100% -> 99% leaves no stale glyphs. */
+    ui_fill_rect(&topConsole, 304, 3, 48, 16, UI_PANEL_ALT);
     ui_print_label(&topConsole, 306, 6, 40, percentText, UI_TEXT_COLOR, UI_PANEL_ALT);
     const int x = 354, y = 5;
     ui_draw_panel(&topConsole, x, y, 27, 12, UI_PANEL, UI_BORDER);
