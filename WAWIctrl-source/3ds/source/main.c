@@ -1553,8 +1553,8 @@ static void draw_bottom_controls(const char *statusMessage) {
                                         "RESET CONFIGURATION?"));
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
         print_ui_wrapped(40, UI_TEXT(
-            "Se restauran idioma, paleta, puerto, asignaciones y diseno del mando. La IP se conserva.",
-            "Restores language, palette, port, button mappings and gamepad layout. The receiver IP is kept."));
+            "Se restauran idioma, paleta, brillo, puerto, atajos y diseno del mando. La IP se conserva.",
+            "Restores language, palette, brightness, port, shortcuts and gamepad layout. The receiver IP is kept."));
         if (statusMessage && statusMessage[0]) {
             ui_set_text_style(UI_WARNING, UI_BACKGROUND);
             print_ui_wrapped(40, statusMessage);
@@ -1569,8 +1569,8 @@ static void draw_bottom_controls(const char *statusMessage) {
                  current_theme_name());
         print_ui_line(40, "%s", UI_TEXT("AJUSTES", "SETTINGS"));
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-        print_ui_wrapped(40, UI_TEXT("Idioma, diseno del mando y paleta.",
-                                      "Language, gamepad layout and color palette."));
+        print_ui_wrapped(40, UI_TEXT("Idioma, brillo, diseno del mando y paleta.",
+                                      "Language, brightness, gamepad layout and palette."));
         if (statusMessage && statusMessage[0]) {
             ui_set_text_style(UI_WARNING, UI_BACKGROUND);
             print_ui_wrapped(40, statusMessage);

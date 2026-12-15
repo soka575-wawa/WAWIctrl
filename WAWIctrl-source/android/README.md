@@ -1,6 +1,6 @@
 # WAWIctrl for Android
 
-Current app version: **1.2** (versionCode **18**).
+Current development version: **1.3** (versionCode **19**).
 
 Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displays the received controls and can forward them through one of two input modes.
 
@@ -32,10 +32,17 @@ Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displ
 - The **Inputs** section displays the Circle Pad and right-stick monitors side by side, together with extended button and trigger state.
 - **Diagnostics** reports UDP packet counts, estimated loss, receive rate, timing/jitter, Shizuku and HID state, and WAWIctrl Keyboard status.
 - The diagnostic report can be copied without including IP or MAC addresses.
+- Diagnostics separately counts controller-state changes and keepalive packets in version 1.3.
 
-## Optional touchscreen mapping
+## Version 1.3 development optimizations
 
-WAWIctrl does not inject Android touchscreen gestures. For games that only accept touch input, you can try the separate [OpenMapper](https://github.com/kinou-p/android-open-mapper) project, which maps gamepad inputs to screen touches through Shizuku. It is in early development/beta, requires Shizuku and an overlay permission, and uses the PolyForm Noncommercial License 1.0.0. You can test it with WAWIctrl's Virtual Gamepad (HID) mode if OpenMapper recognizes the virtual controller on your device; compatibility is not guaranteed.
+- The 3DS now sends controller-state changes immediately and a keepalive every 250 ms while unchanged. Analog movement remains sampled and transmitted at up to 60 Hz.
+- Android keeps validating and acknowledging every accepted UDP packet, but skips HID reports whose encoded state is identical to the last report sent.
+- Keyboard mode avoids queuing identical effective button/Circle Pad states; press and release transitions and Key Mapper triggers remain transition-based.
+- The UDP receiver blocks while waiting for a datagram and is interrupted by closing its socket when stopped, instead of waking every 500 ms.
+- Diagnostics distinguishes controller-state changes from keepalive packets.
+
+## Optional hotspot integration
 
 For a phone-hotspot setup that does not use another Wi-Fi access point, [Shizuku-Next](https://github.com/rushiranpise/Shizuku-Next) documents an experimental **Start without Wi-Fi** method for Android 11–16. Its availability depends on the device and ROM. Shizuku-Next uses a different signing key, so uninstall the official Shizuku app or another Shizuku fork before switching.
 
