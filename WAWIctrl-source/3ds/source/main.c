@@ -1324,6 +1324,7 @@ static void draw_battery_indicator(bool forceRedraw) {
             percentText[1] = (char)('0' + (percent / 10u));
             percentText[2] = (char)('0' + (percent % 10u));
         } else {
+            percentText[1] = ' ';
             percentText[2] = (char)('0' + percent);
         }
     }
