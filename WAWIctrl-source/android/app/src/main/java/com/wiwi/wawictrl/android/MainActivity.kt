@@ -451,6 +451,7 @@ class MainActivity : Activity() {
 
         override fun onServiceDisconnected(name: ComponentName?) {
             val shouldFallback = hidBound && hidRemoteProcessController == null
+            resetHidReportDeduplication()
             hidService = null
             hidActive = false
             hidStarting = shouldFallback

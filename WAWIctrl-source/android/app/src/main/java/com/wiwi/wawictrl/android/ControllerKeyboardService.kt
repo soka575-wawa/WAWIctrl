@@ -121,6 +121,7 @@ class ControllerKeyboardService : InputMethodService() {
         mainHandler.post {
             keyMapperTriggerTracker.reset()
             releaseAllKeys()
+            resetQueuedKeyboardState()
         }
     }
 
@@ -130,6 +131,7 @@ class ControllerKeyboardService : InputMethodService() {
             keyMapperTriggerTracker.reset()
             releaseAllKeys()
             keyMapping = KeyboardMappingStore.load(this)
+            resetQueuedKeyboardState()
         }
     }
 
