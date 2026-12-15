@@ -1299,7 +1299,11 @@ static void print_ui_wrapped(int width, const char *text) {
     }
 }
 
-static void draw_battery_indicator(void) {
+static int lastBatteryDrawnPercent = -2;
+
+static void draw_battery_indicator(bool forceRedraw) {
+    if (!forceRedraw && lastBatteryDrawnPercent == batteryPercent) return;
+
     char percentText[8];
     if (batteryPercent >= 0) snprintf(percentText, sizeof(percentText), "%d%%", batteryPercent);
     else snprintf(percentText, sizeof(percentText), "--%%");
@@ -1316,6 +1320,7 @@ static void draw_battery_indicator(void) {
         ui_fill_rect(&topConsole, x + 3, y + 3, fillWidth, 6,
                      batteryPercent <= 15 ? UI_WARNING : UI_GOOD);
     }
+    lastBatteryDrawnPercent = batteryPercent;
 }
 
 static void draw_status(const char *localIp, const char *targetIp, int targetPort,
@@ -1324,11 +1329,13 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
                         unsigned long sent, unsigned long errors,
                         int lastError, const char *connectionStatus,
                         const char *statusMessage) {
+    const bool redrawTopBase = topUiNeedsRedraw;
     if (topUiNeedsRedraw) {
         ui_draw_top_base();
         memset(topUiCache, 0, sizeof(topUiCache));
         memset(topUiCacheStyle, 0, sizeof(topUiCacheStyle));
         topUiNeedsRedraw = false;
+        lastBatteryDrawnPercent = -2;
     }
 
     consoleSelect(&topConsole);
@@ -1337,7 +1344,7 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
 
     ui_set_text_style(UI_ACCENT, UI_PANEL_ALT);
     print_ui_line(48, "WAWIctrl for 3DS");
-    draw_battery_indicator();
+    draw_battery_indicator(redrawTopBase);
     ui_set_text_style(UI_MUTED, UI_PANEL_ALT);
     print_ui_line(48, "");
 
