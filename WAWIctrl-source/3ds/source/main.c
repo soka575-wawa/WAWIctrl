@@ -1329,19 +1329,21 @@ static void draw_battery_indicator(bool forceRedraw) {
         }
     }
 
-    /* Bateria en la esquina superior izquierda, debajo del titulo.
-     * El fondo que se limpia coincide exactamente con el panel de la cabecera.
+    /* Porcentaje y bateria en la esquina superior derecha:
+     * texto primero y el icono inmediatamente a su derecha.
      */
-    const int x = 12;
+    const int x = 366;
     const int y = 6;
     const int bodyWidth = 24;
     const UiColor outline = UI_TEXT_COLOR;
     const UiColor chargeColor =
         validPercent && batteryPercent <= 25 ? UI_WARNING : UI_GOOD;
 
-    ui_fill_rect(&topConsole, x, y, 27, 12, UI_PANEL_ALT);
+    /* El rectangulo de limpieza queda dentro del panel de cabecera (x=8..392). */
+    ui_fill_rect(&topConsole, 324, 3, 63, 16, UI_PANEL_ALT);
+    ui_print_label(&topConsole, 326, 8, 32, percentText, UI_TEXT_COLOR, UI_PANEL_ALT);
 
-    /* Contorno y terminal: dibujo por pixeles para evitar paneles solidos. */
+    /* Contorno y terminal: dibujo por pixeles, sin caja de fondo solida. */
     ui_fill_rect(&topConsole, x, y, bodyWidth, 1, outline);
     ui_fill_rect(&topConsole, x, y + 11, bodyWidth, 1, outline);
     ui_fill_rect(&topConsole, x, y, 1, 12, outline);
@@ -1351,9 +1353,6 @@ static void draw_battery_indicator(bool forceRedraw) {
     for (unsigned int i = 0; i < segmentCount; ++i) {
         ui_fill_rect(&topConsole, x + 3 + (int)i * 5, y + 3, 3, 6, chargeColor);
     }
-
-    /* La fila 2 de la consola centra el porcentaje con el cuerpo de 12 px. */
-    ui_print_label(&topConsole, 40, 8, 32, percentText, UI_TEXT_COLOR, UI_PANEL_ALT);
     lastBatteryDrawnPercent = batteryPercent;
 }
 
