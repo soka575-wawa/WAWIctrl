@@ -1329,19 +1329,20 @@ static void draw_battery_indicator(bool forceRedraw) {
         }
     }
 
-    /* Porcentaje y bateria en la esquina superior derecha:
-     * texto primero y el icono inmediatamente a su derecha.
+    /* Indicador abajo a la derecha, en el espacio libre bajo el panel de estado.
+     * Orden horizontal: porcentaje y, a su derecha, bateria.
+     * El texto ocupa cuatro celdas fijas y se centra verticalmente con el icono.
      */
-    const int x = 366;
-    const int y = 6;
+    const int x = 362;
+    const int y = 214;
     const int bodyWidth = 24;
     const UiColor outline = UI_TEXT_COLOR;
     const UiColor chargeColor =
         validPercent && batteryPercent <= 25 ? UI_WARNING : UI_GOOD;
 
-    /* El rectangulo de limpieza queda dentro del panel de cabecera (x=8..392). */
-    ui_fill_rect(&topConsole, 324, 3, 63, 16, UI_PANEL_ALT);
-    ui_print_label(&topConsole, 326, 8, 32, percentText, UI_TEXT_COLOR, UI_PANEL_ALT);
+    /* Limpia solo el area reservada con el mismo color del fondo, sin crear una caja. */
+    ui_fill_rect(&topConsole, 316, 210, 76, 20, UI_BACKGROUND);
+    ui_print_label(&topConsole, 320, 216, 32, percentText, UI_TEXT_COLOR, UI_BACKGROUND);
 
     /* Contorno y terminal: dibujo por pixeles, sin caja de fondo solida. */
     ui_fill_rect(&topConsole, x, y, bodyWidth, 1, outline);
@@ -1350,6 +1351,7 @@ static void draw_battery_indicator(bool forceRedraw) {
     ui_fill_rect(&topConsole, x + bodyWidth - 1, y, 1, 12, outline);
     ui_fill_rect(&topConsole, x + bodyWidth, y + 3, 3, 6, outline);
 
+    /* Cada carga representa un cuarto: 0%, 1-25%, 26-50%, 51-75%, 76-100%. */
     for (unsigned int i = 0; i < segmentCount; ++i) {
         ui_fill_rect(&topConsole, x + 3 + (int)i * 5, y + 3, 3, 6, chargeColor);
     }
