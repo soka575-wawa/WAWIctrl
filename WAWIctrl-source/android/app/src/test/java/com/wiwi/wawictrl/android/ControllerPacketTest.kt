@@ -97,6 +97,35 @@ class ControllerPacketTest {
     }
 
     @Test
+    fun semanticControllerStateIgnoresSequenceButDetectsInputChanges() {
+        val first = requireNotNull(ControllerPacket.decode(validV2Packet(), ControllerPacket.SIZE_V2))
+        val keepalive = requireNotNull(ControllerPacket.decode(
+            validV2Packet().also { it[7] = 1 }, ControllerPacket.SIZE_V2
+        ))
+        assertEquals(true, first.hasSameControllerState(keepalive))
+
+        val moved = requireNotNull(ControllerPacket.decode(
+            validV2Packet().also { it[13] = 1 }, ControllerPacket.SIZE_V2
+        ))
+        assertEquals(false, first.hasSameControllerState(moved))
+    }
+
+    @Test
+    fun keyboardStateIgnoresTouchTelemetryAndSequence() {
+        val firstBytes = validV2Packet().also { it[5] = 1; it[17] = 20; it[19] = 30 }
+        val movedTouchBytes = validV2Packet().also {
+            it[5] = 1
+            it[17] = 90
+            it[19] = 100
+            it[7] = 1
+        }
+        val first = requireNotNull(ControllerPacket.decode(firstBytes, firstBytes.size))
+        val movedTouch = requireNotNull(ControllerPacket.decode(movedTouchBytes, movedTouchBytes.size))
+        assertEquals(true, first.hasSameKeyboardInput(movedTouch))
+        assertEquals(false, first.hasSameControllerState(movedTouch))
+    }
+
+    @Test
     fun rejectsMismatchedV1AndV2Lengths() {
         val oversizedV1 = validPacket().copyOf(ControllerPacket.SIZE_V2)
         assertNull(ControllerPacket.decode(oversizedV1, oversizedV1.size))

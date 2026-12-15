@@ -80,6 +80,19 @@ class ControllerDiagnosticsTest {
     }
 
     @Test
+    fun separatesControllerStateChangesFromKeepalivePackets() {
+        ControllerDiagnostics.receiverStarted(4950)
+        ControllerDiagnostics.recordAcceptedPacket("sender:40000", packet(1), 100)
+        ControllerDiagnostics.recordAcceptedPacket("sender:40000", packet(2), 350)
+        ControllerDiagnostics.recordAcceptedPacket("sender:40000", packet(3, x = 25), 600)
+
+        val snapshot = ControllerDiagnostics.snapshot(650)
+        assertEquals(3L, snapshot.validPackets)
+        assertEquals(2L, snapshot.stateChanges)
+        assertEquals(1L, snapshot.maintenancePackets)
+    }
+
+    @Test
     fun preservesReceiverErrorUntilReceiverIsExplicitlyStopped() {
         ControllerDiagnostics.receiverStarted(4950)
         ControllerDiagnostics.receiverFailed("No se pudo abrir UDP 4950: Address already in use")

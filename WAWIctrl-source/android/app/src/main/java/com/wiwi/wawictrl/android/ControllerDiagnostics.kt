@@ -14,6 +14,8 @@ internal object ControllerDiagnostics {
         val receiverPort: Int,
         val receiverError: String?,
         val validPackets: Long,
+        val stateChanges: Long,
+        val maintenancePackets: Long,
         val invalidPackets: Long,
         val stalePackets: Long,
         val estimatedLostPackets: Long,
@@ -48,6 +50,9 @@ internal object ControllerDiagnostics {
     private var receiverPort = 4950
     private var lastReceiverError: String? = null
     private var validPackets = 0L
+    private var stateChanges = 0L
+    private var maintenancePackets = 0L
+    private var previousControlPacket: ControllerPacket? = null
     private var invalidPackets = 0L
     private var stalePackets = 0L
     private var estimatedLostPackets = 0L
@@ -73,6 +78,7 @@ internal object ControllerDiagnostics {
         lastPacketAtMs = 0L
         previousSequence = null
         previousSender = null
+        previousControlPacket = null
         lastSequence = null
         packetTimes.clear()
         intervalSamples.clear()
@@ -102,6 +108,7 @@ internal object ControllerDiagnostics {
 
         if (isNewSession) {
             previousSequence = null
+            previousControlPacket = null
             intervalSamples.clear()
         } else {
             val previous = previousSequence
@@ -114,6 +121,14 @@ internal object ControllerDiagnostics {
             intervalSamples.addLast(interval)
             while (intervalSamples.size > MAX_INTERVAL_SAMPLES) intervalSamples.removeFirst()
         }
+
+        val previousControls = previousControlPacket
+        if (previousControls == null || !packet.hasSameControllerState(previousControls)) {
+            stateChanges++
+        } else {
+            maintenancePackets++
+        }
+        previousControlPacket = packet
 
         previousSender = sender
         previousSequence = packet.sequence
@@ -175,6 +190,8 @@ internal object ControllerDiagnostics {
             receiverPort = receiverPort,
             receiverError = lastReceiverError,
             validPackets = validPackets,
+            stateChanges = stateChanges,
+            maintenancePackets = maintenancePackets,
             invalidPackets = invalidPackets,
             stalePackets = stalePackets,
             estimatedLostPackets = estimatedLostPackets,
@@ -212,6 +229,9 @@ internal object ControllerDiagnostics {
         receiverPort = 4950
         lastReceiverError = null
         validPackets = 0L
+        stateChanges = 0L
+        maintenancePackets = 0L
+        previousControlPacket = null
         invalidPackets = 0L
         stalePackets = 0L
         estimatedLostPackets = 0L

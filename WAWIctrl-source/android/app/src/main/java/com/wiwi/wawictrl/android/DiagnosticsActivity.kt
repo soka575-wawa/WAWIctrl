@@ -183,6 +183,8 @@ class DiagnosticsActivity : Activity() {
         networkValue.text = listOf(
             "${t("Puerto UDP", "UDP port")}: ${snapshot.receiverPort}",
             "${t("Paquetes válidos", "Valid packets")}: ${snapshot.validPackets}",
+            "${t("Cambios de estado", "State changes")}: ${snapshot.stateChanges}",
+            "${t("Mantenimientos", "Keepalive packets")}: ${snapshot.maintenancePackets}",
             "${t("Paquetes inválidos", "Invalid packets")}: ${snapshot.invalidPackets}",
             "${t("Paquetes antiguos", "Stale packets")}: ${snapshot.stalePackets}",
             "${t("Pérdida estimada", "Estimated loss")}: ${snapshot.estimatedLostPackets} ($loss%)",
@@ -280,6 +282,8 @@ class DiagnosticsActivity : Activity() {
             "3DS connected: ${snapshot.connected}",
             "UDP port: ${snapshot.receiverPort}",
             "Valid packets: ${snapshot.validPackets}",
+            "Controller state changes: ${snapshot.stateChanges}",
+            "Keepalive packets: ${snapshot.maintenancePackets}",
             "Invalid packets: ${snapshot.invalidPackets}",
             "Stale packets: ${snapshot.stalePackets}",
             "Estimated lost packets: ${snapshot.estimatedLostPackets} ($loss%)",
