@@ -10,14 +10,9 @@ static const TouchLayoutControl *find_control(
     const TouchLayout *layout,
     uint8_t id
 ) {
-    if (!layout) return NULL;
-
-    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
-        if (layout->controls[i].id == id) {
-            return &layout->controls[i];
-        }
-    }
-    return NULL;
+    if (!layout || id >= TOUCH_LAYOUT_CONTROL_COUNT) return NULL;
+    const TouchLayoutControl *control = &layout->controls[id];
+    return control->id == id ? control : NULL;
 }
 
 

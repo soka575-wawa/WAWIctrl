@@ -4,7 +4,7 @@ Nintendo 3DS homebrew that samples the console's physical controls and sends the
 
 ## Features
 
-- Sends the `3DCP` v2 packet format at approximately one packet per frame (up to about 60 packets per second).
+- Sends `3DCP` v2 packets immediately when controller state changes (up to about 60 packets per second during analog movement) and a 250 ms keepalive while unchanged.
 - Receives `3DCA` v1 acknowledgements from Android and displays receiver connectivity. Android remains backward-compatible with v1 input packets.
 - Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, analog/digital L2/R2, L3/R3, macro buttons and touchscreen coordinates.
 - Saves receiver IP, UDP port, language and shortcut combinations on the SD card.
