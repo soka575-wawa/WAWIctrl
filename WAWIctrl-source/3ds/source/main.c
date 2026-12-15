@@ -777,16 +777,21 @@ static uint32_t map_buttons(u32 held) {
     return result;
 }
 
-/* Formato exacto de 20 bytes (big-endian):
+/* Formato exacto de 26 bytes 3DCP v2 (big-endian):
  * 0..3  "3DCP" (identificador)
- * 4     version del protocolo (1)
- * 5     flags: bit 0 = pantalla tactil activa
+ * 4     version del protocolo (2)
+ * 5     flags: bit 0 touch activo; bits 1/2 modo digital L2/R2;
+ *        bits 3/4 L2/R2 pulsados en modo digital
  * 6..7  numero de secuencia (uint16)
  * 8..11 botones (uint32)
  * 12..13 Circle Pad X (int16)
  * 14..15 Circle Pad Y (int16)
  * 16..17 Touch X (uint16)
  * 18..19 Touch Y (uint16)
+ * 20..21 Right Stick X (int16)
+ * 22..23 Right Stick Y (int16)
+ * 24    presion analogica L2 (uint8)
+ * 25    presion analogica R2 (uint8)
  */
 static void build_packet(uint8_t packet[PACKET_SIZE], uint16_t sequence,
                          uint32_t buttons, int16_t circleX, int16_t circleY,
@@ -1304,22 +1309,50 @@ static int lastBatteryDrawnPercent = -2;
 static void draw_battery_indicator(bool forceRedraw) {
     if (!forceRedraw && lastBatteryDrawnPercent == batteryPercent) return;
 
-    char percentText[8];
-    if (batteryPercent >= 0) snprintf(percentText, sizeof(percentText), "%d%%", batteryPercent);
-    else snprintf(percentText, sizeof(percentText), "--%%");
+    /* Mantiene cuatro caracteres para que 9%, 99% y 100% no desplacen el icono. */
+    char percentText[5] = " --%";
+    unsigned int segmentCount = 0;
+    const bool validPercent = batteryPercent >= 0 && batteryPercent <= 100;
 
-    /* Clear the reserved text area so a change such as 100% -> 99% leaves no stale glyphs. */
-    ui_fill_rect(&topConsole, 304, 3, 48, 16, UI_PANEL_ALT);
-    ui_print_label(&topConsole, 306, 6, 40, percentText, UI_TEXT_COLOR, UI_PANEL_ALT);
-    const int x = 354, y = 5;
-    ui_draw_panel(&topConsole, x, y, 27, 12, UI_PANEL, UI_BORDER);
-    ui_fill_rect(&topConsole, x + 27, y + 3, 3, 6, UI_BORDER);
-    if (batteryPercent > 0) {
-        int fillWidth = (20 * batteryPercent) / 100;
-        if (fillWidth < 1) fillWidth = 1;
-        ui_fill_rect(&topConsole, x + 3, y + 3, fillWidth, 6,
-                     batteryPercent <= 15 ? UI_WARNING : UI_GOOD);
+    if (validPercent) {
+        const unsigned int percent = (unsigned int)batteryPercent;
+        /* 1-25: 1 barra; 26-50: 2; 51-75: 3; 76-100: 4. */
+        segmentCount = (percent + 24u) / 25u;
+        if (percent == 100u) {
+            memcpy(percentText, "100%", sizeof(percentText));
+        } else if (percent >= 10u) {
+            percentText[1] = (char)('0' + (percent / 10u));
+            percentText[2] = (char)('0' + (percent % 10u));
+        } else {
+            percentText[2] = (char)('0' + percent);
+        }
     }
+
+    /* Bateria en la esquina superior izquierda, debajo del titulo.
+     * El fondo que se limpia coincide exactamente con el panel de la cabecera.
+     */
+    const int x = 12;
+    const int y = 6;
+    const int bodyWidth = 24;
+    const UiColor outline = UI_TEXT_COLOR;
+    const UiColor chargeColor =
+        validPercent && batteryPercent <= 25 ? UI_WARNING : UI_GOOD;
+
+    ui_fill_rect(&topConsole, x, y, 27, 12, UI_PANEL_ALT);
+
+    /* Contorno y terminal: dibujo por pixeles para evitar paneles solidos. */
+    ui_fill_rect(&topConsole, x, y, bodyWidth, 1, outline);
+    ui_fill_rect(&topConsole, x, y + 11, bodyWidth, 1, outline);
+    ui_fill_rect(&topConsole, x, y, 1, 12, outline);
+    ui_fill_rect(&topConsole, x + bodyWidth - 1, y, 1, 12, outline);
+    ui_fill_rect(&topConsole, x + bodyWidth, y + 3, 3, 6, outline);
+
+    for (unsigned int i = 0; i < segmentCount; ++i) {
+        ui_fill_rect(&topConsole, x + 3 + (int)i * 5, y + 3, 3, 6, chargeColor);
+    }
+
+    /* La fila 2 de la consola centra el porcentaje con el cuerpo de 12 px. */
+    ui_print_label(&topConsole, 40, 8, 32, percentText, UI_TEXT_COLOR, UI_PANEL_ALT);
     lastBatteryDrawnPercent = batteryPercent;
 }
 
@@ -1344,9 +1377,9 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
 
     ui_set_text_style(UI_ACCENT, UI_PANEL_ALT);
     print_ui_line(48, "WAWIctrl for 3DS");
-    draw_battery_indicator(redrawTopBase);
     ui_set_text_style(UI_MUTED, UI_PANEL_ALT);
     print_ui_line(48, "");
+    draw_battery_indicator(redrawTopBase);
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
     print_ui_line(48, "RED Y RECEPTOR");

@@ -100,4 +100,4 @@ A desktop can be used to verify the 3DS network packet stream:
 python3 tools/udp_receiver.py --port 4950
 ```
 
-It prints decoded inputs and sends the same `3DCA` acknowledgements as the Android receiver.
+The diagnostic receiver accepts both legacy `3DCP` v1 and current v2 packets, displays the extra right-stick and trigger fields in v2, and sends the same `3DCA` acknowledgements as the Android receiver.
