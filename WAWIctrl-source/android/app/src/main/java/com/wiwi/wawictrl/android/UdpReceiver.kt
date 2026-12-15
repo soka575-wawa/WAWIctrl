@@ -5,7 +5,6 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.SocketException
-import java.net.SocketTimeoutException
 
 /** Single-owner UDP receiver with sequence filtering and a bounded stop path. */
 class UdpReceiver(
@@ -47,7 +46,6 @@ class UdpReceiver(
             localSocket = DatagramSocket(null)
             localSocket.reuseAddress = false
             localSocket.bind(InetSocketAddress("0.0.0.0", port))
-            localSocket.soTimeout = 500
             socket = localSocket
             ControllerDiagnostics.receiverListening(port)
             onListening()
@@ -92,8 +90,6 @@ class UdpReceiver(
                     }
 
                     onPacket(source, decoded)
-                } catch (_: SocketTimeoutException) {
-                    // Periodic wake-up lets stop() terminate promptly.
                 } catch (e: SocketException) {
                     if (running) {
                         val message = "Error del socket: ${e.message ?: "desconocido"}"

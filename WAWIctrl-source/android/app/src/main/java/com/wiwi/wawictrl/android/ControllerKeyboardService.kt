@@ -21,6 +21,8 @@ import kotlin.math.roundToInt
  */
 class ControllerKeyboardService : InputMethodService() {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val dispatchLock = Any()
+    private var lastQueuedKeyboardPacket: ControllerPacket? = null
     private val heldKeys = linkedMapOf<Int, Long>()
     private val keyMapperTriggerTracker = KeyMapperTriggerTracker()
     private var keyMapping: Map<String, Int> = emptyMap()
@@ -44,10 +46,12 @@ class ControllerKeyboardService : InputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
+        resetQueuedKeyboardState()
         KeyboardInputBridge.setInputConnectionAvailable(currentInputConnection != null)
     }
 
     override fun onFinishInput() {
+        resetQueuedKeyboardState()
         keyMapperTriggerTracker.reset()
         releaseAllKeys()
         KeyboardInputBridge.setInputConnectionAvailable(false)
@@ -56,12 +60,14 @@ class ControllerKeyboardService : InputMethodService() {
 
     override fun onFinishInputView(finishingInput: Boolean) {
         // Do not leave a movement key held when Android hides or switches the IME.
+        resetQueuedKeyboardState()
         keyMapperTriggerTracker.reset()
         releaseAllKeys()
         super.onFinishInputView(finishingInput)
     }
 
     override fun onDestroy() {
+        resetQueuedKeyboardState()
         keyMapperTriggerTracker.reset()
         releaseAllKeys()
         KeyboardInputBridge.detach(this)
@@ -69,8 +75,22 @@ class ControllerKeyboardService : InputMethodService() {
     }
 
     fun dispatchPacket(packet: ControllerPacket) {
-        // Preserve every press/release transition; the 3DS sends a bounded ~60 Hz stream.
-        mainHandler.post { processPacket(packet) }
+        val shouldQueue = synchronized(dispatchLock) {
+            val previous = lastQueuedKeyboardPacket
+            if (previous != null && packet.hasSameKeyboardInput(previous)) {
+                false
+            } else {
+                lastQueuedKeyboardPacket = packet
+                true
+            }
+        }
+        if (shouldQueue) mainHandler.post { processPacket(packet) }
+    }
+
+    private fun resetQueuedKeyboardState() {
+        synchronized(dispatchLock) {
+            lastQueuedKeyboardPacket = null
+        }
     }
 
     private fun processPacket(packet: ControllerPacket) {
@@ -97,6 +117,7 @@ class ControllerKeyboardService : InputMethodService() {
     }
 
     fun releaseAllFromBridge() {
+        resetQueuedKeyboardState()
         mainHandler.post {
             keyMapperTriggerTracker.reset()
             releaseAllKeys()
@@ -104,6 +125,7 @@ class ControllerKeyboardService : InputMethodService() {
     }
 
     fun reloadMappingFromBridge() {
+        resetQueuedKeyboardState()
         mainHandler.post {
             keyMapperTriggerTracker.reset()
             releaseAllKeys()

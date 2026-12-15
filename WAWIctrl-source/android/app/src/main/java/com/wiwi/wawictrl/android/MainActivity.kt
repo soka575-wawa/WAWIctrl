@@ -325,6 +325,7 @@ class MainActivity : Activity() {
 
     private val indicators = linkedMapOf<String, TextView>()
     private var receiver: UdpReceiver? = null
+    private var lastSentHidReport: ByteArray? = null
     @Volatile private var packetCount = 0L
     private var invalidCount = 0L
     private var staleCount = 0L
@@ -1450,12 +1451,18 @@ class MainActivity : Activity() {
         })
     }
 
+    @Synchronized
+    private fun resetHidReportDeduplication() {
+        lastSentHidReport = null
+    }
+
     private fun toggleHidController() {
         if (controlMode != ControlMode.GAMEPAD) return
         if (hidActive || hidStarting || hidBound) {
             stopHidController()
             return
         }
+        resetHidReportDeduplication()
         hidStarting = true
         setHidStatus("COMPROBANDO SHIZUKU…", muted = true)
         if (!Shizuku.pingBinder()) {
@@ -1504,6 +1511,7 @@ class MainActivity : Activity() {
     private fun startRemoteProcessFallback(reason: String) {
         mainHandler.removeCallbacks(hidUserServiceBindTimeout)
         if (hidRemoteProcessController != null) return
+        resetHidReportDeduplication()
 
         if (!Shizuku.pingBinder()) {
             stopHidController("SHIZUKU: se perdió la conexión antes del proceso remoto.")
@@ -1559,14 +1567,18 @@ class MainActivity : Activity() {
         }, "3DS-HID-RemoteProcess").start()
     }
 
+    @Synchronized
     private fun sendHidReport(report: ByteArray) {
         if (!hidActive) return
+        if (lastSentHidReport?.contentEquals(report) == true) return
 
         val remoteProcess = hidRemoteProcessController
         if (remoteProcess != null) {
             try {
                 remoteProcess.sendReport(report)
+                lastSentHidReport = report.copyOf()
             } catch (e: Exception) {
+                lastSentHidReport = null
                 runOnUiThread {
                     stopHidController("HID: se perdió el proceso remoto: ${e.message ?: e.javaClass.simpleName}")
                 }
@@ -1577,7 +1589,9 @@ class MainActivity : Activity() {
         val remote = hidService ?: return
         try {
             remote.sendReport(report)
+            lastSentHidReport = report.copyOf()
         } catch (_: RemoteException) {
+            lastSentHidReport = null
             hidActive = false
             runOnUiThread {
                 hidService = null
@@ -1589,11 +1603,13 @@ class MainActivity : Activity() {
                 }
             }
         } catch (_: Exception) {
+            lastSentHidReport = null
             // The connection/status callback reports the failure; avoid interrupting UDP reception.
         }
     }
 
     private fun stopHidController(finalStatus: String = "MANDO VIRTUAL DETENIDO") {
+        resetHidReportDeduplication()
         ControllerDiagnostics.setHidBackend("No activo")
         ControllerDiagnostics.setHidRecognized(false)
         hidStarting = false
@@ -1628,6 +1644,7 @@ class MainActivity : Activity() {
     }
 
     private fun cleanupHidController() {
+        resetHidReportDeduplication()
         ControllerDiagnostics.setHidBackend("No activo")
         ControllerDiagnostics.setHidRecognized(false)
         hidWaitingForDevice = false
@@ -1685,6 +1702,7 @@ class MainActivity : Activity() {
         ControllerDiagnostics.setHidRecognized(true)
         hidWaitingForDevice = false
         hidStarting = false
+        resetHidReportDeduplication()
         hidActive = true
         mainHandler.removeCallbacks(hidRegistrationTimeout)
         if (::hidButton.isInitialized) hidButton.text = tr("DETENER MANDO VIRTUAL")
