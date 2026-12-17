@@ -137,6 +137,20 @@ Linux virtual gamepad and keyboard output use `/dev/uinput`; the user account ne
 
 The desktop source, Windows/Linux build scripts, tests and platform requirements are documented in [WAWIctrl Desktop](WAWIctrl-source/desktop/README.md) and [BUILD.txt](WAWIctrl-source/desktop/BUILD.txt). Build the executable on its target operating system; PyInstaller does not cross-compile Windows and Linux applications.
 
+## Automated tests and builds
+
+GitHub Actions validates each push to `main` and `development`, and pull requests. The workflows also build platform artifacts automatically:
+
+| Platform | Checks and output |
+| --- | --- |
+| Android | IME manifest guard, unit tests, lint, debug APK and unsigned release APK |
+| Nintendo 3DS | UDP diagnostic tests, Python syntax checks, native `.3dsx`, `.smdh` and `.cia` builds |
+| Windows and Linux PC | Desktop unit tests, GUI smoke tests, syntax checks and one-file executable for each OS |
+
+Open the repository's **Actions** tab, select the successful workflow run and download its artifacts. Build artifacts are retained for 14 days. The Android debug APK is signed with Gradle's debug key and is intended for testing; the release APK produced by CI is **unsigned**. A distributable release-signed APK still requires the maintainer's signing keystore and credentials, which must remain private and be configured as GitHub Actions secrets. CI checks and builds cannot replace testing on real Android devices or a physical 3DS.
+
+The `development` branch is the integration branch for the next update. Keep `main` as the stable release branch; make changes on `development` and use pull requests for review before any future release merge.
+
 ## License and development
 
 WAWIctrl is licensed under **GNU GPL-3.0-or-later**; see [`LICENSE`](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
