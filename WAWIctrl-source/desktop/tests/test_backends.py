@@ -3,7 +3,7 @@ import sys
 import types
 import unittest
 from unittest.mock import Mock, patch
-from wawictrl_desktop.backends import LinuxGamepadBackend, WindowsGamepadBackend, normalize_axis
+from wawictrl_desktop.backends import KeyboardBackend, LinuxGamepadBackend, WindowsGamepadBackend, normalize_axis
 from wawictrl_desktop.protocol import ControllerPacket
 
 
