@@ -1,8 +1,8 @@
-name: Desktop receiver CI
+name: Desktop CI
 
 on:
   push:
-    branches: [main, "workbench/**"]
+    branches: [main, development]
     paths:
       - "WAWIctrl-source/desktop/**"
       - ".github/workflows/desktop.yml"
@@ -13,46 +13,68 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: desktop-${{ github.workflow }}-${{ github.ref }}
+  group: desktop-ci-\${{ github.workflow }}-\${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  desktop-tests:
-    name: Desktop protocol and mapping tests (${{ matrix.os }})
+  desktop:
+    name: Desktop tests and build (\${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: \${{ matrix.os }}
     defaults:
       run:
         working-directory: WAWIctrl-source/desktop
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+
       - name: Install Qt runtime libraries (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libegl1 libgl1 libdbus-1-3 libxkbcommon-x11-0 libxcb-cursor0
+
       - name: Install desktop package and test dependencies
         env:
           VGAMEPAD_SKIP_VIGEMBUS_INSTALL: "true"
-        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev]"
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
       - name: Run desktop unit tests
+        env:
+          VGAMEPAD_SKIP_VIGEMBUS_INSTALL: "true"
         run: python -m unittest discover -s tests -v
-      - name: Build GUI in offscreen mode
+
+      - name: Run GUI smoke tests
         env:
           QT_QPA_PLATFORM: offscreen
+          VGAMEPAD_SKIP_VIGEMBUS_INSTALL: "true"
         run: python -m unittest discover -s tests -p test_gui_smoke.py -v
+
       - name: Check Python syntax
         run: python -m compileall -q src tests
-      - name: Build one-file executable for this runner OS
+
+      - name: Build one-file executable
+        env:
+          VGAMEPAD_SKIP_VIGEMBUS_INSTALL: "true"
         run: python build.py
+
+      - name: Upload Windows/Linux executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: wawictrl-desktop-\${{ runner.os }}-\${{ github.sha }}
+          path: WAWIctrlDesktop*
+          if-no-files-found: error
+          retention-days: 14
