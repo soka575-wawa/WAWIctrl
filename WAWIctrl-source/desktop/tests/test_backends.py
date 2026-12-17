@@ -1,7 +1,8 @@
+import ctypes
 import sys
 import types
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from wawictrl_desktop.backends import LinuxGamepadBackend, WindowsGamepadBackend, normalize_axis
 from wawictrl_desktop.protocol import ControllerPacket
 
@@ -130,6 +131,32 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             self.assertIn(("left_trigger", {"value": 91}), backend.pad.calls)
             self.assertIn(("right_trigger", {"value": 124}), backend.pad.calls)
             backend.close()
+
+
+@unittest.skipUnless(sys.platform == "win32", "Win32 SendInput API only")
+class WindowsKeyboardBackendTests(unittest.TestCase):
+    def test_sendinput_uses_correct_structure_size_without_injecting_keys(self):
+        send_input = Mock(return_value=1)
+        fake_user32 = types.SimpleNamespace(SendInput=send_input)
+        backend = KeyboardBackend.__new__(KeyboardBackend)
+
+        with patch("ctypes.WinDLL", return_value=fake_user32):
+            backend._init_windows()
+            self.assertEqual(backend._resolve_windows("A"), ord("A"))
+            self.assertEqual(backend._resolve_windows("ENTER"), 0x0D)
+            self.assertEqual(backend._resolve_windows("F24"), 0x87)
+            self.assertEqual(backend._tokens("CTRL+ALT+1"), ["CTRL", "ALT", "1"])
+            backend._send_windows(backend._resolve_windows("A"), down=True)
+            backend._send_windows(backend._resolve_windows("A"), down=False)
+
+        expected_size = 40 if ctypes.sizeof(ctypes.c_void_p) == 8 else 28
+        self.assertEqual(ctypes.sizeof(backend._INPUT), expected_size)
+        self.assertEqual(send_input.call_count, 2)
+        for call in send_input.call_args_list:
+            self.assertEqual(call.args[0], 1)
+            self.assertEqual(call.args[2], expected_size)
+
+
 
 
 if __name__ == "__main__":
