@@ -4,9 +4,9 @@ from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
 
-from wawictrl_desktop.settings import defaults
+from wawictrl_desktop.settings import PALETTES, defaults
 from wawictrl_desktop import window as window_module
 
 
@@ -58,6 +58,16 @@ class GuiSmokeTests(unittest.TestCase):
                 self.assertEqual(view.nav_buttons[0].text(), "Conexión")
                 self.assertEqual(view.theme_form_label.text(), "Paleta de colores")
                 self.assertGreaterEqual(view.mapping_table.cellWidget(0, 1).minimumHeight(), 36)
+
+                view.theme_combo.setCurrentIndex(1)
+                self.assertIn(PALETTES["Azul"]["background"], view.styleSheet())
+                with patch.object(
+                    window_module.QMessageBox, "question",
+                    return_value=QMessageBox.Yes,
+                ), patch.object(window_module.QMessageBox, "information"):
+                    view._reset_settings()
+                self.assertEqual(view.data["theme"], "Violeta")
+                self.assertIn(PALETTES["Violeta"]["background"], view.styleSheet())
             finally:
                 view.close()
                 self.app.processEvents()

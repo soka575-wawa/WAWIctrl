@@ -75,11 +75,36 @@ class SettingsStore:
         if self.path.exists():
             try:
                 stored = json.loads(self.path.read_text(encoding="utf-8"))
+                if not isinstance(stored, dict):
+                    raise ValueError("The settings root must be a JSON object.")
+
                 base = defaults()
                 base.update({k: v for k, v in stored.items() if k in base})
-                base["keyboard_mapping"] = {**DEFAULT_KEY_MAP, **stored.get("keyboard_mapping", {})}
-                base["macro_mapping"] = {**DEFAULT_MACRO_MAP, **stored.get("macro_mapping", {})}
-                base["profiles"] = {**base["profiles"], **stored.get("profiles", {})}
+
+                keyboard = stored.get("keyboard_mapping")
+                if not isinstance(keyboard, dict):
+                    keyboard = {}
+                base["keyboard_mapping"] = {
+                    key: str(keyboard.get(key, value)) for key, value in DEFAULT_KEY_MAP.items()
+                }
+
+                macros = stored.get("macro_mapping")
+                if not isinstance(macros, dict):
+                    macros = {}
+                base["macro_mapping"] = {
+                    key: str(macros.get(key, value)) for key, value in DEFAULT_MACRO_MAP.items()
+                }
+
+                profiles = stored.get("profiles")
+                if not isinstance(profiles, dict):
+                    profiles = {}
+                base["profiles"] = {
+                    slot: profile if isinstance(profile, dict) else None
+                    for slot, profile in base["profiles"].items()
+                }
+                for slot in ("1", "2", "3"):
+                    profile = profiles.get(slot)
+                    base["profiles"][slot] = profile if isinstance(profile, dict) else None
                 if base["language"] not in ("es", "en"):
                     base["language"] = "es"
                 if base["theme"] not in PALETTES:
@@ -121,11 +146,28 @@ class SettingsStore:
         if slot not in (1, 2, 3):
             raise ValueError("Profile slot must be 1, 2 or 3")
         profile = self.data["profiles"].get(str(slot))
-        if not profile:
+        if not isinstance(profile, dict):
             return False
-        self.data["keyboard_mapping"] = {**DEFAULT_KEY_MAP, **profile.get("keyboard_mapping", {})}
-        self.data["macro_mapping"] = {**DEFAULT_MACRO_MAP, **profile.get("macro_mapping", {})}
-        self.data["deadzone"] = min(50, max(0, int(profile.get("deadzone", 8))))
-        self.data["sensitivity"] = min(150, max(50, int(profile.get("sensitivity", 100))))
+
+        keyboard = profile.get("keyboard_mapping")
+        if not isinstance(keyboard, dict):
+            keyboard = {}
+        macros = profile.get("macro_mapping")
+        if not isinstance(macros, dict):
+            macros = {}
+
+        self.data["keyboard_mapping"] = {
+            key: str(keyboard.get(key, value)) for key, value in DEFAULT_KEY_MAP.items()
+        }
+        self.data["macro_mapping"] = {
+            key: str(macros.get(key, value)) for key, value in DEFAULT_MACRO_MAP.items()
+        }
+        try:
+            deadzone = int(profile.get("deadzone", 8))
+            sensitivity = int(profile.get("sensitivity", 100))
+        except (TypeError, ValueError):
+            deadzone, sensitivity = 8, 100
+        self.data["deadzone"] = min(50, max(0, deadzone))
+        self.data["sensitivity"] = min(150, max(50, sensitivity))
         self.save()
         return True
