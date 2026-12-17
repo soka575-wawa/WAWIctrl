@@ -4,7 +4,7 @@
 
 - Android: moved UDP socket ownership to a sticky foreground service so reception can survive Activity destruction and be restored after service recreation.
 - Android: added Wi-Fi transport monitoring, socket rebinding with exponential backoff, ACK-send error capture, and expanded copyable diagnostics with recent events and process/service/socket uptime.
-- 3DS: added periodic local-IP checks, automatic UDP socket recreation after recoverable network errors or IP changes, and numeric/error-detail reporting.
+- 3DS: added periodic local-IP checks, automatic UDP socket recreation after recoverable network errors or IP changes, and numeric/error-detail reporting. A bounded event log is written to /3ds/WAWIctrl/network.log; the UI no longer displays send totals.
 - Preserved the 1.3 input sampling, change-triggered UDP transmission, 250 ms idle keepalive, nonblocking ACK polling, and throttled UI refresh.
 
 

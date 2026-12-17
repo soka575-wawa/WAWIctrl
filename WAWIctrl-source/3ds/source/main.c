@@ -42,6 +42,7 @@
 #define TOUCH_LAYOUT_FILE CONFIG_DIR "/layout.txt"
 #define THEME_CONFIG_FILE CONFIG_DIR "/theme.txt"
 #define BRIGHTNESS_CONFIG_FILE CONFIG_DIR "/brightness.txt"
+#define NETWORK_LOG_FILE CONFIG_DIR "/network.log"
 #define COMBO_KEY_MASK (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_START | KEY_SELECT | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT)
 
 /* Bits del protocolo propio. No dependen de los valores internos de libctru. */
@@ -111,6 +112,7 @@ static unsigned long socketRecoveryCount = 0;
 static int lastSocketRecoveryError = 0;
 static int lastNetworkInfoError = 0;
 static bool networkInfoAvailable = false;
+static int lastLoggedSendError = 0;
 
 #define RECENT_ENDPOINT_COUNT 5
 #define RECENT_ENDPOINT_FILE CONFIG_DIR "/recent_endpoints.txt"
@@ -1030,6 +1032,29 @@ static void enter_gamepad_mode(char statusMessage[96]) {
     (void)set_screen_power(false, false, statusMessage);
 }
 
+static void log_network_event(const char *event, int code, const char *detail) {
+    ensure_config_dir();
+
+    struct stat fileInfo;
+    if (stat(NETWORK_LOG_FILE, &fileInfo) == 0 && fileInfo.st_size >= 32768) {
+        FILE *resetFile = fopen(NETWORK_LOG_FILE, "w");
+        if (resetFile) {
+            fprintf(resetFile, "WAWIctrl network diagnostics log (rotated)\n");
+            fclose(resetFile);
+        }
+    }
+
+    FILE *file = fopen(NETWORK_LOG_FILE, "a");
+    if (!file) return;
+
+    fprintf(file, "%llu ms | %s | code=%d | %s\n",
+            (unsigned long long)osGetTime(),
+            event ? event : "Network event",
+            code,
+            detail ? detail : "-");
+    fclose(file);
+}
+
 static bool open_udp_socket(void) {
     int newSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (newSocket < 0) {
@@ -1142,6 +1167,9 @@ static bool initialize_network(struct sockaddr_in *destination,
     bool addressChanged = false;
     if (!refresh_local_network_info(localIp, &addressChanged)) {
         snprintf(localIp, INET_ADDRSTRLEN, UI_TEXT("no disponible", "unavailable"));
+        log_network_event("No se obtuvo IP local al iniciar", lastNetworkInfoError, "SOCU_GetIPInfo");
+    } else {
+        log_network_event("Red local inicializada", 0, "SOCU_GetIPInfo OK");
     }
     lastNetworkInfoPollMs = osGetTime();
 
@@ -1150,9 +1178,11 @@ static bool initialize_network(struct sockaddr_in *destination,
         printf(UI_TEXT("ERROR al crear/configurar socket: %d\n%s\n",
                        "Socket creation/configuration error: %d\n%s\n"),
                socketError, strerror(socketError));
+        log_network_event("Fallo al crear socket UDP", socketError, strerror(socketError));
         return false;
     }
 
+    log_network_event("Socket UDP inicializado", 0, "socket ready");
     memset(destination, 0, sizeof(*destination));
     destination->sin_family = AF_INET;
     destination->sin_port = htons((uint16_t)targetPort);
@@ -1450,7 +1480,6 @@ static void draw_battery_indicator(bool forceRedraw) {
 static void draw_status(const char *localIp, const char *targetIp, int targetPort,
                         uint32_t buttons, int16_t circleX, int16_t circleY,
                         bool touchActive, uint16_t touchX, uint16_t touchY,
-                        unsigned long sent, unsigned long errors,
                         int lastError, const char *connectionStatus,
                         const char *statusMessage) {
     const bool redrawTopBase = topUiNeedsRedraw;
@@ -1486,7 +1515,6 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
     print_ui_line(48, "TRAFICO");
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
-    print_ui_line(48, "PAQUETES: %lu       ERRORES: %lu", sent, errors);
     print_ui_line(48, "FRECUENCIA: HASTA 60 Hz  RECEPTOR: %s",
                   receiverConnected ? "OK" : UI_TEXT("ESPERANDO", "WAITING"));
     print_ui_line(48, "ULTIMO ERROR: %s [%d]",
@@ -1498,6 +1526,7 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
     print_ui_line(48, "ERROR RECUPERACION: %s [%d]",
                    lastSocketRecoveryError ? strerror(lastSocketRecoveryError) : "NINGUNO",
                    lastSocketRecoveryError);
+    print_ui_line(48, "LOG: /3ds/WAWIctrl/network.log");
 
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
     print_ui_line(48, "");
@@ -2423,8 +2452,6 @@ int main(int argc, char **argv) {
     }
 
     uint16_t sequence = 0;
-    unsigned long sentPackets = 0;
-    unsigned long sendErrors = 0;
     int lastError = 0;
     unsigned int frame = 0;
     bool ipComboWasActive = false;
@@ -2698,21 +2725,30 @@ int main(int argc, char **argv) {
         const u64 nowMs = osGetTime();
         if (nowMs - lastNetworkInfoPollMs >= NETWORK_INFO_REFRESH_MS) {
             lastNetworkInfoPollMs = nowMs;
+            const bool hadNetworkAddress = networkInfoAvailable;
             bool addressChanged = false;
             const bool networkHasAddress = refresh_local_network_info(localIp, &addressChanged);
             if (!networkHasAddress) {
+                if (hadNetworkAddress) {
+                    log_network_event("Se perdio la direccion IPv4 local", lastNetworkInfoError, "SOCU_GetIPInfo");
+                }
                 receiverConnected = false;
                 ackPending = false;
-            } else if (addressChanged) {
+            } else if (addressChanged || !hadNetworkAddress) {
+                log_network_event(addressChanged ? "Cambio la direccion IPv4 local" : "Se recupero la direccion IPv4 local",
+                                  0, "SOCU_GetIPInfo OK");
                 receiverConnected = false;
                 lastReceiverAckMs = 0;
                 ackPending = false;
                 forceNetworkSend = true;
                 if (recreate_udp_socket()) {
                     lastSocketRecoveryMs = nowMs;
+                    log_network_event("Socket UDP reabierto tras cambio de red", 0, "socket ready");
                 } else {
                     lastError = lastSocketRecoveryError;
                     lastSendFailed = true;
+                    log_network_event("Fallo al reabrir socket tras cambio de red",
+                                      lastSocketRecoveryError, strerror(lastSocketRecoveryError));
                 }
             }
         }
@@ -2738,7 +2774,10 @@ int main(int argc, char **argv) {
             ssize_t result = sendto(udpSocket, packet, sizeof(packet), 0,
                                     (struct sockaddr *)&destination, sizeof(destination));
             if (result == (ssize_t)sizeof(packet)) {
-                sentPackets++;
+                if (lastLoggedSendError != 0) {
+                    log_network_event("Se recupero el envio UDP", 0, "sendto OK");
+                    lastLoggedSendError = 0;
+                }
                 lastError = 0;
                 sequence++;
                 lastSentState = currentState;
@@ -2749,8 +2788,11 @@ int main(int argc, char **argv) {
                 ackPending = true;
                 ackPollDeadlineMs = nowMs + ACK_POLL_WINDOW_MS;
             } else {
-                sendErrors++;
                 const int sendError = result < 0 ? errno : EIO;
+                if (lastLoggedSendError != sendError) {
+                    log_network_event("Fallo al enviar UDP", sendError, strerror(sendError));
+                    lastLoggedSendError = sendError;
+                }
                 lastError = sendError;
                 lastSendFailed = true;
 
@@ -2762,6 +2804,10 @@ int main(int argc, char **argv) {
                     ackPending = false;
                     if (recreate_udp_socket()) {
                         forceNetworkSend = true;
+                        log_network_event("Socket UDP reabierto tras error de envio", 0, "socket ready");
+                    } else {
+                        log_network_event("Fallo la recuperacion del socket UDP",
+                                          lastSocketRecoveryError, strerror(lastSocketRecoveryError));
                     }
                 }
             }
@@ -2780,7 +2826,7 @@ int main(int argc, char **argv) {
             connectionStatus = UI_TEXT("Error al enviar UDP", "UDP send error");
         } else if (receiverConnected) {
             connectionStatus = UI_TEXT("Conectado: receptor confirmado", "Connected: receiver confirmed");
-        } else if (sentPackets > 0) {
+        } else if (hasLastSentState) {
             connectionStatus = UI_TEXT("Esperando respuesta del receptor...", "Waiting for receiver response...");
         } else {
             connectionStatus = UI_TEXT("Iniciando envio UDP...", "Starting UDP transmission...");
@@ -2798,7 +2844,7 @@ int main(int argc, char **argv) {
             if (!topScreenOff && regularUiRefresh) {
                 draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
                             (int16_t)circle.dy, touchActive, touchX, touchY,
-                            sentPackets, sendErrors, lastError, connectionStatus, statusMessage);
+                            lastError, connectionStatus, statusMessage);
             }
             bool bottomWasDrawn = false;
             if (!bottomScreenOff && bottomUiNeedsRedraw && regularUiRefresh) {
