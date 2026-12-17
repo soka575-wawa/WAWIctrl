@@ -1,4 +1,4 @@
-# WAWIctrl Desktop 0.2.1 (development preview)
+# WAWIctrl Desktop 0.2.2 (development preview)
 
 WAWIctrl Desktop is the Windows/Linux receiver companion for **WAWIctrl for 3DS**. It receives the existing 3DCP protocol over UDP (default port **4950**) and exposes controller input as a virtual gamepad or global keyboard events.
 
@@ -9,7 +9,7 @@ This is a development preview. The source, automated tests and one-file packagin
 - Decodes 3DCP v1 (20 bytes) and v2 (26 bytes), and sends the existing 3DCA v1 ACK.
 - Supports both analog and digital L2/R2; the input screen displays the mode and live pressure/state.
 - Linux gamepad output uses `/dev/uinput`: left stick ABS_X/Y, right stick ABS_RX/RY, and L2/R2 use the kernel Gamepad Specification's lower-trigger axes HAT2Y/HAT2X plus digital BTN_TL2/TR2.
-- Windows gamepad output uses `vgamepad` / ViGEmBus. PyInstaller includes its required ViGEmClient DLL, but not the separate ViGEmBus driver. The code is covered by mocked mapping tests; the driver/device path still needs real Windows testing.
+- Windows gamepad output uses `vgamepad` / ViGEmBus. The connection page includes an **Install gamepad driver** action: it downloads the official ViGEmBus 1.22.0 installer, verifies its SHA-256 against Microsoft's winget manifest, then opens it through the normal Windows administrator prompt. This is a one-time system-driver installation; restart WAWIctrl afterward. ViGEmBus was retired in 2023, so this is a compatibility dependency, not a long-term maintained driver strategy. The code is covered by mocked mapping tests; the real driver/device path still needs Windows hardware testing.
 - Keyboard output: Linux virtual keyboard through `/dev/uinput`; Windows global key events through Win32 `SendInput`.
 - Displays active LAN IPv4 interfaces and lets the user choose the exact address to which the UDP receiver binds. The displayed address is the one to enter in the 3DS.
 - Diagnostics include packet rate, sequence gaps, stale/invalid packets, socket recovery, ACK send count/errors and backend errors. Copied reports do not include sender IP/MAC addresses.
@@ -33,7 +33,7 @@ Log out and back in before launching the app. Verify with `ls -l /dev/uinput` an
 
 ## Windows requirements
 
-Keyboard mode uses the Win32 `SendInput` API. Virtual gamepad mode currently uses `vgamepad` and needs **ViGEmBus** installed separately. The upstream ViGEmBus project is retired; this is a compatibility backend, not a long-term driver strategy. WAWIctrl does not bundle the driver.
+Keyboard mode uses the Win32 `SendInput` API and does not need a driver. Virtual gamepad mode uses `vgamepad` and requires **ViGEmBus 1.22.0**. From the connection page, click **Install gamepad driver**; WAWIctrl downloads the installer from the official Nefarius GitHub release, verifies the SHA-256 published in Microsoft's winget manifest, and opens it with Windows UAC elevation. Install it once, then close and reopen WAWIctrl. The upstream ViGEmBus project was retired in November 2023, so this is a compatibility path rather than a long-term maintained dependency. Do not use repackaged installers from third-party download sites.
 
 ## Run from source
 
