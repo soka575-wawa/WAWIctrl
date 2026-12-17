@@ -18,6 +18,11 @@ class _MemorySettingsStore:
     def save(self):
         pass
 
+    def reset(self):
+        self.data = defaults()
+        self.data["autostart"] = False
+        return self.data
+
     def save_profile(self, slot):
         if slot not in (1, 2, 3):
             raise ValueError(slot)
@@ -37,6 +42,12 @@ class GuiSmokeTests(unittest.TestCase):
             try:
                 self.assertEqual(view.pages.count(), 5)
                 self.assertEqual(view.nav_buttons[0].text(), "Conexión")
+                self.assertIsNotNone(view.reset_button)
+                self.assertIsNotNone(view.github_button)
+                self.assertIsNotNone(view.instagram_button)
+                self.assertGreaterEqual(view.mapping_table.cellWidget(0, 1).minimumHeight(), 36)
+                self.assertEqual(view.interface_combo.count() >= 1, True)
+                self.assertNotIn("background: #", view.styleSheet().split("QWidget {", 1)[1].split("}", 1)[0])
 
                 view.language_combo.setCurrentIndex(1)
                 self.assertEqual(view.nav_buttons[0].text(), "Connection")
@@ -46,6 +57,7 @@ class GuiSmokeTests(unittest.TestCase):
                 view.language_combo.setCurrentIndex(0)
                 self.assertEqual(view.nav_buttons[0].text(), "Conexión")
                 self.assertEqual(view.theme_form_label.text(), "Paleta de colores")
+                self.assertGreaterEqual(view.mapping_table.cellWidget(0, 1).minimumHeight(), 36)
             finally:
                 view.close()
                 self.app.processEvents()

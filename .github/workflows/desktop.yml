@@ -52,3 +52,5 @@ jobs:
         run: python -m unittest discover -s tests -p test_gui_smoke.py -v
       - name: Check Python syntax
         run: python -m compileall -q src tests
+      - name: Build one-file executable for this runner OS
+        run: python build.py

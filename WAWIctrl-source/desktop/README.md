@@ -1,118 +1,81 @@
-# WAWIctrl Desktop (development preview)
+# WAWIctrl Desktop 0.2 (development preview)
 
-WAWIctrl Desktop is the Windows/Linux receiver companion for **WAWIctrl for 3DS**. It listens for the existing UDP protocol on port **4950** and exposes received input as a virtual Xbox-style gamepad or as global keyboard events.
+WAWIctrl Desktop is the Windows/Linux receiver companion for **WAWIctrl for 3DS**. It receives the existing 3DCP protocol over UDP (default port **4950**) and exposes controller input as a virtual gamepad or global keyboard events.
 
-This is an early development preview. Linux and Windows code paths are present, but real virtual-device testing is still required on each operating system and driver combination.
+This is a development preview. The source, automated tests and one-file packaging are being validated on both operating systems; real controller tests still have to be performed on each OS and driver combination.
 
-## Current implementation
+## Features
 
-- Decodes the existing 3DCP v1 (20-byte) and v2 (26-byte) packets.
-- Responds with the existing 3DCA v1 acknowledgement.
-- Handles 16-bit sequence wrap, duplicate/stale packets, sender changes and idle session restarts.
-- Displays connection, packet rate, interval, jitter, estimated sequence gaps, invalid/stale packets and socket errors.
-- Virtual gamepad output:
-  - Linux: \`python-evdev\` / \`/dev/uinput\`.
-  - Windows: \`vgamepad\` / ViGEmBus.
-- Keyboard output:
-  - Linux: a virtual keyboard via \`/dev/uinput\`.
-  - Windows: global key down/up events through Win32 \`SendInput\`.
-- A/B/X/Y, L/R, Start/Select, D-pad, L3/R3, both sticks and L2/R2 are mapped.
-- M1–M4 are shown separately. The 3DS also transmits each macro's configured button combination as ordinary button bits, so gamepad output receives that combination without re-implementing the 3DS layout editor.
-- Keyboard mapping for controls and extra key combinations for M1–M4.
-- Three local per-game profiles, dead-zone/sensitivity tuning, Spanish/English and the same five Android palettes.
-- Copyable diagnostics omit sender IP and MAC addresses.
-- Reuses the existing WAWIctrl 3DS icon asset.
+- Decodes 3DCP v1 (20 bytes) and v2 (26 bytes), and sends the existing 3DCA v1 ACK.
+- Supports both analog and digital L2/R2; the input screen displays the mode and live pressure/state.
+- Linux gamepad output uses `/dev/uinput`: left stick ABS_X/Y, right stick ABS_RX/RY, and L2/R2 use the kernel Gamepad Specification's lower-trigger axes HAT2Y/HAT2X plus digital BTN_TL2/TR2.
+- Windows gamepad output uses `vgamepad` / ViGEmBus. The code is covered by mocked mapping tests, but the driver/device path still needs real Windows testing.
+- Keyboard output: Linux virtual keyboard through `/dev/uinput`; Windows global key events through Win32 `SendInput`.
+- Displays active LAN IPv4 interfaces and lets the user choose the exact address to which the UDP receiver binds. The displayed address is the one to enter in the 3DS.
+- Diagnostics include packet rate, sequence gaps, stale/invalid packets, socket recovery, ACK send count/errors and backend errors. Copied reports do not include sender IP/MAC addresses.
+- Keyboard remapping, M1–M4 shortcuts, three profiles, dead-zone and sensitivity, five palettes, Spanish/English, and reset to defaults.
+- Includes direct project links and the WAWIctrl application icon.
 
-## Requirements
+## Linux requirements
 
-- Python 3.10 or newer.
-- Windows 10/11 or a modern Linux desktop.
-- Both devices must be able to communicate directly over the same LAN.
-- Allow inbound UDP port 4950 in the PC firewall.
+Linux virtual gamepad and keyboard output require access to `/dev/uinput`. On Linux Mint, a possible setup is:
 
-### Windows virtual gamepad
-
-Gamepad mode currently uses \`vgamepad\`, which requires **ViGEmBus**. The original upstream ViGEmBus project is retired; this is a compatibility backend, not a long-term driver strategy. The driver is not bundled with WAWIctrl. Install it separately from its upstream project and use it only if you accept that maintenance status. Keyboard mode uses Windows \`SendInput\` and does not need ViGEmBus.
-
-### Linux virtual gamepad / keyboard
-
-The application uses the Linux \`uinput\` interface. The account must be allowed to open \`/dev/uinput\`.
-
-On Linux Mint, one possible setup is:
-
-\`\`\`bash
+```bash
 sudo modprobe uinput
 sudo groupadd -f uinput
 echo 'KERNEL=="uinput", MODE="0660", GROUP="uinput", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/99-wawictrl-uinput.rules
 sudo udevadm control --reload-rules
 sudo udevadm trigger
 sudo usermod -aG uinput "$USER"
-\`\`\`
+```
 
-Log out and back in (or reboot) before launching the application again. Check permissions with:
+Log out and back in before launching the app. Verify with `ls -l /dev/uinput` and `groups`. Only grant this permission to accounts you trust: a process with uinput access can inject input.
 
-\`\`\`bash
-ls -l /dev/uinput
-groups
-\`\`\`
+## Windows requirements
 
-Only grant this permission to accounts you trust: a process that can create virtual input devices can inject keystrokes and controller input.
+Keyboard mode uses the Win32 `SendInput` API. Virtual gamepad mode currently uses `vgamepad` and needs **ViGEmBus** installed separately. The upstream ViGEmBus project is retired; this is a compatibility backend, not a long-term driver strategy. WAWIctrl does not bundle the driver.
 
 ## Run from source
 
-### Linux (Linux Mint)
+Linux:
 
-\`\`\`bash
-cd ~/AndroidStudioProjects/WAWIctrl-audit/WAWIctrl-source/desktop
+```bash
+cd WAWIctrl-source/desktop
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e '.[dev]'
+python -m pip install -e ".[dev]"
 python -m wawictrl_desktop
-\`\`\`
+```
 
-The Python package installs \`evdev\` on Linux. If its build fails, first install the compiler headers:
+Windows PowerShell:
 
-\`\`\`bash
-sudo apt install python3-dev build-essential
-\`\`\`
-
-### Windows (PowerShell)
-
-Open the repository folder in PowerShell:
-
-\`\`\`powershell
-cd .\\WAWIctrl-source\\desktop
+```powershell
+cd .\WAWIctrl-source\desktop
 py -3 -m venv .venv
-.\\.venv\\Scripts\\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 python -m wawictrl_desktop
-\`\`\`
+```
 
-For virtual gamepad mode, install ViGEmBus separately. Keyboard mode can be used without it.
+## Build a portable one-file executable
 
-## Build distributables
+The repository now includes a build script for each OS. From this directory, run only:
 
-PyInstaller builds for the operating system on which it is run; a Windows executable must be built on Windows and a Linux executable on Linux.
+- Linux: `bash build.sh`
+- Windows PowerShell: `.\build.ps1`
 
-\`\`\`bash
-python -m pip install pyinstaller
-pyinstaller --noconfirm --clean --windowed --name WAWIctrlDesktop --collect-all PySide6 --add-data "src/wawictrl_desktop/assets/wawictrl-icon.png:wawictrl_desktop/assets" src/wawictrl_desktop/__main__.py
-\`\`\`
+The scripts create/reuse `.build-venv`, install dependencies and PyInstaller, then build one executable under `dist/`. Linux creates `dist/WAWIctrlDesktop`; Windows creates `dist/WAWIctrlDesktop.exe`. See **BUILD.txt** for the complete instructions and prerequisites.
 
-On Windows, use a semicolon in \`--add-data\` instead of a colon:
-
-\`\`\`powershell
-pyinstaller --noconfirm --clean --windowed --name WAWIctrlDesktop --collect-all PySide6 --add-data "src/wawictrl_desktop/assets/wawictrl-icon.png;wawictrl_desktop/assets" src/wawictrl_desktop/__main__.py
-\`\`\`
+Build on the target operating system; PyInstaller does not cross-compile Windows and Linux executables. The executable is a single file, not a universal static binary: Linux still requires compatible system libraries and uinput permissions. Windows virtual gamepad mode still requires the separately installed ViGEmBus driver.
 
 ## Network and security
 
-The PC is the receiver: enter the PC's LAN IPv4 address in the 3DS WAWIctrl network settings, keep UDP port 4950 on both sides, and allow the port through the PC firewall. No cloud service is used.
+The PC is the receiver. Choose the active LAN interface in the connection page, enter its displayed IPv4 address in the 3DS network settings, use UDP port 4950 on both sides, and allow inbound UDP 4950 through the PC firewall. The receiver binds to the selected local address so its ACK is sourced from that same interface/address.
 
-The current 3DCP/3DCA protocol is not encrypted or authenticated. Use a trusted LAN, as with the Android receiver. The copied diagnostic report excludes network addresses.
+3DCP/3DCA is not encrypted or authenticated. Use a trusted local network. The copied diagnostic report excludes network addresses.
 
-## Development notes
+## Protocol
 
-See \`docs/PROTOCOL.md\` in the repository for normative packet offsets and button bits. The desktop receiver deliberately does not invent a second protocol.
+See `WAWIctrl-source/docs/PROTOCOL.md` for packet offsets, button bits, trigger flags and ACK requirements. The desktop app uses the same protocol as Android; it does not introduce a separate packet format.

@@ -25,11 +25,13 @@ class DiagnosticsTests(unittest.TestCase):
         diagnostics = Diagnostics()
         diagnostics.receiver_started(4950)
         diagnostics.receiver_listening()
+        diagnostics.ack_sent()
         diagnostics.accepted_packet(packet(buttons=1), 100.0, 0)
         diagnostics.socket_error("OSError: Network is down", 1.0)
 
         report = diagnostics.report()
         self.assertIn("UDP port: 4950", report)
+        self.assertIn("ACK packets sent: 1", report)
         self.assertIn("Network is down", report)
         self.assertIn("Valid packets: 1", report)
         self.assertNotIn("192.168.", report)
