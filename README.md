@@ -53,6 +53,35 @@ The standalone GitHub assets, combined ZIP and `SHA256SUMS.txt` use the same can
 - Input monitor, active LAN interface selection, network/packet diagnostics and privacy-conscious copied reports.
 - Three profiles, key remapping, M1–M4 shortcuts, dead-zone/sensitivity controls, five palettes, Spanish/English and reset.
 
+## Gallery
+
+### Windows / Linux
+
+<p align="center">
+  <img src="assets/screenshots/pcy3ds.jpeg" width="450" alt="WAWIctrl Desktop">
+</p>
+
+### Nintendo 3DS
+
+<p align="center">
+  <img src="assets/screenshots/ajustes3ds.bmp" width="300" alt="WAWIctrl 3DS Settings">
+  <img src="assets/screenshots/controlesextras3ds.bmp" width="300" alt="WAWIctrl 3DS Extra Controls">
+  <img src="assets/screenshots/red3ds.bmp" width="300" alt="WAWIctrl 3DS Network">
+</p>
+
+### Android
+
+<p align="center">
+  <img src="assets/screenshots/tlf1.jpeg" width="300" alt="WAWIctrl Android 1">
+  <img src="assets/screenshots/tlf2.jpeg" width="300" alt="WAWIctrl Android 2">
+</p>
+
+### Video Demonstrations
+
+- [Watch demonstration 1](assets/videos/YouCut_20261217_182409274.mp4)
+- [Watch demonstration 2](assets/videos/YouCut_20261217_182141365.mp4)
+- [Watch demonstration 3](assets/videos/YouCut_20261217_182556333.mp4)
+
 ## Install and connect
 
 1. Install the Android APK or launch the desktop receiver; install the 3DS CIA with FBI or copy the 3DSX/SMDH files to `sdmc:/3ds/WAWIctrl/`.
