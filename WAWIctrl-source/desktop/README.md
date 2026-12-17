@@ -33,7 +33,7 @@ Log out and back in before launching the app. Verify with `ls -l /dev/uinput` an
 
 ## Windows requirements
 
-Keyboard mode uses the Win32 `SendInput` API and does not need a driver. Virtual gamepad mode uses `vgamepad` and requires **ViGEmBus 1.22.0**. From the connection page, click **Install gamepad driver**; WAWIctrl downloads the installer from the official Nefarius GitHub release, verifies the SHA-256 published in Microsoft's winget manifest, and opens it with Windows UAC elevation. Install it once, then close and reopen WAWIctrl. The upstream ViGEmBus project was retired in November 2023, so this is a compatibility path rather than a long-term maintained dependency. Do not use repackaged installers from third-party download sites.
+**Important: Windows virtual gamepad mode requires the separate ViGEmBus 1.22.0 system driver.** It is not bundled into the `.exe`. Keyboard mode uses the Win32 `SendInput` API and does not need any controller driver. Virtual gamepad mode uses `vgamepad` and requires **ViGEmBus 1.22.0**. From the connection page, click **Install gamepad driver**; WAWIctrl downloads the installer from the official Nefarius GitHub release, verifies the SHA-256 published in Microsoft's winget manifest, and opens it with Windows UAC elevation. Install it once per Windows installation, then close and reopen WAWIctrl. The installer requests administrator approval through the standard Windows UAC prompt. The upstream ViGEmBus project was retired in November 2023, so this is a compatibility path rather than a long-term maintained dependency. Do not use repackaged installers from third-party download sites.
 
 ## Run from source
 
