@@ -1,11 +1,11 @@
-# WAWIctrl for Nintendo 3DS 1.3
+# WAWIctrl for Nintendo 3DS 1.3 (release candidate)
 
-Nintendo 3DS homebrew that samples the console's physical controls and sends them to WAWIctrl for Android over UDP.
+Nintendo 3DS homebrew that samples the console's physical controls and sends them over UDP to the WAWIctrl Android or Desktop receiver.
 
 ## Features
 
 - Sends `3DCP` v2 packets immediately when controller state changes (up to about 60 packets per second during analog movement) and a 250 ms keepalive while unchanged.
-- Receives `3DCA` v1 acknowledgements from Android and displays receiver connectivity. Android remains backward-compatible with v1 input packets.
+- Receives `3DCA` v1 acknowledgements from Android or Desktop receivers and displays receiver connectivity. Android remains backward-compatible with v1 input packets.
 - Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, analog/digital L2/R2, L3/R3, macro buttons and touchscreen coordinates.
 - Saves receiver IP, UDP port, language, brightness preference and shortcut combinations on the SD card.
 - Shows the battery percentage in the upper-screen status header and lets the user adjust both LCD brightness levels together (1–5) from Settings.
@@ -75,8 +75,8 @@ See [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md) for the current v2 packet layou
 
 ## First connection
 
-1. Connect the 3DS and Android device to the same Wi-Fi network or phone hotspot.
-2. Open WAWIctrl for Android and note the local IPv4 address shown in the app.
+1. Connect the 3DS and Android device or PC running WAWIctrl Desktop to the same Wi-Fi network or phone hotspot.
+2. Open WAWIctrl for Android or WAWIctrl Desktop and note the receiver's local IPv4 address.
 3. Set that address as the 3DS receiver IP. The source default `192.168.1.100` is only an example and will usually need to be changed.
 4. Keep the Android UDP port and 3DS destination port set to the same value (default `4950`).
 5. Verify that the Android app receives packets and the 3DS status changes to receiver confirmed.
