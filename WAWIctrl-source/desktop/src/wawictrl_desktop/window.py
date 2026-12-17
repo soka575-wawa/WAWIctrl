@@ -1,0 +1,858 @@
+"""PySide6 desktop interface for WAWIctrl."""
+
+from __future__ import annotations
+
+import threading
+from typing import Any
+
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtWidgets import (
+    QApplication, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSlider,
+    QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QHeaderView, QAbstractItemView, QSizePolicy, QSpacerItem, QGroupBox,
+    QFormLayout,
+)
+
+from . import __version__
+from .backends import KeyboardBackend, create_gamepad_backend
+from .diagnostics import Diagnostics
+from .protocol import ControllerPacket
+from .receiver import UdpReceiver
+from .settings import PALETTES, SettingsStore
+
+
+TEXT = {
+    "es": {
+        "connection": "Conexión", "inputs": "Entradas", "profiles": "Perfiles",
+        "diagnostics": "Diagnóstico", "settings": "Ajustes",
+        "subtitle": "RECEPTOR UDP · NINTENDO 3DS → WINDOWS / LINUX",
+        "start": "INICIAR RECEPTOR", "stop": "DETENER RECEPTOR",
+        "waiting": "RECEPTOR ACTIVO · ESPERANDO LA 3DS",
+        "connected": "3DS CONECTADA · DATOS ENTRANTES",
+        "stopped": "RECEPTOR DETENIDO", "recovering": "RECUPERANDO SOCKET UDP",
+        "port": "Puerto UDP", "mode": "Modo de salida", "gamepad": "Mando virtual",
+        "keyboard": "Teclado", "status": "Estado de conexión",
+        "packets": "Paquetes válidos", "rate": "Paquetes/s", "interval": "Intervalo medio",
+        "loss": "Pérdida estimada", "sender": "Origen de entrada",
+        "not_received": "Ningún paquete recibido", "latest": "Último estado recibido",
+        "circle": "CIRCLE PAD", "right_stick": "STICK DERECHO",
+        "touch": "PANTALLA TÁCTIL · TELEMETRÍA",
+        "no_touch": "Sin contacto táctil", "active": "ACTIVO",
+        "inactive": "INACTIVO", "profiles_title": "Perfiles por juego",
+        "profile_desc": "Guarda o carga asignaciones de teclado, macros y ajustes de sticks.",
+        "save": "GUARDAR", "load": "CARGAR", "empty": "Vacío",
+        "saved": "Perfil guardado.", "loaded": "Perfil cargado.",
+        "settings_title": "Configuración del receptor",
+        "language": "Idioma", "theme": "Paleta de colores",
+        "deadzone": "Zona muerta", "sensitivity": "Sensibilidad",
+        "keyboard_mapping": "ASIGNACIÓN DE TECLAS",
+        "macro_mapping": "ATAJOS PARA MACROS M1–M4",
+        "control": "Control", "key": "Tecla o combinación",
+        "mapping_hint": "Ejemplos: Z, ENTER, ESC, F1, CTRL+ALT+1 o NONE.",
+        "save_settings": "GUARDAR AJUSTES", "report": "COPIAR INFORME DE DIAGNÓSTICO",
+        "report_copied": "Informe copiado. No incluye IP ni MAC.",
+        "backend": "Backend de salida", "network": "Red y recepción",
+        "diagnostic_intro": "Estado del proceso, socket UDP, paquetes, secuencias y backend.",
+        "no_backend": "Backend no iniciado", "error": "Error",
+        "port_error": "Introduce un puerto entre 1024 y 65535.",
+        "profile_slot": "Perfil", "connected_device": "Dispositivo",
+        "buttons": "BOTONES", "triggers": "GATILLOS", "macros": "MACROS",
+        "recent_events": "Eventos recientes", "open_folder": "Carpeta de ajustes",
+        "copy": "Copiar", "system": "Sistema", "auto_start": "Iniciar recepción al abrir",
+        "app_title": "WAWIctrl for PC",
+        "macro_note": "Los botones M1–M4 ya llegan identificados en 3DCP v2. Las combinaciones de botones configuradas en la 3DS se reciben como botones normales; aquí puedes añadir además una combinación de teclado a cada macro.",
+        "gamepad_note": "Windows requiere ViGEmBus (controlador retirado del mantenimiento upstream). Linux crea un dispositivo virtual con /dev/uinput.",
+        "privacy": "El informe técnico omite direcciones IP y MAC.",
+        "mode_changed": "Modo de salida cambiado.",
+        "service_error": "No se pudo iniciar el backend de entrada",
+        "close_error": "No se pudo cerrar el dispositivo virtual correctamente.",
+        "about": "WAWIctrl Desktop recibe el protocolo 3DCP de WAWIctrl for 3DS y crea un mando virtual o eventos de teclado.",
+    },
+    "en": {
+        "connection": "Connection", "inputs": "Inputs", "profiles": "Profiles",
+        "diagnostics": "Diagnostics", "settings": "Settings",
+        "subtitle": "UDP RECEIVER · NINTENDO 3DS → WINDOWS / LINUX",
+        "start": "START RECEIVER", "stop": "STOP RECEIVER",
+        "waiting": "RECEIVER ACTIVE · WAITING FOR 3DS",
+        "connected": "3DS CONNECTED · INPUT RECEIVING",
+        "stopped": "RECEIVER STOPPED", "recovering": "RECOVERING UDP SOCKET",
+        "port": "UDP port", "mode": "Output mode", "gamepad": "Virtual gamepad",
+        "keyboard": "Keyboard", "status": "Connection status",
+        "packets": "Valid packets", "rate": "Packets/s", "interval": "Average interval",
+        "loss": "Estimated loss", "sender": "Input source",
+        "not_received": "No packet received", "latest": "Latest received state",
+        "circle": "CIRCLE PAD", "right_stick": "RIGHT STICK",
+        "touch": "TOUCHSCREEN · TELEMETRY",
+        "no_touch": "No touch active", "active": "ACTIVE",
+        "inactive": "INACTIVE", "profiles_title": "Per-game profiles",
+        "profile_desc": "Save or load keyboard mappings, macro shortcuts and stick tuning.",
+        "save": "SAVE", "load": "LOAD", "empty": "Empty",
+        "saved": "Profile saved.", "loaded": "Profile loaded.",
+        "settings_title": "Receiver configuration",
+        "language": "Language", "theme": "Color palette",
+        "deadzone": "Dead zone", "sensitivity": "Sensitivity",
+        "keyboard_mapping": "KEY MAPPING",
+        "macro_mapping": "M1–M4 MACRO SHORTCUTS",
+        "control": "Control", "key": "Key or combination",
+        "mapping_hint": "Examples: Z, ENTER, ESC, F1, CTRL+ALT+1 or NONE.",
+        "save_settings": "SAVE SETTINGS", "report": "COPY DIAGNOSTIC REPORT",
+        "report_copied": "Report copied. It contains no IP or MAC address.",
+        "backend": "Output backend", "network": "Network and reception",
+        "diagnostic_intro": "Process, UDP socket, packet, sequence and output-backend status.",
+        "no_backend": "Backend not started", "error": "Error",
+        "port_error": "Enter a port from 1024 to 65535.",
+        "profile_slot": "Profile", "connected_device": "Device",
+        "buttons": "BUTTONS", "triggers": "TRIGGERS", "macros": "MACROS",
+        "recent_events": "Recent events", "open_folder": "Settings folder",
+        "copy": "Copy", "system": "System", "auto_start": "Start receiving on launch",
+        "app_title": "WAWIctrl for PC",
+        "macro_note": "M1–M4 arrive as dedicated flags in 3DCP v2. Button combinations configured on the 3DS are also received as normal buttons; here you can additionally assign a keyboard shortcut to each macro.",
+        "gamepad_note": "Windows requires ViGEmBus (the upstream driver is retired). Linux creates a virtual device through /dev/uinput.",
+        "privacy": "The technical report omits IP and MAC addresses.",
+        "mode_changed": "Output mode changed.",
+        "service_error": "Could not start the input backend",
+        "close_error": "Could not close the virtual device cleanly.",
+        "about": "WAWIctrl Desktop receives the 3DCP protocol from WAWIctrl for 3DS and creates a virtual gamepad or keyboard events.",
+    },
+}
+
+
+def tr(language: str, key: str) -> str:
+    return TEXT.get(language, TEXT["es"]).get(key, key)
+
+
+class UiBridge(QObject):
+    packet = Signal(object)
+    status = Signal(str)
+
+
+def card(title: str, body: QWidget | None = None) -> QFrame:
+    frame = QFrame()
+    frame.setObjectName("Card")
+    layout = QVBoxLayout(frame)
+    layout.setContentsMargins(16, 14, 16, 16)
+    layout.setSpacing(9)
+    heading = QLabel(title)
+    heading.setObjectName("CardHeading")
+    layout.addWidget(heading)
+    if body is not None:
+        layout.addWidget(body)
+    return frame
+
+
+class MainWindow(QMainWindow):
+    def __init__(self) -> None:
+        super().__init__()
+        self.store = SettingsStore()
+        self.data = self.store.data
+        self.diagnostics = Diagnostics()
+        self.bridge = UiBridge()
+        self.bridge.packet.connect(self._display_packet)
+        self.bridge.status.connect(self._display_receiver_status)
+        self.receiver = UdpReceiver(
+            self.diagnostics,
+            self._process_packet,
+            self.bridge.status.emit,
+        )
+        self._backend: Any = None
+        self._backend_lock = threading.RLock()
+        self._last_connected = False
+        self._latest_packet: ControllerPacket | None = None
+        self._mapping_edits: dict[str, QLineEdit] = {}
+        self._macro_edits: dict[str, QLineEdit] = {}
+        self._status_message = ""
+        self._build_ui()
+        self._apply_theme()
+        self._refresh_backend()
+        self._refresh_timer = QTimer(self)
+        self._refresh_timer.timeout.connect(self._refresh_live_status)
+        self._refresh_timer.start(250)
+        if self.data.get("autostart", True):
+            QTimer.singleShot(400, self.start_receiver)
+
+    def _build_ui(self) -> None:
+        self.setWindowTitle(tr(self.data["language"], "app_title"))
+        self.setMinimumSize(900, 640)
+        self.resize(1120, 760)
+        icon_path = __import__("pathlib").Path(__file__).parent / "assets" / "wawictrl-icon.png"
+        if icon_path.exists():
+            self.setWindowIcon(QIcon(str(icon_path)))
+
+        root = QWidget()
+        root_layout = QHBoxLayout(root)
+        root_layout.setContentsMargins(16, 16, 16, 16)
+        root_layout.setSpacing(16)
+
+        self.sidebar = QFrame()
+        self.sidebar.setObjectName("Sidebar")
+        self.sidebar.setFixedWidth(184)
+        side_layout = QVBoxLayout(self.sidebar)
+        side_layout.setContentsMargins(12, 16, 12, 14)
+        side_layout.setSpacing(7)
+
+        logo = QLabel()
+        pixmap = QPixmap(str(icon_path))
+        if not pixmap.isNull():
+            logo.setPixmap(pixmap.scaled(52, 52, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        logo.setAlignment(Qt.AlignCenter)
+        side_layout.addWidget(logo)
+        brand = QLabel("WAWIctrl")
+        brand.setObjectName("Brand")
+        brand.setAlignment(Qt.AlignCenter)
+        side_layout.addWidget(brand)
+        subtitle = QLabel("FOR PC")
+        subtitle.setObjectName("BrandSub")
+        subtitle.setAlignment(Qt.AlignCenter)
+        side_layout.addWidget(subtitle)
+        side_layout.addSpacing(18)
+
+        self.nav_buttons: list[QPushButton] = []
+        self.pages = QStackedWidget()
+        self.page_names = ("connection", "inputs", "profiles", "diagnostics", "settings")
+        self.page_builders = (
+            self._build_connection_page,
+            self._build_inputs_page,
+            self._build_profiles_page,
+            self._build_diagnostics_page,
+            self._build_settings_page,
+        )
+        for index, key in enumerate(self.page_names):
+            button = QPushButton(tr(self.data["language"], key))
+            button.setCheckable(True)
+            button.setObjectName("NavButton")
+            button.clicked.connect(lambda checked=False, page=index: self._select_page(page))
+            side_layout.addWidget(button)
+            self.nav_buttons.append(button)
+            page = self.page_builders[index]()
+            self.pages.addWidget(page)
+        side_layout.addItem(QSpacerItem(1, 1, QSizePolicy.Minimum, QSizePolicy.Expanding))
+        footer = QLabel(f"v{__version__}\nWindows · Linux")
+        footer.setObjectName("Muted")
+        footer.setAlignment(Qt.AlignCenter)
+        side_layout.addWidget(footer)
+
+        main = QVBoxLayout()
+        main.setSpacing(12)
+        header = QFrame()
+        header.setObjectName("Header")
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(18, 12, 18, 12)
+        title_group = QVBoxLayout()
+        title = QLabel("WAWIctrl for PC")
+        title.setObjectName("PageTitle")
+        title_group.addWidget(title)
+        subtitle = QLabel(tr(self.data["language"], "subtitle"))
+        subtitle.setObjectName("Muted")
+        title_group.addWidget(subtitle)
+        header_layout.addLayout(title_group)
+        header_layout.addItem(QSpacerItem(1, 1, QSizePolicy.Expanding, QSizePolicy.Minimum))
+        self.header_status = QLabel(tr(self.data["language"], "stopped"))
+        self.header_status.setObjectName("StatusPill")
+        header_layout.addWidget(self.header_status)
+        main.addWidget(header)
+        main.addWidget(self.pages, 1)
+
+        root_layout.addWidget(self.sidebar)
+        root_layout.addLayout(main, 1)
+        self.setCentralWidget(root)
+        self._select_page(0)
+
+    def _build_connection_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(12)
+
+        top = QFrame()
+        top.setObjectName("Card")
+        top_layout = QHBoxLayout(top)
+        top_layout.setContentsMargins(18, 16, 18, 16)
+        port_group = QVBoxLayout()
+        self.port_label = QLabel(tr(self.data["language"], "port"))
+        self.port_label.setObjectName("Muted")
+        port_group.addWidget(self.port_label)
+        self.port_spin = QSpinBox()
+        self.port_spin.setRange(1024, 65535)
+        self.port_spin.setValue(self.data["port"])
+        self.port_spin.setFixedWidth(130)
+        self.port_spin.valueChanged.connect(self._port_changed)
+        port_group.addWidget(self.port_spin)
+        top_layout.addLayout(port_group)
+        top_layout.addItem(QSpacerItem(1, 1, QSizePolicy.Expanding, QSizePolicy.Minimum))
+        self.receiver_button = QPushButton(tr(self.data["language"], "start"))
+        self.receiver_button.setObjectName("PrimaryButton")
+        self.receiver_button.setMinimumWidth(190)
+        self.receiver_button.clicked.connect(self._toggle_receiver)
+        top_layout.addWidget(self.receiver_button)
+        layout.addWidget(top)
+
+        self.connection_card = card(tr(self.data["language"], "network"))
+        self.connection_status = QLabel(tr(self.data["language"], "stopped"))
+        self.connection_status.setObjectName("ConnectionStatus")
+        self.connection_card.layout().addWidget(self.connection_status)
+        self.backend_status = QLabel(tr(self.data["language"], "no_backend"))
+        self.backend_status.setObjectName("Muted")
+        self.connection_card.layout().addWidget(self.backend_status)
+        layout.addWidget(self.connection_card)
+
+        stats_grid = QGridLayout()
+        self.stat_labels: dict[str, QLabel] = {}
+        stat_keys = ("packets", "rate", "interval", "loss")
+        for index, key in enumerate(stat_keys):
+            value = QLabel("—")
+            value.setObjectName("StatValue")
+            label = QLabel(tr(self.data["language"], key))
+            label.setObjectName("Muted")
+            body = QWidget()
+            body_layout = QVBoxLayout(body)
+            body_layout.setContentsMargins(0, 0, 0, 0)
+            body_layout.addWidget(value)
+            body_layout.addWidget(label)
+            stats_grid.addWidget(card("", body), 0, index)
+            self.stat_labels[key] = value
+        layout.addLayout(stats_grid)
+        note = QLabel(tr(self.data["language"], "gamepad_note"))
+        note.setObjectName("Muted")
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        layout.addStretch(1)
+        return page
+
+    def _build_inputs_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(12)
+
+        button_card = card(tr(self.data["language"], "buttons"))
+        grid = QGridLayout()
+        self.input_tiles: dict[str, QLabel] = {}
+        controls = [
+            "A", "B", "X", "Y", "L", "R", "START", "SELECT",
+            "UP", "DOWN", "LEFT", "RIGHT", "L3", "R3", "L2", "R2",
+            "M1", "M2", "M3", "M4",
+        ]
+        for index, name in enumerate(controls):
+            tile = QLabel(name)
+            tile.setObjectName("InputTile")
+            tile.setAlignment(Qt.AlignCenter)
+            tile.setMinimumHeight(42)
+            grid.addWidget(tile, index // 5, index % 5)
+            self.input_tiles[name] = tile
+        button_card.layout().addLayout(grid)
+        layout.addWidget(button_card)
+
+        sticks = QGridLayout()
+        self.circle_value = QLabel("X: 0     Y: 0")
+        self.circle_value.setObjectName("AxisValue")
+        self.right_value = QLabel("X: 0     Y: 0")
+        self.right_value.setObjectName("AxisValue")
+        self.circle_card = card(tr(self.data["language"], "circle"), self.circle_value)
+        self.right_card = card(tr(self.data["language"], "right_stick"), self.right_value)
+        sticks.addWidget(self.circle_card, 0, 0)
+        sticks.addWidget(self.right_card, 0, 1)
+        layout.addLayout(sticks)
+
+        self.touch_value = QLabel(tr(self.data["language"], "no_touch"))
+        self.touch_value.setObjectName("AxisValue")
+        self.touch_card = card(tr(self.data["language"], "touch"), self.touch_value)
+        layout.addWidget(self.touch_card)
+        foot = QLabel(tr(self.data["language"], "about"))
+        foot.setObjectName("Muted")
+        foot.setWordWrap(True)
+        layout.addWidget(foot)
+        layout.addStretch(1)
+        return page
+
+    def _build_profiles_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(12)
+        title = QLabel(tr(self.data["language"], "profiles_title"))
+        title.setObjectName("SectionTitle")
+        layout.addWidget(title)
+        desc = QLabel(tr(self.data["language"], "profile_desc"))
+        desc.setObjectName("Muted")
+        desc.setWordWrap(True)
+        layout.addWidget(desc)
+        self.profile_cards: list[tuple[QLabel, QPushButton, QPushButton]] = []
+        for slot in (1, 2, 3):
+            frame = QFrame()
+            frame.setObjectName("Card")
+            row = QHBoxLayout(frame)
+            label = QLabel(f"Perfil {slot}" if self.data["language"] == "es" else f"Profile {slot}")
+            label.setObjectName("CardHeading")
+            row.addWidget(label)
+            row.addItem(QSpacerItem(1, 1, QSizePolicy.Expanding, QSizePolicy.Minimum))
+            save_button = QPushButton(tr(self.data["language"], "save"))
+            load_button = QPushButton(tr(self.data["language"], "load"))
+            save_button.clicked.connect(lambda checked=False, n=slot: self._save_profile(n))
+            load_button.clicked.connect(lambda checked=False, n=slot: self._load_profile(n))
+            row.addWidget(save_button)
+            row.addWidget(load_button)
+            layout.addWidget(frame)
+            self.profile_cards.append((label, save_button, load_button))
+        layout.addStretch(1)
+        return page
+
+    def _build_diagnostics_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(12)
+        title = QLabel(tr(self.data["language"], "diagnostic_intro"))
+        title.setObjectName("Muted")
+        title.setWordWrap(True)
+        layout.addWidget(title)
+        self.diagnostics_text = QLabel("—")
+        self.diagnostics_text.setObjectName("DiagnosticText")
+        self.diagnostics_text.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.diagnostics_text.setWordWrap(True)
+        diagnostics_card = card(tr(self.data["language"], "diagnostics"), self.diagnostics_text)
+        layout.addWidget(diagnostics_card, 1)
+        copy_button = QPushButton(tr(self.data["language"], "report"))
+        copy_button.setObjectName("PrimaryButton")
+        copy_button.clicked.connect(self._copy_report)
+        layout.addWidget(copy_button)
+        privacy = QLabel(tr(self.data["language"], "privacy"))
+        privacy.setObjectName("Muted")
+        layout.addWidget(privacy)
+        return page
+
+    def _build_settings_page(self) -> QWidget:
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 4, 0, 0)
+        layout.setSpacing(12)
+        form_card = QFrame()
+        form_card.setObjectName("Card")
+        form = QFormLayout(form_card)
+        form.setContentsMargins(16, 14, 16, 16)
+        form.setVerticalSpacing(10)
+
+        self.language_combo = QComboBox()
+        self.language_combo.addItem("Español", "es")
+        self.language_combo.addItem("English", "en")
+        self.language_combo.setCurrentIndex(0 if self.data["language"] == "es" else 1)
+        self.language_combo.currentIndexChanged.connect(self._language_changed)
+        form.addRow(tr(self.data["language"], "language"), self.language_combo)
+
+        self.theme_combo = QComboBox()
+        self.theme_combo.addItems(list(PALETTES))
+        self.theme_combo.setCurrentText(self.data["theme"])
+        self.theme_combo.currentTextChanged.connect(self._theme_changed)
+        form.addRow(tr(self.data["language"], "theme"), self.theme_combo)
+
+        self.mode_combo = QComboBox()
+        self.mode_combo.addItem(tr(self.data["language"], "gamepad"), "gamepad")
+        self.mode_combo.addItem(tr(self.data["language"], "keyboard"), "keyboard")
+        self.mode_combo.setCurrentIndex(0 if self.data["mode"] == "gamepad" else 1)
+        self.mode_combo.currentIndexChanged.connect(self._mode_changed)
+        form.addRow(tr(self.data["language"], "mode"), self.mode_combo)
+
+        self.deadzone_slider = QSlider(Qt.Horizontal)
+        self.deadzone_slider.setRange(0, 50)
+        self.deadzone_slider.setValue(self.data["deadzone"])
+        self.deadzone_value = QLabel(f"{self.data['deadzone']}%")
+        deadzone_row = QHBoxLayout()
+        deadzone_row.addWidget(self.deadzone_slider, 1)
+        deadzone_row.addWidget(self.deadzone_value)
+        self.deadzone_slider.valueChanged.connect(lambda v: self._tuning_changed("deadzone", v, self.deadzone_value))
+        form.addRow(tr(self.data["language"], "deadzone"), deadzone_row)
+
+        self.sensitivity_slider = QSlider(Qt.Horizontal)
+        self.sensitivity_slider.setRange(50, 150)
+        self.sensitivity_slider.setValue(self.data["sensitivity"])
+        self.sensitivity_value = QLabel(f"{self.data['sensitivity']}%")
+        sensitivity_row = QHBoxLayout()
+        sensitivity_row.addWidget(self.sensitivity_slider, 1)
+        sensitivity_row.addWidget(self.sensitivity_value)
+        self.sensitivity_slider.valueChanged.connect(lambda v: self._tuning_changed("sensitivity", v, self.sensitivity_value))
+        form.addRow(tr(self.data["language"], "sensitivity"), sensitivity_row)
+        layout.addWidget(form_card)
+
+        self.mapping_table = QTableWidget()
+        self.mapping_table.setColumnCount(2)
+        self.mapping_table.setHorizontalHeaderLabels([
+            tr(self.data["language"], "control"),
+            tr(self.data["language"], "key"),
+        ])
+        self.mapping_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.mapping_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.mapping_table.verticalHeader().setVisible(False)
+        self.mapping_table.setSelectionMode(QAbstractItemView.NoSelection)
+        self.mapping_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self._rebuild_mapping_table()
+        layout.addWidget(card(tr(self.data["language"], "keyboard_mapping"), self.mapping_table), 1)
+
+        self.mapping_hint = QLabel(tr(self.data["language"], "mapping_hint"))
+        self.mapping_hint.setObjectName("Muted")
+        self.mapping_hint.setWordWrap(True)
+        layout.addWidget(self.mapping_hint)
+
+        self.macro_note = QLabel(tr(self.data["language"], "macro_note"))
+        self.macro_note.setObjectName("Muted")
+        self.macro_note.setWordWrap(True)
+        layout.addWidget(self.macro_note)
+        return page
+
+    def _rebuild_mapping_table(self) -> None:
+        if not hasattr(self, "mapping_table"):
+            return
+        self.mapping_table.clearContents()
+        self._mapping_edits.clear()
+        self._macro_edits.clear()
+        mapping = self.data["keyboard_mapping"]
+        macros = self.data["macro_mapping"]
+        controls = list(mapping.items()) + list(macros.items())
+        self.mapping_table.setRowCount(len(controls))
+        for row, (control, value) in enumerate(controls):
+            item = QTableWidgetItem(control)
+            item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+            self.mapping_table.setItem(row, 0, item)
+            edit = QLineEdit(str(value))
+            edit.setPlaceholderText("NONE")
+            edit.setClearButtonEnabled(True)
+            edit.editingFinished.connect(self._save_mapping_edits)
+            self.mapping_table.setCellWidget(row, 1, edit)
+            if control.startswith("M"):
+                self._macro_edits[control] = edit
+            else:
+                self._mapping_edits[control] = edit
+        self.mapping_table.resizeRowsToContents()
+
+    def _save_mapping_edits(self) -> None:
+        self.data["keyboard_mapping"] = {
+            key: edit.text().strip().upper() or "NONE"
+            for key, edit in self._mapping_edits.items()
+        }
+        self.data["macro_mapping"] = {
+            key: edit.text().strip().upper() or "NONE"
+            for key, edit in self._macro_edits.items()
+        }
+        self.store.save()
+        if self.receiver.running and self.data["mode"] == "keyboard":
+            self._refresh_backend()
+
+    def _select_page(self, index: int) -> None:
+        self.pages.setCurrentIndex(index)
+        for i, button in enumerate(self.nav_buttons):
+            button.setChecked(i == index)
+
+    def _apply_theme(self) -> None:
+        palette = PALETTES[self.data["theme"]]
+        bg, surface, muted, active, accent = (
+            palette["background"], palette["card"], palette["muted"],
+            palette["active"], palette["accent"],
+        )
+        self.setStyleSheet(f"""
+            QWidget {{
+                background: {bg}; color: #f2f4f8;
+                font-family: "Inter", "Segoe UI", sans-serif; font-size: 13px;
+            }}
+            QFrame#Sidebar, QFrame#Header, QFrame#Card {{
+                background: {surface}; border: 1px solid rgba(255,255,255,0.055);
+                border-radius: 15px;
+            }}
+            QLabel#Brand {{ font-size: 21px; font-weight: 800; letter-spacing: 1px; }}
+            QLabel#BrandSub {{ color: {accent}; font-size: 10px; font-weight: 800; letter-spacing: 2px; }}
+            QLabel#PageTitle {{ font-size: 19px; font-weight: 800; }}
+            QLabel#SectionTitle {{ font-size: 20px; font-weight: 800; }}
+            QLabel#CardHeading {{ color: {accent}; font-size: 11px; font-weight: 800; letter-spacing: 1px; }}
+            QLabel#Muted {{ color: {muted}; }}
+            QLabel#StatusPill {{
+                background: rgba(255,255,255,0.08); color: {active};
+                border: 1px solid rgba(255,255,255,0.07); border-radius: 10px;
+                padding: 7px 11px; font-size: 10px; font-weight: 800;
+            }}
+            QLabel#ConnectionStatus {{ font-size: 18px; font-weight: 800; }}
+            QLabel#StatValue {{ font-size: 23px; font-weight: 800; }}
+            QLabel#AxisValue, QLabel#DiagnosticText {{
+                color: #f2f4f8; font-family: "JetBrains Mono", "Consolas", monospace;
+                font-size: 13px; line-height: 1.35;
+            }}
+            QLabel#InputTile {{
+                background: {surface}; border: 1px solid rgba(255,255,255,0.08);
+                border-radius: 11px; padding: 8px; font-weight: 800;
+                color: {muted};
+            }}
+            QPushButton {{
+                background: {surface}; color: #f2f4f8; border: 1px solid rgba(255,255,255,0.1);
+                border-radius: 10px; padding: 9px 14px; font-weight: 700;
+            }}
+            QPushButton:hover {{ border-color: {accent}; }}
+            QPushButton:checked, QPushButton#PrimaryButton {{
+                background: {accent}; color: {bg}; border-color: {accent};
+            }}
+            QPushButton#NavButton {{
+                text-align: left; padding: 12px 13px; background: transparent;
+                border: 0; color: {muted}; font-weight: 700;
+            }}
+            QPushButton#NavButton:checked {{ background: {bg}; color: {accent}; border-radius: 10px; }}
+            QLineEdit, QComboBox, QSpinBox, QTableWidget {{
+                background: {bg}; color: #f2f4f8; border: 1px solid rgba(255,255,255,0.12);
+                border-radius: 8px; padding: 7px;
+                selection-background-color: {accent}; selection-color: {bg};
+            }}
+            QComboBox QAbstractItemView {{ background: {surface}; color: #f2f4f8; selection-background-color: {accent}; }}
+            QHeaderView::section {{
+                background: {surface}; color: {muted}; border: 0; padding: 7px;
+                font-size: 10px; font-weight: 800;
+            }}
+            QTableWidget {{ gridline-color: rgba(255,255,255,0.06); }}
+            QSlider::groove:horizontal {{ height: 5px; background: {surface}; border-radius: 2px; }}
+            QSlider::handle:horizontal {{ background: {accent}; width: 14px; margin: -5px 0; border-radius: 7px; }}
+            QScrollBar:vertical {{ background: {bg}; width: 10px; }}
+            QScrollBar::handle:vertical {{ background: {surface}; min-height: 20px; border-radius: 5px; }}
+        """)
+        self._refresh_input_tiles()
+
+    def _language_changed(self) -> None:
+        self.data["language"] = self.language_combo.currentData()
+        self.store.save()
+        self._refresh_language()
+
+    def _refresh_language(self) -> None:
+        language = self.data["language"]
+        for index, key in enumerate(self.page_names):
+            self.nav_buttons[index].setText(tr(language, key))
+        self.setWindowTitle(tr(language, "app_title"))
+        self.port_label.setText(tr(language, "port"))
+        self.receiver_button.setText(tr(language, "stop" if self.receiver.running else "start"))
+        self.connection_card.layout().itemAt(0).widget().setText(tr(language, "network"))
+        self.backend_status.setText(self.diagnostics.snapshot()["backend_status"])
+        self.diagnostics_text.setText(tr(language, "diagnostic_intro"))
+        self._rebuild_mapping_table()
+        self._apply_theme()
+        self._refresh_live_status()
+
+    def _theme_changed(self, theme: str) -> None:
+        self.data["theme"] = theme
+        self.store.save()
+        self._apply_theme()
+
+    def _mode_changed(self) -> None:
+        self.data["mode"] = self.mode_combo.currentData()
+        self.store.save()
+        self.diagnostics.set_mode(self.data["mode"])
+        self._refresh_backend()
+        self.backend_status.setText(self.diagnostics.snapshot()["backend_status"])
+
+    def _tuning_changed(self, key: str, value: int, value_label: QLabel) -> None:
+        self.data[key] = int(value)
+        value_label.setText(f"{value}%")
+        self.store.save()
+        if self.receiver.running and self.data["mode"] == "gamepad":
+            self._refresh_backend()
+
+    def _port_changed(self, port: int) -> None:
+        self.data["port"] = int(port)
+        self.store.save()
+        if self.receiver.running:
+            self.receiver.start(port)
+
+    def _refresh_backend(self) -> None:
+        with self._backend_lock:
+            old = self._backend
+            self._backend = None
+            if old is not None:
+                try:
+                    old.close()
+                except Exception as error:
+                    self.diagnostics.backend_error(f"Error al liberar backend: {error}")
+            try:
+                if self.data["mode"] == "gamepad":
+                    self._backend = create_gamepad_backend(
+                        self.data["deadzone"], self.data["sensitivity"]
+                    )
+                else:
+                    self._backend = KeyboardBackend(
+                        self.data["keyboard_mapping"], self.data["macro_mapping"]
+                    )
+                label = "Xbox 360 virtual (ViGEmBus)" if self.data["mode"] == "gamepad" and __import__("sys").platform == "win32" else (
+                    "uinput virtual gamepad" if self.data["mode"] == "gamepad" else "Virtual keyboard"
+                )
+                self.diagnostics.set_backend_status(f"{label} · listo")
+                self.diagnostics.event(f"Backend inicializado: {label}")
+            except Exception as error:
+                self._backend = None
+                self.diagnostics.backend_error(str(error))
+
+    def _process_packet(self, packet: ControllerPacket) -> None:
+        with self._backend_lock:
+            backend = self._backend
+            if backend is not None:
+                if self.data["mode"] == "gamepad":
+                    backend.apply(packet)
+                else:
+                    backend.apply(packet, self.data["deadzone"], self.data["sensitivity"])
+        self.bridge.packet.emit(packet)
+
+    def _neutralize_backend(self) -> None:
+        with self._backend_lock:
+            if self._backend is not None:
+                try:
+                    self._backend.release_all()
+                except Exception as error:
+                    self.diagnostics.backend_error(str(error))
+
+    def _toggle_receiver(self) -> None:
+        if self.receiver.running:
+            self.stop_receiver()
+        else:
+            self.start_receiver()
+
+    def start_receiver(self) -> None:
+        try:
+            port = self.port_spin.value()
+            self.data["port"] = port
+            self.store.save()
+            self._refresh_backend()
+            self.receiver.start(port)
+            self.receiver_button.setText(tr(self.data["language"], "stop"))
+        except Exception as error:
+            QMessageBox.critical(self, tr(self.data["language"], "error"), str(error))
+
+    def stop_receiver(self) -> None:
+        self.receiver.stop()
+        self._neutralize_backend()
+        self.receiver_button.setText(tr(self.data["language"], "start"))
+        self._refresh_live_status()
+
+    def _display_receiver_status(self, message: str) -> None:
+        self._status_message = message
+
+    def _display_packet(self, packet: ControllerPacket) -> None:
+        self._latest_packet = packet
+        self._refresh_input_tiles()
+        self.circle_value.setText(f"X: {packet.circle_x:4d}     Y: {packet.circle_y:4d}")
+        self.right_value.setText(f"X: {packet.right_stick_x:4d}     Y: {packet.right_stick_y:4d}")
+        self.touch_value.setText(
+            f"TOCANDO · X: {packet.touch_x}  Y: {packet.touch_y}"
+            if packet.touching else tr(self.data["language"], "no_touch")
+        )
+
+    def _refresh_input_tiles(self) -> None:
+        packet = self._latest_packet
+        if not hasattr(self, "input_tiles"):
+            return
+        for name, tile in self.input_tiles.items():
+            if packet is None:
+                pressed = False
+            elif name in ("M1", "M2", "M3", "M4"):
+                pressed = packet.macro_pressed(int(name[1]) - 1)
+            elif name == "L2":
+                pressed = packet.left_trigger_pressed if packet.left_trigger_digital else packet.left_trigger > 0
+            elif name == "R2":
+                pressed = packet.right_trigger_pressed if packet.right_trigger_digital else packet.right_trigger > 0
+            elif name in ("UP", "DOWN", "LEFT", "RIGHT"):
+                bit = {"UP": 8, "DOWN": 9, "LEFT": 10, "RIGHT": 11}[name]
+                pressed = packet.pressed(bit)
+            else:
+                bit = {"A": 0, "B": 1, "X": 2, "Y": 3, "L": 4, "R": 5,
+                       "START": 6, "SELECT": 7, "L3": 12, "R3": 13}.get(name)
+                pressed = packet.pressed(bit) if bit is not None else False
+            palette = PALETTES[self.data["theme"]]
+            if pressed:
+                tile.setStyleSheet(
+                    f"QLabel#InputTile {{ background: {palette['active']}; color: {palette['background']}; "
+                    "border: 1px solid transparent; border-radius: 11px; font-weight: 900; }}"
+                )
+            else:
+                tile.setStyleSheet("")
+
+    def _refresh_live_status(self) -> None:
+        snap = self.diagnostics.snapshot()
+        language = self.data["language"]
+        connected = snap["connected"]
+        if connected:
+            status = tr(language, "connected")
+        elif self.receiver.running and snap["listening"]:
+            status = tr(language, "waiting")
+        elif self.receiver.running:
+            status = tr(language, "recovering")
+        else:
+            status = tr(language, "stopped")
+
+        if hasattr(self, "header_status"):
+            self.header_status.setText(status)
+            self.connection_status.setText(status)
+            self.backend_status.setText(snap["backend_status"])
+            self.receiver_button.setText(tr(language, "stop" if self.receiver.running else "start"))
+            self.stat_labels["packets"].setText(str(snap["valid_packets"]))
+            self.stat_labels["rate"].setText(str(snap["packets_per_second"]))
+            self.stat_labels["interval"].setText(f"{snap['average_interval_ms']:.1f} ms")
+            self.stat_labels["loss"].setText(f"{snap['loss_percent']:.1f}%")
+        if self._last_connected and not connected:
+            self._neutralize_backend()
+            self.diagnostics.event("Se perdio la recepcion; controles liberados")
+        self._last_connected = connected
+        if hasattr(self, "diagnostics_text"):
+            lines = [
+                f"UDP: {'ESCUCHANDO' if snap['listening'] else 'DETENIDO'} · puerto {snap['port']}",
+                f"Conexión 3DS: {'activa' if connected else 'sin paquetes recientes'}",
+                f"Proceso: PID {snap['process_id']} · {snap['process_uptime_seconds']} s",
+                f"Socket: {snap['socket_uptime_seconds'] if snap['socket_uptime_seconds'] is not None else '—'} s · enlazado {snap['socket_binds']} veces · reabierto {snap['socket_reopens']} veces",
+                f"Reintentos UDP: {snap['socket_retries']}",
+                f"Paquetes válidos / inválidos / antiguos: {snap['valid_packets']} / {snap['invalid_packets']} / {snap['stale_packets']}",
+                f"Pérdida estimada: {snap['lost_packets']} ({snap['loss_percent']:.1f}%)",
+                f"Frecuencia: {snap['packets_per_second']} paquetes/s · intervalo medio {snap['average_interval_ms']:.1f} ms · jitter {snap['jitter_ms']:.1f} ms",
+                f"Última secuencia: {snap['last_sequence'] if snap['last_sequence'] is not None else '—'}",
+                f"Cambios de estado / keepalive: {snap['state_changes']} / {snap['keepalives']}",
+                f"Último error de socket: {snap['last_socket_error'] or 'ninguno'}",
+                f"Último error de ACK: {snap['last_ack_error'] or 'ninguno'}",
+                f"Modo / backend: {snap['mode']} · {snap['backend_status']}",
+                f"Último error de salida: {snap['last_backend_error'] or 'ninguno'}",
+                "",
+                tr(language, "recent_events") + ":",
+                *snap["recent_events"],
+            ]
+            self.diagnostics_text.setText("\n".join(lines))
+
+    def _copy_report(self) -> None:
+        QApplication.clipboard().setText(self.diagnostics.report())
+        QMessageBox.information(
+            self,
+            tr(self.data["language"], "diagnostics"),
+            tr(self.data["language"], "report_copied"),
+        )
+
+    def _save_profile(self, slot: int) -> None:
+        self._save_mapping_edits()
+        self.store.save_profile(slot)
+        self.profile_cards[slot - 1][0].setText(
+            (f"Perfil {slot} · guardado" if self.data["language"] == "es" else f"Profile {slot} · saved")
+        )
+
+    def _load_profile(self, slot: int) -> None:
+        if not self.store.load_profile(slot):
+            QMessageBox.information(
+                self, tr(self.data["language"], "profiles"),
+                tr(self.data["language"], "empty"),
+            )
+            return
+        self.data = self.store.data
+        self._rebuild_mapping_table()
+        self.deadzone_slider.setValue(self.data["deadzone"])
+        self.sensitivity_slider.setValue(self.data["sensitivity"])
+        self._refresh_backend()
+        QMessageBox.information(
+            self, tr(self.data["language"], "profiles"),
+            tr(self.data["language"], "loaded"),
+        )
+
+    def closeEvent(self, event) -> None:
+        try:
+            self._refresh_timer.stop()
+            self.receiver.stop()
+            self._neutralize_backend()
+            with self._backend_lock:
+                if self._backend is not None:
+                    self._backend.close()
+                    self._backend = None
+        except Exception as error:
+            self.diagnostics.backend_error(str(error))
+        event.accept()
