@@ -1033,28 +1033,52 @@ static void enter_gamepad_mode(char statusMessage[96]) {
 }
 
 static void log_network_event(const char *event, int code, const char *detail) {
+    static bool writeErrorReported = false;
     ensure_config_dir();
 
     struct stat fileInfo;
-    if (stat(NETWORK_LOG_FILE, &fileInfo) == 0 && fileInfo.st_size >= 32768) {
-        FILE *resetFile = fopen(NETWORK_LOG_FILE, "w");
-        if (resetFile) {
-            fprintf(resetFile, "WAWIctrl network diagnostics log (rotated)\n");
-            fclose(resetFile);
+    bool rotate = stat(NETWORK_LOG_FILE, &fileInfo) == 0 && fileInfo.st_size >= 32768;
+    FILE *file = fopen(NETWORK_LOG_FILE, rotate ? "w" : "a");
+    if (!file) {
+        int savedError = errno ? errno : EIO;
+        if (!writeErrorReported) {
+            consoleSelect(&topConsole);
+            printf("\n%s\n%s\n%s: %d (%s)\n",
+                   UI_TEXT("ERROR: no se pudo crear/escribir el registro de red.",
+                           "ERROR: could not create/write the network log."),
+                   UI_TEXT("Comprueba que la SD este insertada y tenga espacio.",
+                           "Check that the SD card is inserted and has free space."),
+                   NETWORK_LOG_FILE, savedError, strerror(savedError));
+            writeErrorReported = true;
         }
+        return;
     }
 
-    FILE *file = fopen(NETWORK_LOG_FILE, "a");
-    if (!file) return;
+    bool ok = true;
+    if (rotate && fprintf(file, "WAWIctrl network diagnostics log (rotated)\n") < 0) {
+        ok = false;
+    }
+    if (fprintf(file, "%llu ms | %s | code=%d | %s\n",
+                (unsigned long long)osGetTime(),
+                event ? event : "Network event",
+                code,
+                detail ? detail : "-") < 0) {
+        ok = false;
+    }
+    if (fflush(file) != 0) ok = false;
+    int closeResult = fclose(file);
+    if (closeResult != 0) ok = false;
 
-    fprintf(file, "%llu ms | %s | code=%d | %s\n",
-            (unsigned long long)osGetTime(),
-            event ? event : "Network event",
-            code,
-            detail ? detail : "-");
-    fclose(file);
+    if (!ok && !writeErrorReported) {
+        int savedError = errno ? errno : EIO;
+        consoleSelect(&topConsole);
+        printf("\n%s\n%s: %d (%s)\n",
+               UI_TEXT("ERROR: fallo al escribir el registro de red.",
+                       "ERROR: failed to write the network log."),
+               NETWORK_LOG_FILE, savedError, strerror(savedError));
+        writeErrorReported = true;
+    }
 }
-
 static bool open_udp_socket(void) {
     int newSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (newSocket < 0) {
@@ -1153,12 +1177,15 @@ static bool initialize_network(struct sockaddr_in *destination,
                                int targetPort) {
     socBuffer = (u32 *)memalign(SOC_ALIGN, SOC_BUFFER_SIZE);
     if (!socBuffer) {
+        int memoryError = errno ? errno : ENOMEM;
+        log_network_event("Fallo al reservar memoria para la red", memoryError, "memalign SOC buffer");
         printf(UI_TEXT("ERROR: no se pudo reservar\nmemoria para la red.\n", "ERROR: could not allocate\nnetwork memory.\n"));
         return false;
     }
 
     int result = socInit(socBuffer, SOC_BUFFER_SIZE);
     if (result != 0) {
+        log_network_event("Fallo al iniciar SOC", result, "socInit");
         printf(UI_TEXT("ERROR al iniciar SOC: 0x%08X\n", "SOC init error: 0x%08X\n"), (unsigned int)result);
         return false;
     }
@@ -2403,6 +2430,7 @@ int main(int argc, char **argv) {
     if (R_SUCCEEDED(mcuHwcInit())) mcuReady = true;
 
     ensure_config_dir();
+    log_network_event("Inicio de WAWIctrl", 0, "network.log startup/write check");
     load_saved_language();
     load_saved_theme();
     load_saved_brightness();
