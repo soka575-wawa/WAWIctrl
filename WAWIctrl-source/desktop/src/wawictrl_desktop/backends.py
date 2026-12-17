@@ -81,13 +81,15 @@ class WindowsGamepadBackend:
                 self.pad.release_button(button=button)
         self._pressed = pressed
 
+        # XInput reports positive Y as up. The 3DS protocol already uses
+        # positive Y for up, so do not apply Linux ABS_Y's sign conversion here.
         self.pad.left_joystick_float(
             x_value_float=normalize_axis(packet.circle_x, self.deadzone, self.sensitivity),
-            y_value_float=-normalize_axis(packet.circle_y, self.deadzone, self.sensitivity),
+            y_value_float=normalize_axis(packet.circle_y, self.deadzone, self.sensitivity),
         )
         self.pad.right_joystick_float(
             x_value_float=normalize_axis(packet.right_stick_x, self.deadzone, self.sensitivity),
-            y_value_float=-normalize_axis(packet.right_stick_y, self.deadzone, self.sensitivity),
+            y_value_float=normalize_axis(packet.right_stick_y, self.deadzone, self.sensitivity),
         )
         self.pad.left_trigger(value=_digital_trigger(packet, left=True))
         self.pad.right_trigger(value=_digital_trigger(packet, left=False))
