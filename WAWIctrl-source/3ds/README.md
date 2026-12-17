@@ -1,4 +1,4 @@
-# WAWIctrl for Nintendo 3DS 1.3 (release candidate)
+# WAWIctrl for Nintendo 3DS 1.3
 
 Nintendo 3DS homebrew that samples the console's physical controls and sends them over UDP to the WAWIctrl Android or Desktop receiver.
 
