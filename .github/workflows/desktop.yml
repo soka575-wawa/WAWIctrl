@@ -75,6 +75,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: wawictrl-desktop-${{ runner.os }}-${{ github.sha }}
-          path: WAWIctrlDesktop*
+          path: WAWIctrl-source/desktop/dist/WAWIctrlDesktop*
           if-no-files-found: error
           retention-days: 14
