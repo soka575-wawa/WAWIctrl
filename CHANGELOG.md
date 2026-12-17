@@ -1,5 +1,12 @@
 # Changelog
 
+## Desktop 0.2.1 (development preview)
+
+- Prevents slider drag stutter by updating the active Linux/Windows virtual gamepad in place instead of recreating the device on every value change.
+- Adds editable percentage spin boxes synchronized with dead-zone and sensitivity sliders, debounced settings persistence, and a higher-contrast slider track.
+- Adds platform-independent mocked tests for Linux uinput and Windows vgamepad right-stick and trigger mappings.
+- Documents automated unit, GUI smoke, syntax and portable-build commands for Linux and Windows in `WAWIctrl-source/desktop/BUILD.txt`.
+
 ## Desktop 0.2.0 (development preview)
 
 - Separates Linux right-stick axes from lower trigger axes using the Linux Gamepad Specification; analog pressure and digital L2/R2 states are emitted independently.
