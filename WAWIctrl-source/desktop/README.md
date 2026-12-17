@@ -18,7 +18,23 @@ This is a development preview. The source, automated tests and one-file packagin
 
 ## Linux requirements
 
-Linux virtual gamepad and keyboard output require access to `/dev/uinput`. On Linux Mint, a possible setup is:
+The downloadable Linux executable is built on **Ubuntu 22.04 LTS (x86_64)** to keep its GLIBC requirement low. Its compatibility target is Ubuntu 22.04 or newer and Ubuntu-based distributions with **glibc 2.35 or newer**; examples include Linux Mint 21/22 and later Ubuntu-based releases. Ubuntu 20.04 and older are outside this binary's compatibility target. This is a 64-bit x86_64 build, not an ARM or 32-bit executable.
+
+The Qt interface uses the Linux X11/XCB platform plugin. On minimal Ubuntu-based installations, install its runtime libraries with:
+
+```bash
+sudo apt update
+sudo apt install -y libegl1 libgl1 libdbus-1-3 libfontconfig1 libfreetype6 \
+  libx11-6 libx11-xcb1 libxext6 libxrender1 libxi6 libsm6 libice6 \
+  libxcb1 libxcb-glx0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+  libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+  libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 \
+  libxcb-xkb1 libxcb-util1 libxkbcommon0 libxkbcommon-x11-0
+```
+
+Most full desktop installations already provide many of these libraries. Package names can differ on non-Ubuntu distributions.
+
+Linux virtual gamepad and keyboard output additionally require access to `/dev/uinput`. On Linux Mint, a possible setup is:
 
 ```bash
 sudo modprobe uinput
