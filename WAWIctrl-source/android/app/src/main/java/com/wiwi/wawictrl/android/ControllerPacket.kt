@@ -22,6 +22,25 @@ data class ControllerPacket(
     val leftTriggerPressed: Boolean = false,
     val rightTriggerPressed: Boolean = false
 ) {
+    /** True when all fields that affect the received controller state are unchanged. */
+    fun hasSameControllerState(other: ControllerPacket): Boolean =
+        buttons == other.buttons &&
+            circleX == other.circleX && circleY == other.circleY &&
+            touching == other.touching &&
+            (!touching || (touchX == other.touchX && touchY == other.touchY)) &&
+            protocolVersion == other.protocolVersion &&
+            rightStickX == other.rightStickX && rightStickY == other.rightStickY &&
+            leftTriggerValue == other.leftTriggerValue &&
+            rightTriggerValue == other.rightTriggerValue &&
+            leftTriggerDigitalMode == other.leftTriggerDigitalMode &&
+            rightTriggerDigitalMode == other.rightTriggerDigitalMode &&
+            leftTriggerPressed == other.leftTriggerPressed &&
+            rightTriggerPressed == other.rightTriggerPressed
+
+    /** Keyboard mode only consumes button and Circle Pad state; touch telemetry is irrelevant. */
+    fun hasSameKeyboardInput(other: ControllerPacket): Boolean =
+        buttons == other.buttons && circleX == other.circleX && circleY == other.circleY
+
     companion object {
         // SIZE remains an alias for v1 to preserve existing callers and tests.
         const val SIZE = 20

@@ -38,8 +38,8 @@ android {
         applicationId = "com.wiwi.wawictrl.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.2"
+        versionCode = 21
+        versionName = "1.3"
     }
 
     compileOptions {

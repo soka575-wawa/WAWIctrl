@@ -10,14 +10,9 @@ static const TouchLayoutControl *find_control(
     const TouchLayout *layout,
     uint8_t id
 ) {
-    if (!layout) return NULL;
-
-    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
-        if (layout->controls[i].id == id) {
-            return &layout->controls[i];
-        }
-    }
-    return NULL;
+    if (!layout || id >= TOUCH_LAYOUT_CONTROL_COUNT) return NULL;
+    const TouchLayoutControl *control = &layout->controls[id];
+    return control->id == id ? control : NULL;
 }
 
 
@@ -44,8 +39,8 @@ static bool layout_has_visible_overlaps(const TouchLayout *layout) {
     return false;
 }
 
-static void repair_overlapping_layout(TouchLayout *layout) {
-    if (!layout || !layout_has_visible_overlaps(layout)) return;
+static bool repair_overlapping_layout(TouchLayout *layout) {
+    if (!layout || !layout_has_visible_overlaps(layout)) return false;
     TouchLayout repaired;
     touch_layout_init_defaults(&repaired);
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
@@ -54,6 +49,7 @@ static void repair_overlapping_layout(TouchLayout *layout) {
         repaired.controls[i].buttonMask = layout->controls[i].buttonMask;
     }
     *layout = repaired;
+    return true;
 }
 
 static bool valid_control(const TouchLayoutControl *control, unsigned int expectedId) {
@@ -157,11 +153,11 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
         }
     }
 
-    repair_overlapping_layout(&loaded);
+    const bool repairedOverlaps = repair_overlapping_layout(&loaded);
     *layout = loaded;
 
-    /* v3 conserva preferencias y corrige automaticamente solapamientos. */
-    if (version != 3) {
+    /* Guarda tambien las correcciones de solapamientos en layouts v3. */
+    if (version != 3 || repairedOverlaps) {
         (void)touch_layout_save(layout, path);
     }
     return true;

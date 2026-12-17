@@ -1,6 +1,6 @@
 # WAWIctrl UDP protocol
 
-All multi-byte integers are big-endian. The Nintendo 3DS sender currently emits one `3DCP` v2 packet per input frame (normally up to about 60 packets per second). The default destination port is UDP `4950`.
+All multi-byte integers are big-endian. The Nintendo 3DS sender emits a `3DCP` v2 packet immediately when the controller state changes, including every sampled analog-axis change (up to about 60 packets per second during continuous movement). When the state remains unchanged, it sends a keepalive every 250 ms. The default destination port is UDP `4950`.
 
 Android accepts both v1 and v2 input packets for backward compatibility. The current 3DS implementation sends v2.
 

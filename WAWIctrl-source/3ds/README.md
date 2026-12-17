@@ -1,13 +1,14 @@
-# WAWIctrl for Nintendo 3DS 1.1.0
+# WAWIctrl for Nintendo 3DS 1.3 (release candidate)
 
-Nintendo 3DS homebrew that samples the console's physical controls and sends them to WAWIctrl for Android over UDP.
+Nintendo 3DS homebrew that samples the console's physical controls and sends them over UDP to the WAWIctrl Android or Desktop receiver.
 
 ## Features
 
-- Sends the `3DCP` v2 packet format at approximately one packet per frame (up to about 60 packets per second).
-- Receives `3DCA` v1 acknowledgements from Android and displays receiver connectivity. Android remains backward-compatible with v1 input packets.
+- Sends `3DCP` v2 packets immediately when controller state changes (up to about 60 packets per second during analog movement) and a 250 ms keepalive while unchanged.
+- Receives `3DCA` v1 acknowledgements from Android or Desktop receivers and displays receiver connectivity. Android remains backward-compatible with v1 input packets.
 - Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, analog/digital L2/R2, L3/R3, macro buttons and touchscreen coordinates.
-- Saves receiver IP, UDP port, language and shortcut combinations on the SD card.
+- Saves receiver IP, UDP port, language, brightness preference and shortcut combinations on the SD card.
+- Shows the battery percentage in the upper-screen status header and lets the user adjust both LCD brightness levels together (1–5) from Settings.
 - Migrates old settings from `sdmc:/3ds/3DSController` to `sdmc:/3ds/WAWIctrl`.
 - Spanish and English interface.
 - Can be built as a `.3dsx` for Homebrew Launcher or as an installable `.cia`.
@@ -22,7 +23,7 @@ The lower-screen controller supplements the physical 3DS controls with:
 - Four macro buttons (M1–M4), each configurable to emit a combination of standard controller buttons.
 - A layout editor to move, resize, hide, restore and save virtual controls.
 
-The right stick provides dynamic touch feedback. Five themes are available, and the language, theme, shortcuts and custom layout are saved on the SD card. The upper display can be turned off while the lower touchscreen remains active.
+The right stick provides dynamic touch feedback. Five themes are available, and the language, theme, brightness preference, shortcuts and custom layout are saved on the SD card. The upper display can be turned off while the lower touchscreen remains active. Brightness changes do not switch either display on or off; WAWIctrl restores the system brightness on exit when the original setting can be read.
 
 The 3DS touchscreen has one touch point, so it can press one virtual control at a time. A macro can still emit its configured combination of buttons.
 
@@ -74,8 +75,8 @@ See [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md) for the current v2 packet layou
 
 ## First connection
 
-1. Connect the 3DS and Android device to the same Wi-Fi network or phone hotspot.
-2. Open WAWIctrl for Android and note the local IPv4 address shown in the app.
+1. Connect the 3DS and Android device or PC running WAWIctrl Desktop to the same Wi-Fi network or phone hotspot.
+2. Open WAWIctrl for Android or WAWIctrl Desktop and note the receiver's local IPv4 address.
 3. Set that address as the 3DS receiver IP. The source default `192.168.1.100` is only an example and will usually need to be changed.
 4. Keep the Android UDP port and 3DS destination port set to the same value (default `4950`).
 5. Verify that the Android app receives packets and the 3DS status changes to receiver confirmed.
@@ -89,7 +90,15 @@ Both shortcuts can be customized from the touchscreen controls. Do not confuse t
 
 ## Settings
 
-The app stores its settings under `sdmc:/3ds/WAWIctrl/`. Changing the receiver IP from the console persists it on the SD card. The reset action restores the default port, language and shortcuts but intentionally preserves the receiver IP.
+The app stores its settings under `sdmc:/3ds/WAWIctrl/`. Changing the receiver IP from the console persists it on the SD card. The reset action restores the default port, language, theme, brightness, shortcuts and touchscreen layout but intentionally preserves the receiver IP.
+
+## Network error log
+
+WAWIctrl creates and updates a diagnostic log automatically on every launch:
+
+`sdmc:/3ds/WAWIctrl/network.log`
+
+It records startup, network subsystem and UDP socket initialization, send failures, socket recovery and successful recovery after an error. The log rotates when it reaches approximately 32 KiB. No setting or manual action is required to enable it. If the SD card cannot create or write the file, WAWIctrl displays the filesystem error on the upper screen instead of silently discarding it.
 
 ## Python diagnostic receiver
 
@@ -99,4 +108,4 @@ A desktop can be used to verify the 3DS network packet stream:
 python3 tools/udp_receiver.py --port 4950
 ```
 
-It prints decoded inputs and sends the same `3DCA` acknowledgements as the Android receiver.
+The diagnostic receiver accepts both legacy `3DCP` v1 and current v2 packets, displays the extra right-stick and trigger fields in v2, and sends the same `3DCA` acknowledgements as the Android receiver.

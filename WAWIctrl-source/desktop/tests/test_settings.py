@@ -1,0 +1,72 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from wawictrl_desktop.settings import DEFAULT_KEY_MAP, DEFAULT_MACRO_MAP, SettingsStore, defaults
+
+
+class SettingsStoreTests(unittest.TestCase):
+    def _store_in(self, directory: str) -> SettingsStore:
+        with patch("wawictrl_desktop.settings.config_directory", return_value=Path(directory)):
+            return SettingsStore()
+
+    def test_non_object_json_recovers_to_defaults(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            path.write_text("[]", encoding="utf-8")
+            store = self._store_in(directory)
+            self.assertEqual(store.data, defaults())
+
+    def test_non_object_profiles_field_is_ignored(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            path.write_text(json.dumps({"profiles": []}), encoding="utf-8")
+            store = self._store_in(directory)
+            self.assertEqual(store.data["profiles"], {"1": None, "2": None, "3": None})
+
+    def test_malformed_maps_and_profiles_are_ignored_safely(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            path.write_text(json.dumps({
+                "keyboard_mapping": None,
+                "macro_mapping": ["invalid"],
+                "profiles": {
+                    "1": "not a profile",
+                    "2": {
+                        "keyboard_mapping": None,
+                        "macro_mapping": [],
+                        "deadzone": "bad",
+                        "sensitivity": None,
+                    },
+                    "unknown": {"keyboard_mapping": {"A": "X"}},
+                },
+            }), encoding="utf-8")
+            store = self._store_in(directory)
+
+            self.assertEqual(store.data["keyboard_mapping"], DEFAULT_KEY_MAP)
+            self.assertEqual(store.data["macro_mapping"], DEFAULT_MACRO_MAP)
+            self.assertIsNone(store.data["profiles"]["1"])
+            self.assertFalse(store.load_profile(1))
+            self.assertTrue(store.load_profile(2))
+            self.assertEqual(store.data["keyboard_mapping"], DEFAULT_KEY_MAP)
+            self.assertEqual(store.data["macro_mapping"], DEFAULT_MACRO_MAP)
+            self.assertEqual(store.data["deadzone"], 8)
+            self.assertEqual(store.data["sensitivity"], 100)
+
+    def test_reset_persists_defaults_and_clears_profiles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = self._store_in(directory)
+            store.data["theme"] = "Rosa"
+            store.data["keyboard_mapping"]["A"] = "Q"
+            store.save_profile(1)
+
+            reset = store.reset()
+            self.assertEqual(reset, defaults())
+            reloaded = self._store_in(directory)
+            self.assertEqual(reloaded.data, defaults())
+
+
+if __name__ == "__main__":
+    unittest.main()

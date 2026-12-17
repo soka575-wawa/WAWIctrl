@@ -1,12 +1,13 @@
 package com.wiwi.wawictrl.android
 
+import android.os.Process
+import android.os.SystemClock
 import java.util.ArrayDeque
 import kotlin.math.abs
 
 /**
- * Thread-safe in-memory diagnostics shared by the receiver and the diagnostics screen.
- * Packet statistics are kept for the current app process; IP addresses are never included
- * in the exported report.
+ * Thread-safe in-memory diagnostics shared by the foreground UDP service and the UI.
+ * No sender IP address, MAC address, or network identifier is exported.
  */
 internal object ControllerDiagnostics {
     data class Snapshot(
@@ -14,6 +15,8 @@ internal object ControllerDiagnostics {
         val receiverPort: Int,
         val receiverError: String?,
         val validPackets: Long,
+        val stateChanges: Long,
+        val maintenancePackets: Long,
         val invalidPackets: Long,
         val stalePackets: Long,
         val estimatedLostPackets: Long,
@@ -33,21 +36,58 @@ internal object ControllerDiagnostics {
         val controlMode: String,
         val hidBackend: String,
         val hidStatus: String,
-        val hidRecognized: Boolean
+        val hidRecognized: Boolean,
+        val serviceRunning: Boolean,
+        val serviceUptimeMs: Long?,
+        val receiverUptimeMs: Long?,
+        val processUptimeMs: Long,
+        val processId: Int,
+        val socketBindCount: Long,
+        val socketReopenCount: Long,
+        val socketRetryCount: Long,
+        val lastSocketError: String?,
+        val lastSocketErrorAgeMs: Long?,
+        val lastAckError: String?,
+        val lastNetworkEvent: String?,
+        val recentEvents: List<String>
     )
+
+    /**
+     * Android uses elapsedRealtime; JVM unit tests fall back to the JVM monotonic clock.
+     */
+    private fun elapsedRealtimeMs(): Long = try {
+        SystemClock.elapsedRealtime()
+    } catch (_: RuntimeException) {
+        System.nanoTime() / 1_000_000L
+    }
+
+    private fun currentProcessId(): Int = try {
+        Process.myPid()
+    } catch (_: RuntimeException) {
+        -1
+    }
 
     private const val CONNECTION_TIMEOUT_MS = 1_800L
     private const val RATE_WINDOW_MS = 1_000L
     private const val MAX_INTERVAL_SAMPLES = 64
+    private const val MAX_EVENTS = 12
 
     private val lock = Any()
+    private val processStartedAtMs = elapsedRealtimeMs()
     private val packetTimes = ArrayDeque<Long>()
     private val intervalSamples = ArrayDeque<Long>()
+    private val eventHistory = ArrayDeque<String>()
 
     private var receiverListening = false
     private var receiverPort = 4950
     private var lastReceiverError: String? = null
+    private var receiverStartedAtMs = 0L
+    private var serviceRunning = false
+    private var serviceStartedAtMs = 0L
     private var validPackets = 0L
+    private var stateChanges = 0L
+    private var maintenancePackets = 0L
+    private var previousControlPacket: ControllerPacket? = null
     private var invalidPackets = 0L
     private var stalePackets = 0L
     private var estimatedLostPackets = 0L
@@ -65,33 +105,88 @@ internal object ControllerDiagnostics {
     private var hidBackend = "No activo"
     private var hidStatus = "SHIZUKU: sin conectar"
     private var hidRecognized = false
+    private var socketBindCount = 0L
+    private var socketReopenCount = 0L
+    private var socketRetryCount = 0L
+    private var lastSocketError: String? = null
+    private var lastSocketErrorAtMs = 0L
+    private var lastAckError: String? = null
+    private var lastNetworkEvent: String? = null
+
+    private fun addEventLocked(message: String) {
+        val seconds = ((elapsedRealtimeMs() - processStartedAtMs) / 1_000L).coerceAtLeast(0L)
+        eventHistory.addLast("+${seconds}s ${message.take(180)}")
+        while (eventHistory.size > MAX_EVENTS) eventHistory.removeFirst()
+    }
+
+    fun recordEvent(message: String) = synchronized(lock) {
+        addEventLocked(message)
+    }
+
+    fun serviceStarted(port: Int, reason: String) = synchronized(lock) {
+        serviceRunning = true
+        serviceStartedAtMs = elapsedRealtimeMs()
+        receiverPort = port
+        addEventLocked("Servicio en primer plano iniciado: puerto UDP $port ($reason)")
+    }
+
+    fun serviceStopped() = synchronized(lock) {
+        serviceRunning = false
+        receiverListening = false
+        addEventLocked("Servicio en primer plano detenido")
+    }
 
     fun receiverStarted(port: Int) = synchronized(lock) {
-        receiverListening = true
+        receiverListening = false
         receiverPort = port
+        receiverStartedAtMs = elapsedRealtimeMs()
         lastReceiverError = null
         lastPacketAtMs = 0L
         previousSequence = null
         previousSender = null
+        previousControlPacket = null
         lastSequence = null
         packetTimes.clear()
         intervalSamples.clear()
+        addEventLocked("Receptor UDP iniciado en el puerto $port")
     }
 
     fun receiverListening(port: Int) = synchronized(lock) {
         receiverListening = true
         receiverPort = port
         lastReceiverError = null
+        socketBindCount++
+        if (socketBindCount > 1L) socketReopenCount++
+        addEventLocked("Socket UDP enlazado en 0.0.0.0:$port")
     }
 
     fun receiverStopped() = synchronized(lock) {
         receiverListening = false
         lastReceiverError = null
+        addEventLocked("Receptor UDP detenido")
     }
 
     fun receiverFailed(message: String) = synchronized(lock) {
         receiverListening = false
         lastReceiverError = message.take(240)
+        lastSocketError = message.take(240)
+        lastSocketErrorAtMs = elapsedRealtimeMs()
+        addEventLocked("Error de socket: $message")
+    }
+
+    fun receiverRetryScheduled(delayMs: Long) = synchronized(lock) {
+        socketRetryCount++
+        addEventLocked("Reintento de socket UDP programado en ${delayMs} ms")
+    }
+
+    fun recordNetworkEvent(message: String) = synchronized(lock) {
+        lastNetworkEvent = message.take(180)
+        addEventLocked("Red: $message")
+    }
+
+    fun recordAckSendError(message: String) = synchronized(lock) {
+        lastAckError = message.take(180)
+        addEventLocked("Error enviando ACK UDP: $message")
     }
 
     fun recordAcceptedPacket(sender: String, packet: ControllerPacket, nowMs: Long) = synchronized(lock) {
@@ -102,18 +197,26 @@ internal object ControllerDiagnostics {
 
         if (isNewSession) {
             previousSequence = null
+            previousControlPacket = null
             intervalSamples.clear()
         } else {
             val previous = previousSequence
             if (previous != null) {
                 val delta = (packet.sequence - previous + 65_536) % 65_536
-                // Only count forward gaps. Duplicates and old packets are filtered earlier.
                 if (delta in 2..32_767) estimatedLostPackets += (delta - 1).toLong()
             }
             val interval = (nowMs - previousAt).coerceAtLeast(0L)
             intervalSamples.addLast(interval)
             while (intervalSamples.size > MAX_INTERVAL_SAMPLES) intervalSamples.removeFirst()
         }
+
+        val previousControls = previousControlPacket
+        if (previousControls == null || !packet.hasSameControllerState(previousControls)) {
+            stateChanges++
+        } else {
+            maintenancePackets++
+        }
+        previousControlPacket = packet
 
         previousSender = sender
         previousSequence = packet.sequence
@@ -175,6 +278,8 @@ internal object ControllerDiagnostics {
             receiverPort = receiverPort,
             receiverError = lastReceiverError,
             validPackets = validPackets,
+            stateChanges = stateChanges,
+            maintenancePackets = maintenancePackets,
             invalidPackets = invalidPackets,
             stalePackets = stalePackets,
             estimatedLostPackets = estimatedLostPackets,
@@ -194,7 +299,20 @@ internal object ControllerDiagnostics {
             controlMode = controlMode,
             hidBackend = hidBackend,
             hidStatus = hidStatus,
-            hidRecognized = hidRecognized
+            hidRecognized = hidRecognized,
+            serviceRunning = serviceRunning,
+            serviceUptimeMs = if (serviceRunning) (nowMs - serviceStartedAtMs).coerceAtLeast(0L) else null,
+            receiverUptimeMs = if (receiverStartedAtMs > 0L) (nowMs - receiverStartedAtMs).coerceAtLeast(0L) else null,
+            processUptimeMs = (nowMs - processStartedAtMs).coerceAtLeast(0L),
+            processId = currentProcessId(),
+            socketBindCount = socketBindCount,
+            socketReopenCount = socketReopenCount,
+            socketRetryCount = socketRetryCount,
+            lastSocketError = lastSocketError,
+            lastSocketErrorAgeMs = if (lastSocketErrorAtMs > 0L) (nowMs - lastSocketErrorAtMs).coerceAtLeast(0L) else null,
+            lastAckError = lastAckError,
+            lastNetworkEvent = lastNetworkEvent,
+            recentEvents = eventHistory.toList()
         )
     }
 
@@ -204,14 +322,21 @@ internal object ControllerDiagnostics {
         }
     }
 
-    /** Resets only in-memory diagnostics; used by deterministic unit tests. */
+    /** Resets diagnostics only for deterministic unit tests. */
     internal fun resetForTest() = synchronized(lock) {
         packetTimes.clear()
         intervalSamples.clear()
+        eventHistory.clear()
         receiverListening = false
         receiverPort = 4950
         lastReceiverError = null
+        receiverStartedAtMs = 0L
+        serviceRunning = false
+        serviceStartedAtMs = 0L
         validPackets = 0L
+        stateChanges = 0L
+        maintenancePackets = 0L
+        previousControlPacket = null
         invalidPackets = 0L
         stalePackets = 0L
         estimatedLostPackets = 0L
@@ -229,5 +354,12 @@ internal object ControllerDiagnostics {
         hidBackend = "No activo"
         hidStatus = "SHIZUKU: sin conectar"
         hidRecognized = false
+        socketBindCount = 0L
+        socketReopenCount = 0L
+        socketRetryCount = 0L
+        lastSocketError = null
+        lastSocketErrorAtMs = 0L
+        lastAckError = null
+        lastNetworkEvent = null
     }
 }

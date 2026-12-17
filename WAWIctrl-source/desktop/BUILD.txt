@@ -1,0 +1,110 @@
+WAWIctrl DESKTOP 1.3 - BUILD INSTRUCTIONS
+==========================================
+
+Build on the target operating system. PyInstaller does not cross-compile
+Windows and Linux executables.
+
+LINUX (Ubuntu / Linux Mint)
+---------------------------
+
+Official GitHub binary baseline:
+- x86_64 Ubuntu 22.04 LTS (glibc 2.35).
+- Target Ubuntu 22.04 or newer and Ubuntu-based distributions with glibc
+  2.35 or newer (including Linux Mint 21/22 and later Ubuntu-based releases).
+- Ubuntu 20.04 and older, ARM and 32-bit Linux are not covered by this binary.
+- The standalone executable has no separate file-manager icon; the running
+  application's window still displays the WAWIctrl logo.
+
+Install build tools and Qt/X11 runtime libraries:
+
+    sudo apt update
+    sudo apt install -y python3 python3-venv python3-dev build-essential \
+      libegl1 libgl1 libdbus-1-3 libfontconfig1 libfreetype6 \
+      libx11-6 libx11-xcb1 libxext6 libxrender1 libxi6 libsm6 libice6 \
+      libxcb1 libxcb-glx0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+      libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+      libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 \
+      libxcb-xkb1 libxcb-util1 libxkbcommon0 libxkbcommon-x11-0
+
+From this directory:
+
+    bash build.sh
+
+Run tests:
+
+    .build-venv/bin/python -m unittest discover -s tests -v
+    QT_QPA_PLATFORM=offscreen .build-venv/bin/python -m unittest discover -s tests -p test_gui_smoke.py -v
+    .build-venv/bin/python -m compileall -q src tests
+
+Run the result:
+
+    ./dist/WAWIctrlDesktop
+
+Linux virtual gamepad and keyboard output require permission to access
+/dev/uinput. On Mint/Ubuntu, a possible setup is:
+
+    sudo modprobe uinput
+    sudo groupadd -f uinput
+    echo 'KERNEL=="uinput", MODE="0660", GROUP="uinput", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/99-wawictrl-uinput.rules
+    sudo udevadm control --reload-rules
+    sudo udevadm trigger
+    sudo usermod -aG uinput "$USER"
+
+Log out and back in so the new group membership applies. Verify with
+`ls -l /dev/uinput` and `groups`. Only grant this permission to accounts
+you trust: a process with uinput access can inject input.
+
+WINDOWS 10 / 11
+---------------
+
+Requirements: Windows 10/11 x64 and Python 3.10 or newer. From PowerShell:
+
+    .\build.ps1
+
+Run checks:
+
+    $env:VGAMEPAD_SKIP_VIGEMBUS_INSTALL = "true"
+    .\.build-venv\Scripts\python.exe -m unittest discover -s tests -v
+    $env:QT_QPA_PLATFORM = "offscreen"
+    .\.build-venv\Scripts\python.exe -m unittest discover -s tests -p test_gui_smoke.py -v
+    Remove-Item Env:QT_QPA_PLATFORM
+    .\.build-venv\Scripts\python.exe -m compileall -q src tests
+
+Run:
+
+    .\dist\WAWIctrlDesktop.exe
+
+Keyboard output uses Windows SendInput and does not need a driver. Virtual
+gamepad output requires the separate ViGEmBus 1.22.0 system driver. Use the
+app's INSTALL GAMEPAD DRIVER action: it downloads the official Nefarius
+installer, verifies SHA-256 against Microsoft's WinGet manifest, then opens
+it with the standard Windows UAC prompt. Restart WAWIctrl after installation.
+ViGEmBus was retired in 2023 and is a legacy compatibility dependency.
+
+DEPENDENCIES
+------------
+
+Python dependencies are declared in pyproject.toml:
+- PySide6-Essentials: Qt GUI.
+- psutil: process/system diagnostics.
+- evdev: Linux input backend.
+- vgamepad: Windows virtual gamepad backend.
+- PyInstaller: one-file packaging.
+
+The Linux executable bundles Python/Qt application dependencies but still
+uses compatible system GLIBC and Qt/X11 libraries. The Windows executable
+does not bundle the ViGEmBus system driver.
+
+BUILD OUTPUTS
+-------------
+
+- Linux: dist/WAWIctrlDesktop
+- Windows: dist/WAWIctrlDesktop.exe
+
+The Linux app uses /dev/uinput for gamepad and keyboard output. The Windows
+gamepad app uses ViGEmBus. Keyboard mode uses the OS keyboard injection
+interfaces and does not need a virtual gamepad driver.
+
+The GitHub Actions Linux binary is built on Ubuntu 22.04 and startup-tested
+on Ubuntu 24.04. CI validates compilation and startup; it does not certify
+every desktop environment, driver, game or distribution.

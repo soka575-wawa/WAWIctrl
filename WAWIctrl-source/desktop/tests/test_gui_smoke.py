@@ -1,0 +1,121 @@
+import os
+import unittest
+from unittest.mock import PropertyMock, patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from wawictrl_desktop.settings import PALETTES, defaults
+from wawictrl_desktop import window as window_module
+
+
+class _MemorySettingsStore:
+    def __init__(self):
+        self.data = defaults()
+        self.data["autostart"] = False
+        self.save_count = 0
+
+    def save(self):
+        self.save_count += 1
+
+    def reset(self):
+        self.data = defaults()
+        self.data["autostart"] = False
+        return self.data
+
+    def save_profile(self, slot):
+        if slot not in (1, 2, 3):
+            raise ValueError(slot)
+
+    def load_profile(self, slot):
+        return False
+
+
+class GuiSmokeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def test_tuning_controls_sync_and_update_backend_without_recreation(self):
+        with patch.object(window_module, "SettingsStore", _MemorySettingsStore):
+            view = window_module.MainWindow()
+            try:
+                backend = type("FakeGamepad", (), {"deadzone": 8, "sensitivity": 100})()
+                view.data["mode"] = "gamepad"
+                view._backend = backend
+
+                with patch.object(
+                    type(view.receiver), "running",
+                    new_callable=PropertyMock, return_value=True,
+                ), patch.object(view, "_refresh_backend") as recreate_backend:
+                    view.deadzone_slider.setValue(23)
+                    self.assertEqual(view.deadzone_value.value(), 23)
+                    self.assertEqual(view.data["deadzone"], 23)
+                    self.assertEqual(backend.deadzone, 23)
+
+                    view.sensitivity_value.setValue(127)
+                    self.assertEqual(view.sensitivity_slider.value(), 127)
+                    self.assertEqual(view.data["sensitivity"], 127)
+                    self.assertEqual(backend.sensitivity, 127)
+                    self.assertIs(view._backend, backend)
+                    recreate_backend.assert_not_called()
+                    self.assertEqual(view.store.save_count, 0)
+
+                view._save_tuning_settings()
+                self.assertEqual(view.store.save_count, 1)
+            finally:
+                view.close()
+                self.app.processEvents()
+
+    def test_window_builds_and_switches_between_languages(self):
+        with patch.object(window_module, "SettingsStore", _MemorySettingsStore):
+            view = window_module.MainWindow()
+            try:
+                self.assertEqual(view.pages.count(), 5)
+                self.assertEqual(view.nav_buttons[0].text(), "Conexión")
+                self.assertEqual(view.install_driver_button.text(), "INSTALAR CONTROLADOR DE MANDO")
+                self.assertIsNotNone(view.reset_button)
+                self.assertIsNotNone(view.github_button)
+                self.assertIsNotNone(view.instagram_button)
+                self.assertEqual(view.install_driver_button.text(), "INSTALAR CONTROLADOR DE MANDO")
+                self.assertGreaterEqual(view.mapping_table.cellWidget(0, 1).minimumHeight(), 36)
+                self.assertEqual(view.deadzone_value.suffix(), " %")
+                self.assertEqual(view.deadzone_value.minimum(), 0)
+                self.assertEqual(view.deadzone_value.maximum(), 50)
+                self.assertEqual(view.sensitivity_value.minimum(), 50)
+                self.assertEqual(view.sensitivity_value.maximum(), 150)
+                self.assertIn("QSlider::groove:horizontal", view.styleSheet())
+                self.assertIn("QSlider::sub-page:horizontal", view.styleSheet())
+                self.assertEqual(view.interface_combo.count() >= 1, True)
+                self.assertNotIn("background: #", view.styleSheet().split("QWidget {", 1)[1].split("}", 1)[0])
+
+                view.language_combo.setCurrentIndex(1)
+                self.assertEqual(view.nav_buttons[0].text(), "Connection")
+                self.assertEqual(view.install_driver_button.text(), "INSTALL GAMEPAD DRIVER")
+                self.assertEqual(view.language_form_label.text(), "Language")
+                self.assertEqual(view.theme_form_label.text(), "Color palette")
+
+                view.language_combo.setCurrentIndex(0)
+                self.assertEqual(view.nav_buttons[0].text(), "Conexión")
+                self.assertEqual(view.theme_form_label.text(), "Paleta de colores")
+                self.assertGreaterEqual(view.mapping_table.cellWidget(0, 1).minimumHeight(), 36)
+
+                view.theme_combo.setCurrentIndex(1)
+                self.assertIn(PALETTES["Azul"]["background"], view.styleSheet())
+                with patch.object(
+                    window_module.QMessageBox, "question",
+                    return_value=QMessageBox.Yes,
+                ), patch.object(window_module.QMessageBox, "information"):
+                    view._reset_settings()
+                self.assertEqual(view.data["theme"], "Violeta")
+                self.assertEqual(view.deadzone_value.value(), defaults()["deadzone"])
+                self.assertEqual(view.sensitivity_value.value(), defaults()["sensitivity"])
+                self.assertIn(PALETTES["Violeta"]["background"], view.styleSheet())
+            finally:
+                view.close()
+                self.app.processEvents()
+
+
+if __name__ == "__main__":
+    unittest.main()

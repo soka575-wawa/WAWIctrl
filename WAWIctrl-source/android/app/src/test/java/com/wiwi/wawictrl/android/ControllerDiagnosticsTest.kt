@@ -80,6 +80,19 @@ class ControllerDiagnosticsTest {
     }
 
     @Test
+    fun separatesControllerStateChangesFromKeepalivePackets() {
+        ControllerDiagnostics.receiverStarted(4950)
+        ControllerDiagnostics.recordAcceptedPacket("sender:40000", packet(1), 100)
+        ControllerDiagnostics.recordAcceptedPacket("sender:40000", packet(2), 350)
+        ControllerDiagnostics.recordAcceptedPacket("sender:40000", packet(3, x = 25), 600)
+
+        val snapshot = ControllerDiagnostics.snapshot(650)
+        assertEquals(3L, snapshot.validPackets)
+        assertEquals(2L, snapshot.stateChanges)
+        assertEquals(1L, snapshot.maintenancePackets)
+    }
+
+    @Test
     fun preservesReceiverErrorUntilReceiverIsExplicitlyStopped() {
         ControllerDiagnostics.receiverStarted(4950)
         ControllerDiagnostics.receiverFailed("No se pudo abrir UDP 4950: Address already in use")
@@ -91,6 +104,25 @@ class ControllerDiagnosticsTest {
         ControllerDiagnostics.receiverStopped()
         val stopped = ControllerDiagnostics.snapshot(1_000)
         assertEquals(null, stopped.receiverError)
+    }
+
+    @Test
+    fun preservesSocketErrorsAndCountsReopensAfterRecovery() {
+        ControllerDiagnostics.serviceStarted(4950, "test")
+        ControllerDiagnostics.receiverStarted(4950)
+        ControllerDiagnostics.receiverListening(4950)
+        ControllerDiagnostics.receiverFailed("UDP 4950 · SocketException: Network is down")
+        ControllerDiagnostics.receiverRetryScheduled(1_000)
+        ControllerDiagnostics.receiverListening(4950)
+
+        val snapshot = ControllerDiagnostics.snapshot(1_000)
+        assertTrue(snapshot.serviceRunning)
+        assertTrue(snapshot.receiverListening)
+        assertEquals(2L, snapshot.socketBindCount)
+        assertEquals(1L, snapshot.socketReopenCount)
+        assertEquals(1L, snapshot.socketRetryCount)
+        assertEquals("UDP 4950 · SocketException: Network is down", snapshot.lastSocketError)
+        assertTrue(snapshot.recentEvents.isNotEmpty())
     }
 
     @Test

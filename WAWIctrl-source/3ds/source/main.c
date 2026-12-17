@@ -2,6 +2,8 @@
 #include <3ds/env.h>
 #include <3ds/services/soc.h>
 #include <3ds/services/gsplcd.h>
+#include <3ds/services/cfgu.h>
+#include <3ds/services/mcuhwc.h>
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -27,7 +29,10 @@
 #define PACKET_SIZE     26
 #define ACK_SIZE        8
 #define RECEIVER_TIMEOUT_MS 1500
-#define UI_REFRESH_EVERY_N_FRAMES 6   /* 10 Hz; UDP sigue enviandose a 60 Hz. */
+#define ACK_POLL_WINDOW_MS 80
+#define NETWORK_INFO_REFRESH_MS 3000u
+#define SOCKET_RECOVERY_RETRY_MS 2000u
+#define UI_REFRESH_EVERY_N_FRAMES 6   /* Se conserva el refresco visual actual de 10 Hz. */
 #define CONFIG_DIR       "sdmc:/3ds/WAWIctrl"
 #define LEGACY_CONFIG_DIR "sdmc:/3ds/3DSController"
 #define IP_CONFIG_FILE   CONFIG_DIR "/ip.txt"
@@ -36,6 +41,8 @@
 #define LANG_CONFIG_FILE CONFIG_DIR "/language.txt"
 #define TOUCH_LAYOUT_FILE CONFIG_DIR "/layout.txt"
 #define THEME_CONFIG_FILE CONFIG_DIR "/theme.txt"
+#define BRIGHTNESS_CONFIG_FILE CONFIG_DIR "/brightness.txt"
+#define NETWORK_LOG_FILE CONFIG_DIR "/network.log"
 #define COMBO_KEY_MASK (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_START | KEY_SELECT | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT)
 
 /* Bits del protocolo propio. No dependen de los valores internos de libctru. */
@@ -58,7 +65,15 @@ static u32 *socBuffer = NULL;
 static int udpSocket = -1;
 static bool socReady = false;
 static bool lcdReady = false;
+static bool cfguReady = false;
+static bool mcuReady = false;
 static bool topScreenOff = false;
+static int brightnessLevel = 3;
+static int originalSystemBrightness = 3;
+static bool originalSystemBrightnessValid = false;
+static int batteryPercent = -1;
+static u64 lastBatteryPollMs = 0;
+static bool forceNetworkSend = true;
 static bool bottomScreenOff = false;
 static TouchLayout touchLayout;
 static bool controllerMode = true;
@@ -91,6 +106,13 @@ static bool returnToCaller = false;
 static bool launchedFromHomebrew = false;
 static bool receiverConnected = false;
 static u64 lastReceiverAckMs = 0;
+static u64 lastNetworkInfoPollMs = 0;
+static u64 lastSocketRecoveryMs = 0;
+static unsigned long socketRecoveryCount = 0;
+static int lastSocketRecoveryError = 0;
+static int lastNetworkInfoError = 0;
+static bool networkInfoAvailable = false;
+static int lastLoggedSendError = 0;
 
 #define RECENT_ENDPOINT_COUNT 5
 #define RECENT_ENDPOINT_FILE CONFIG_DIR "/recent_endpoints.txt"
@@ -180,7 +202,8 @@ static void apply_ui_theme(void) {
 #define TOUCH_LEFT_COL 1
 #define TOUCH_ROW_IP_PORT 8
 #define TOUCH_ROW_SHORTCUTS 8
-#define TOUCH_ROW_THEME 12
+#define TOUCH_ROW_BRIGHTNESS 14
+#define TOUCH_ROW_THEME 18
 #define TOUCH_ROW_CONFIRM 12
 #define TOUCH_ROW_CAPTURE 9
 static char topUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
@@ -301,6 +324,106 @@ static void load_saved_theme(void) {
         fclose(file);
     }
     apply_ui_theme();
+}
+
+static bool save_brightness_level(int level) {
+    ensure_config_dir();
+    FILE *file = fopen(BRIGHTNESS_CONFIG_FILE, "w");
+    if (!file) return false;
+    bool ok = fprintf(file, "%d\n", level) > 0;
+    if (fclose(file) != 0) ok = false;
+    return ok;
+}
+
+static bool apply_brightness_level(int level) {
+    if (!lcdReady || level < 1 || level > 5) return false;
+
+    const int previousLevel = brightnessLevel;
+    Result topResult = GSPLCD_SetBrightness(GSPLCD_SCREEN_TOP, (u32)level);
+    if (R_FAILED(topResult)) return false;
+
+    Result bottomResult = GSPLCD_SetBrightness(GSPLCD_SCREEN_BOTTOM, (u32)level);
+    if (R_FAILED(bottomResult)) {
+        (void)GSPLCD_SetBrightness(GSPLCD_SCREEN_TOP, (u32)previousLevel);
+        return false;
+    }
+
+    brightnessLevel = level;
+    return true;
+}
+
+static bool set_display_brightness(int level, char statusMessage[96]) {
+    if (!lcdReady) {
+        snprintf(statusMessage, 96, "%s",
+                 UI_TEXT("No se pudo cambiar el brillo.", "Could not change screen brightness."));
+        return false;
+    }
+    if (level < 1) level = 1;
+    if (level > 5) level = 5;
+
+    if (!apply_brightness_level(level)) {
+        snprintf(statusMessage, 96, "%s",
+                 UI_TEXT("Error al aplicar el brillo a las pantallas.",
+                         "Could not apply brightness to both screens."));
+        return false;
+    }
+    if (!save_brightness_level(brightnessLevel)) {
+        snprintf(statusMessage, 96, UI_TEXT("Brillo %d/5 aplicado; no se pudo guardar.",
+                                              "Brightness %d/5 applied; could not save."), brightnessLevel);
+        return false;
+    }
+    snprintf(statusMessage, 96, UI_TEXT("Brillo de ambas pantallas: %d/5.",
+                                          "Both screen brightness: %d/5."), brightnessLevel);
+    return true;
+}
+
+static void load_saved_brightness(void) {
+    u8 systemSettings[2] = { 0, 0 };
+    originalSystemBrightnessValid = false;
+    originalSystemBrightness = 3;
+
+    if (cfguReady &&
+        R_SUCCEEDED(CFGU_GetConfigInfoBlk2(sizeof(systemSettings), 0x00050001u, systemSettings)) &&
+        systemSettings[1] >= 1 && systemSettings[1] <= 5) {
+        originalSystemBrightness = systemSettings[1];
+        originalSystemBrightnessValid = true;
+    }
+
+    int selectedLevel = originalSystemBrightness;
+    FILE *file = fopen(BRIGHTNESS_CONFIG_FILE, "r");
+    int savedLevel = 0;
+    if (file) {
+        if (fscanf(file, "%d", &savedLevel) == 1 && savedLevel >= 1 && savedLevel <= 5) {
+            selectedLevel = savedLevel;
+        }
+        fclose(file);
+    }
+
+    /* Let apply_brightness_level() know the level actually present before applying the preference. */
+    brightnessLevel = originalSystemBrightness;
+    if (lcdReady && (selectedLevel != originalSystemBrightness ||
+                     !originalSystemBrightnessValid)) {
+        if (!apply_brightness_level(selectedLevel)) {
+            brightnessLevel = originalSystemBrightness;
+        }
+    } else {
+        brightnessLevel = selectedLevel;
+    }
+}
+
+static void update_battery_status(bool force) {
+    if (!mcuReady) return;
+    const u64 now = osGetTime();
+    if (!force && lastBatteryPollMs != 0 &&
+        now - lastBatteryPollMs < 60000u) return;
+
+    lastBatteryPollMs = now;
+    u8 level = 0;
+    if (R_SUCCEEDED(MCUHWC_GetBatteryLevel(&level)) && level <= 100) {
+        batteryPercent = (int)level;
+    } else {
+        batteryPercent = -1;
+    }
 }
 
 static const char *current_theme_name(void) {
@@ -575,6 +698,7 @@ static void change_target_port(int *targetPort, struct sockaddr_in *destination,
     destination->sin_port = htons((uint16_t)*targetPort);
     receiverConnected = false;
     lastReceiverAckMs = 0;
+    forceNetworkSend = true;
     if (save_port(*targetPort)) {
         snprintf(statusMessage, 96, UI_TEXT("Puerto UDP actualizado: %d", "UDP port updated: %d"), *targetPort);
     } else {
@@ -626,6 +750,7 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     destination->sin_port = htons((uint16_t)TARGET_PORT);
     receiverConnected = false;
     lastReceiverAckMs = 0;
+    forceNetworkSend = true;
     configuredIpCombo = KEY_L | KEY_R | KEY_DUP | KEY_X | KEY_START | KEY_SELECT;
     configuredScreenCombo = KEY_L | KEY_R | KEY_DDOWN | KEY_B | KEY_START | KEY_SELECT;
     currentLanguage = LANG_ES;
@@ -636,10 +761,11 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     currentThemeIndex = 0;
     apply_ui_theme();
     bool themeOk = save_theme();
+    bool brightnessOk = set_display_brightness(3, statusMessage);
     touch_layout_init_defaults(&touchLayout);
     bool layoutOk = touch_layout_save(&touchLayout, TOUCH_LAYOUT_FILE);
-    if (portOk && comboOk && langOk && themeOk && layoutOk)
-        snprintf(statusMessage, 96, "%s", UI_TEXT("Configuracion y mando restaurados. IP conservada.", "Settings and controller restored. IP kept."));
+    if (portOk && comboOk && langOk && themeOk && brightnessOk && layoutOk)
+        snprintf(statusMessage, 96, "%s", UI_TEXT("Configuracion, brillo y mando restaurados. IP conservada.", "Settings, brightness and controller restored. IP kept."));
     else
         snprintf(statusMessage, 96, "%s", UI_TEXT("Valores restaurados; hubo un error al guardar en SD.", "Settings restored; there was an error saving to SD."));
 }
@@ -661,16 +787,21 @@ static uint32_t map_buttons(u32 held) {
     return result;
 }
 
-/* Formato exacto de 20 bytes (big-endian):
+/* Formato exacto de 26 bytes 3DCP v2 (big-endian):
  * 0..3  "3DCP" (identificador)
- * 4     version del protocolo (1)
- * 5     flags: bit 0 = pantalla tactil activa
+ * 4     version del protocolo (2)
+ * 5     flags: bit 0 touch activo; bits 1/2 modo digital L2/R2;
+ *        bits 3/4 L2/R2 pulsados en modo digital
  * 6..7  numero de secuencia (uint16)
  * 8..11 botones (uint32)
  * 12..13 Circle Pad X (int16)
  * 14..15 Circle Pad Y (int16)
  * 16..17 Touch X (uint16)
  * 18..19 Touch Y (uint16)
+ * 20..21 Right Stick X (int16)
+ * 22..23 Right Stick Y (int16)
+ * 24    presion analogica L2 (uint8)
+ * 25    presion analogica R2 (uint8)
  */
 static void build_packet(uint8_t packet[PACKET_SIZE], uint16_t sequence,
                          uint32_t buttons, int16_t circleX, int16_t circleY,
@@ -702,6 +833,27 @@ static void build_packet(uint8_t packet[PACKET_SIZE], uint16_t sequence,
     packet[25] = touchInput ? touchInput->rightTrigger : 0;
 }
 
+typedef struct {
+    uint8_t flags;
+    uint32_t buttons;
+    int16_t circleX;
+    int16_t circleY;
+    uint16_t touchX;
+    uint16_t touchY;
+    int16_t rightStickX;
+    int16_t rightStickY;
+    uint8_t leftTrigger;
+    uint8_t rightTrigger;
+} ControllerFrameState;
+
+static bool controller_frame_state_equal(const ControllerFrameState *a, const ControllerFrameState *b) {
+    return a->flags == b->flags && a->buttons == b->buttons &&
+           a->circleX == b->circleX && a->circleY == b->circleY &&
+           a->touchX == b->touchX && a->touchY == b->touchY &&
+           a->rightStickX == b->rightStickX && a->rightStickY == b->rightStickY &&
+           a->leftTrigger == b->leftTrigger && a->rightTrigger == b->rightTrigger;
+}
+
 /* ACK 3DCA v1: confirma que Android recibio y valido un paquete 3DCP. */
 static bool is_receiver_ack(const uint8_t *packet, ssize_t length) {
     return length == ACK_SIZE &&
@@ -710,11 +862,12 @@ static bool is_receiver_ack(const uint8_t *packet, ssize_t length) {
            packet[4] == 1 && packet[5] == 0;
 }
 
-static void poll_receiver_ack(const struct sockaddr_in *destination,
+static bool poll_receiver_ack(const struct sockaddr_in *destination,
                               uint16_t nextSequence) {
     uint8_t ack[ACK_SIZE];
     struct sockaddr_in source;
     socklen_t sourceLength;
+    bool acknowledged = false;
 
     for (;;) {
         memset(&source, 0, sizeof(source));
@@ -737,7 +890,9 @@ static void poll_receiver_ack(const struct sockaddr_in *destination,
         if (!receiverConnected) remember_recent_endpoint(destination);
         receiverConnected = true;
         lastReceiverAckMs = osGetTime();
+        acknowledged = true;
     }
+    return acknowledged;
 }
 
 static void cleanup(void) {
@@ -746,8 +901,20 @@ static void cleanup(void) {
         (void)GSPLCD_PowerOnAllBacklights();
         topScreenOff = false;
         bottomScreenOff = false;
+        if (originalSystemBrightnessValid) {
+            (void)GSPLCD_SetBrightness(GSPLCD_SCREEN_TOP, (u32)originalSystemBrightness);
+            (void)GSPLCD_SetBrightness(GSPLCD_SCREEN_BOTTOM, (u32)originalSystemBrightness);
+        }
         gspLcdExit();
         lcdReady = false;
+    }
+    if (mcuReady) {
+        mcuHwcExit();
+        mcuReady = false;
+    }
+    if (cfguReady) {
+        cfguExit();
+        cfguReady = false;
     }
     if (udpSocket >= 0) {
         close(udpSocket);
@@ -865,48 +1032,184 @@ static void enter_gamepad_mode(char statusMessage[96]) {
     (void)set_screen_power(false, false, statusMessage);
 }
 
+static void log_network_event(const char *event, int code, const char *detail) {
+    static bool writeErrorReported = false;
+    ensure_config_dir();
+
+    struct stat fileInfo;
+    bool rotate = stat(NETWORK_LOG_FILE, &fileInfo) == 0 && fileInfo.st_size >= 32768;
+    FILE *file = fopen(NETWORK_LOG_FILE, rotate ? "w" : "a");
+    if (!file) {
+        int savedError = errno ? errno : EIO;
+        if (!writeErrorReported) {
+            consoleSelect(&topConsole);
+            printf("\n%s\n%s\n%s: %d (%s)\n",
+                   UI_TEXT("ERROR: no se pudo crear/escribir el registro de red.",
+                           "ERROR: could not create/write the network log."),
+                   UI_TEXT("Comprueba que la SD este insertada y tenga espacio.",
+                           "Check that the SD card is inserted and has free space."),
+                   NETWORK_LOG_FILE, savedError, strerror(savedError));
+            writeErrorReported = true;
+        }
+        return;
+    }
+
+    bool ok = true;
+    if (rotate && fprintf(file, "WAWIctrl network diagnostics log (rotated)\n") < 0) {
+        ok = false;
+    }
+    if (fprintf(file, "%llu ms | %s | code=%d | %s\n",
+                (unsigned long long)osGetTime(),
+                event ? event : "Network event",
+                code,
+                detail ? detail : "-") < 0) {
+        ok = false;
+    }
+    if (fflush(file) != 0) ok = false;
+    int closeResult = fclose(file);
+    if (closeResult != 0) ok = false;
+
+    if (!ok && !writeErrorReported) {
+        int savedError = errno ? errno : EIO;
+        consoleSelect(&topConsole);
+        printf("\n%s\n%s: %d (%s)\n",
+               UI_TEXT("ERROR: fallo al escribir el registro de red.",
+                       "ERROR: failed to write the network log."),
+               NETWORK_LOG_FILE, savedError, strerror(savedError));
+        writeErrorReported = true;
+    }
+}
+static bool open_udp_socket(void) {
+    int newSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (newSocket < 0) {
+        lastSocketRecoveryError = errno;
+        return false;
+    }
+
+    int socketFlags = fcntl(newSocket, F_GETFL, 0);
+    if (socketFlags < 0 || fcntl(newSocket, F_SETFL, socketFlags | O_NONBLOCK) < 0) {
+        int savedError = errno;
+        close(newSocket);
+        lastSocketRecoveryError = savedError;
+        errno = savedError;
+        return false;
+    }
+
+    int previousSocket = udpSocket;
+    udpSocket = newSocket;
+    if (previousSocket >= 0) close(previousSocket);
+    lastSocketRecoveryError = 0;
+    return true;
+}
+
+static bool recreate_udp_socket(void) {
+    if (!open_udp_socket()) return false;
+    socketRecoveryCount++;
+    return true;
+}
+
+static bool is_recoverable_network_error(int errorCode) {
+    switch (errorCode) {
+#ifdef ENETDOWN
+        case ENETDOWN:
+#endif
+#ifdef ENETUNREACH
+        case ENETUNREACH:
+#endif
+#ifdef EHOSTUNREACH
+        case EHOSTUNREACH:
+#endif
+#ifdef ENETRESET
+        case ENETRESET:
+#endif
+#ifdef ECONNRESET
+        case ECONNRESET:
+#endif
+#ifdef EADDRNOTAVAIL
+        case EADDRNOTAVAIL:
+#endif
+#ifdef ENOTSOCK
+        case ENOTSOCK:
+#endif
+#ifdef EBADF
+        case EBADF:
+#endif
+            return true;
+        default:
+            return false;
+    }
+}
+
+/* Consulta periodicamente la IP asignada; no mide ni muestra intensidad Wi-Fi. */
+static bool refresh_local_network_info(char localIp[INET_ADDRSTRLEN], bool *addressChanged) {
+    struct in_addr localAddress;
+    struct in_addr netmask;
+    struct in_addr broadcast;
+    int result = SOCU_GetIPInfo(&localAddress, &netmask, &broadcast);
+
+    if (addressChanged) *addressChanged = false;
+    if (result != 0 || localAddress.s_addr == htonl(INADDR_ANY)) {
+        networkInfoAvailable = false;
+        lastNetworkInfoError = result != 0 ? result : -1;
+        return false;
+    }
+
+    const char *ipText = inet_ntoa(localAddress);
+    if (!ipText) {
+        networkInfoAvailable = false;
+        lastNetworkInfoError = -1;
+        return false;
+    }
+
+    if (strcmp(localIp, ipText) != 0) {
+        snprintf(localIp, INET_ADDRSTRLEN, "%s", ipText);
+        if (addressChanged) *addressChanged = true;
+    }
+
+    networkInfoAvailable = true;
+    lastNetworkInfoError = 0;
+    return true;
+}
+
 static bool initialize_network(struct sockaddr_in *destination,
                                char localIp[INET_ADDRSTRLEN],
                                const struct in_addr *targetAddress,
                                int targetPort) {
-    int result;
-    struct in_addr localAddress;
-    struct in_addr netmask;
-    struct in_addr broadcast;
-
     socBuffer = (u32 *)memalign(SOC_ALIGN, SOC_BUFFER_SIZE);
     if (!socBuffer) {
+        int memoryError = errno ? errno : ENOMEM;
+        log_network_event("Fallo al reservar memoria para la red", memoryError, "memalign SOC buffer");
         printf(UI_TEXT("ERROR: no se pudo reservar\nmemoria para la red.\n", "ERROR: could not allocate\nnetwork memory.\n"));
         return false;
     }
 
-    result = socInit(socBuffer, SOC_BUFFER_SIZE);
+    int result = socInit(socBuffer, SOC_BUFFER_SIZE);
     if (result != 0) {
+        log_network_event("Fallo al iniciar SOC", result, "socInit");
         printf(UI_TEXT("ERROR al iniciar SOC: 0x%08X\n", "SOC init error: 0x%08X\n"), (unsigned int)result);
         return false;
     }
     socReady = true;
 
-    if (SOCU_GetIPInfo(&localAddress, &netmask, &broadcast) == 0) {
-        const char *ipText = inet_ntoa(localAddress);
-        snprintf(localIp, INET_ADDRSTRLEN, "%s", ipText ? ipText : UI_TEXT("desconocida", "unknown"));
-    } else {
+    bool addressChanged = false;
+    if (!refresh_local_network_info(localIp, &addressChanged)) {
         snprintf(localIp, INET_ADDRSTRLEN, UI_TEXT("no disponible", "unavailable"));
+        log_network_event("No se obtuvo IP local al iniciar", lastNetworkInfoError, "SOCU_GetIPInfo");
+    } else {
+        log_network_event("Red local inicializada", 0, "SOCU_GetIPInfo OK");
     }
+    lastNetworkInfoPollMs = osGetTime();
 
-    udpSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (udpSocket < 0) {
-        printf(UI_TEXT("ERROR al crear socket: %d\n%s\n", "Socket creation error: %d\n%s\n"), errno, strerror(errno));
+    if (!open_udp_socket()) {
+        int socketError = lastSocketRecoveryError;
+        printf(UI_TEXT("ERROR al crear/configurar socket: %d\n%s\n",
+                       "Socket creation/configuration error: %d\n%s\n"),
+               socketError, strerror(socketError));
+        log_network_event("Fallo al crear socket UDP", socketError, strerror(socketError));
         return false;
     }
 
-    int socketFlags = fcntl(udpSocket, F_GETFL, 0);
-    if (socketFlags < 0 || fcntl(udpSocket, F_SETFL, socketFlags | O_NONBLOCK) < 0) {
-        printf(UI_TEXT("ERROR: no se pudo configurar la recepcion UDP.\n",
-                       "ERROR: could not configure UDP reception.\n"));
-        return false;
-    }
-
+    log_network_event("Socket UDP inicializado", 0, "socket ready");
     memset(destination, 0, sizeof(*destination));
     destination->sin_family = AF_INET;
     destination->sin_port = htons((uint16_t)targetPort);
@@ -948,6 +1251,7 @@ static void change_target_ip(char targetIp[INET_ADDRSTRLEN],
     destination->sin_addr = parsed;
     receiverConnected = false;
     lastReceiverAckMs = 0;
+    forceNetworkSend = true;
 
     if (save_ip(targetIp))
         snprintf(statusMessage, 96, UI_TEXT("IP actualizada y guardada: %s", "IP updated and saved: %s"), targetIp);
@@ -979,6 +1283,7 @@ static bool select_recent_endpoint(unsigned int index,
     destination->sin_port = htons((uint16_t)selected.port);
     receiverConnected = false;
     lastReceiverAckMs = 0;
+    forceNetworkSend = true;
 
     bool ipSaved = save_ip(targetIp);
     bool portSaved = save_port(*targetPort);
@@ -1145,17 +1450,72 @@ static void print_ui_wrapped(int width, const char *text) {
     }
 }
 
+static int lastBatteryDrawnPercent = -2;
+
+static void draw_battery_indicator(bool forceRedraw) {
+    if (!forceRedraw && lastBatteryDrawnPercent == batteryPercent) return;
+
+    /* Mantiene cuatro caracteres para que 9%, 99% y 100% no desplacen el icono. */
+    char percentText[5] = " --%";
+    unsigned int segmentCount = 0;
+    const bool validPercent = batteryPercent >= 0 && batteryPercent <= 100;
+
+    if (validPercent) {
+        const unsigned int percent = (unsigned int)batteryPercent;
+        /* 1-25: 1 barra; 26-50: 2; 51-75: 3; 76-100: 4. */
+        segmentCount = (percent + 24u) / 25u;
+        if (percent == 100u) {
+            memcpy(percentText, "100%", sizeof(percentText));
+        } else if (percent >= 10u) {
+            percentText[1] = (char)('0' + (percent / 10u));
+            percentText[2] = (char)('0' + (percent % 10u));
+        } else {
+            percentText[1] = ' ';
+            percentText[2] = (char)('0' + percent);
+        }
+    }
+
+    /* Indicador abajo a la derecha, en el espacio libre bajo el panel de estado.
+     * Orden horizontal: porcentaje y, a su derecha, bateria.
+     * El texto ocupa cuatro celdas fijas y se centra verticalmente con el icono.
+     */
+    const int x = 362;
+    const int y = 214;
+    const int bodyWidth = 24;
+    const UiColor outline = UI_TEXT_COLOR;
+    const UiColor chargeColor =
+        validPercent && batteryPercent <= 25 ? UI_WARNING : UI_GOOD;
+
+    /* Limpia solo el area reservada con el mismo color del fondo, sin crear una caja. */
+    ui_fill_rect(&topConsole, 316, 210, 76, 20, UI_BACKGROUND);
+    ui_print_label(&topConsole, 320, 216, 32, percentText, UI_TEXT_COLOR, UI_BACKGROUND);
+
+    /* Contorno y terminal: dibujo por pixeles, sin caja de fondo solida. */
+    ui_fill_rect(&topConsole, x, y, bodyWidth, 1, outline);
+    ui_fill_rect(&topConsole, x, y + 11, bodyWidth, 1, outline);
+    ui_fill_rect(&topConsole, x, y, 1, 12, outline);
+    ui_fill_rect(&topConsole, x + bodyWidth - 1, y, 1, 12, outline);
+    ui_fill_rect(&topConsole, x + bodyWidth, y + 3, 3, 6, outline);
+
+    /* Cada carga representa un cuarto: 0%, 1-25%, 26-50%, 51-75%, 76-100%. */
+    for (unsigned int i = 0; i < segmentCount; ++i) {
+        ui_fill_rect(&topConsole, x + 3 + (int)i * 5, y + 3, 3, 6, chargeColor);
+    }
+    lastBatteryDrawnPercent = batteryPercent;
+}
+
 static void draw_status(const char *localIp, const char *targetIp, int targetPort,
                         uint32_t buttons, int16_t circleX, int16_t circleY,
                         bool touchActive, uint16_t touchX, uint16_t touchY,
-                        unsigned long sent, unsigned long errors,
                         int lastError, const char *connectionStatus,
                         const char *statusMessage) {
+    const bool redrawTopBase = topUiNeedsRedraw;
     if (topUiNeedsRedraw) {
         ui_draw_top_base();
         memset(topUiCache, 0, sizeof(topUiCache));
         memset(topUiCacheStyle, 0, sizeof(topUiCacheStyle));
         topUiNeedsRedraw = false;
+        lastBatteryDrawnPercent = -2;
     }
 
     consoleSelect(&topConsole);
@@ -1166,6 +1526,7 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
     print_ui_line(48, "WAWIctrl for 3DS");
     ui_set_text_style(UI_MUTED, UI_PANEL_ALT);
     print_ui_line(48, "");
+    draw_battery_indicator(redrawTopBase);
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
     print_ui_line(48, "RED Y RECEPTOR");
@@ -1181,10 +1542,18 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
     print_ui_line(48, "TRAFICO");
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
-    print_ui_line(48, "PAQUETES: %lu       ERRORES: %lu", sent, errors);
-    print_ui_line(48, "FRECUENCIA: 60 Hz   RECEPTOR: %s",
+    print_ui_line(48, "FRECUENCIA: HASTA 60 Hz  RECEPTOR: %s",
                   receiverConnected ? "OK" : UI_TEXT("ESPERANDO", "WAITING"));
-    print_ui_line(48, "ULTIMO ERROR: %s", lastError ? strerror(lastError) : "NINGUNO");
+    print_ui_line(48, "ULTIMO ERROR: %s [%d]",
+                   lastError ? strerror(lastError) : "NINGUNO", lastError);
+    print_ui_line(48, "IP LOCAL: %s (SOCU %d)",
+                   networkInfoAvailable ? "DISPONIBLE" : "NO DISPONIBLE",
+                   lastNetworkInfoError);
+    print_ui_line(48, "REAPERTURAS SOCKET: %lu", socketRecoveryCount);
+    print_ui_line(48, "ERROR RECUPERACION: %s [%d]",
+                   lastSocketRecoveryError ? strerror(lastSocketRecoveryError) : "NINGUNO",
+                   lastSocketRecoveryError);
+    print_ui_line(48, "LOG: /3ds/WAWIctrl/network.log");
 
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
     print_ui_line(48, "");
@@ -1379,8 +1748,8 @@ static void draw_bottom_controls(const char *statusMessage) {
                                         "RESET CONFIGURATION?"));
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
         print_ui_wrapped(40, UI_TEXT(
-            "Se restauran idioma, paleta, puerto, asignaciones y diseno del mando. La IP se conserva.",
-            "Restores language, palette, port, button mappings and gamepad layout. The receiver IP is kept."));
+            "Se restauran idioma, paleta, brillo, puerto, atajos y diseno del mando. La IP se conserva.",
+            "Restores language, palette, brightness, port, shortcuts and gamepad layout. The receiver IP is kept."));
         if (statusMessage && statusMessage[0]) {
             ui_set_text_style(UI_WARNING, UI_BACKGROUND);
             print_ui_wrapped(40, statusMessage);
@@ -1395,8 +1764,8 @@ static void draw_bottom_controls(const char *statusMessage) {
                  current_theme_name());
         print_ui_line(40, "%s", UI_TEXT("AJUSTES", "SETTINGS"));
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-        print_ui_wrapped(40, UI_TEXT("Idioma, diseno del mando y paleta.",
-                                      "Language, gamepad layout and color palette."));
+        print_ui_wrapped(40, UI_TEXT("Idioma, brillo, diseno del mando y paleta.",
+                                      "Language, brightness, gamepad layout and palette."));
         if (statusMessage && statusMessage[0]) {
             ui_set_text_style(UI_WARNING, UI_BACKGROUND);
             print_ui_wrapped(40, statusMessage);
@@ -1405,6 +1774,13 @@ static void draw_bottom_controls(const char *statusMessage) {
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_pair(currentLanguage == LANG_ES ? "IDIOMA: ESPANOL" : "LANG: ENGLISH",
                                UI_TEXT("EDITAR MANDO", "EDIT GAMEPAD"));
+        drawingUiRow = 12;
+        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+        print_ui_line(40, UI_TEXT("BRILLO DE PANTALLA: %d/5", "SCREEN BRIGHTNESS: %d/5"),
+                      brightnessLevel);
+        drawingUiRow = TOUCH_ROW_BRIGHTNESS;
+        draw_touch_button_pair(UI_TEXT("BRILLO -", "BRIGHTNESS -"),
+                               UI_TEXT("BRILLO +", "BRIGHTNESS +"));
         drawingUiRow = TOUCH_ROW_THEME;
         draw_touch_button_pair(themeLabel,
                                UI_TEXT("RESTABLECER", "RESET"));
@@ -2050,10 +2426,15 @@ int main(int argc, char **argv) {
     if (R_SUCCEEDED(lcdResult)) {
         lcdReady = true;
     }
+    if (R_SUCCEEDED(cfguInit())) cfguReady = true;
+    if (R_SUCCEEDED(mcuHwcInit())) mcuReady = true;
 
     ensure_config_dir();
+    log_network_event("Inicio de WAWIctrl", 0, "network.log startup/write check");
     load_saved_language();
     load_saved_theme();
+    load_saved_brightness();
+    update_battery_status(true);
     int targetPort = TARGET_PORT;
     load_saved_port(&targetPort);
     load_saved_combos();
@@ -2099,13 +2480,20 @@ int main(int argc, char **argv) {
     }
 
     uint16_t sequence = 0;
-    unsigned long sentPackets = 0;
-    unsigned long sendErrors = 0;
     int lastError = 0;
     unsigned int frame = 0;
     bool ipComboWasActive = false;
     bool screenComboWasActive = false;
     bool touchWasActive = false;
+    bool hasLastAttemptedState = false;
+    bool hasLastSentState = false;
+    bool lastSendFailed = false;
+    bool ackPending = false;
+    ControllerFrameState lastAttemptedState = { 0 };
+    ControllerFrameState lastSentState = { 0 };
+    u64 lastSendAttemptMs = 0;
+    u64 lastSuccessfulSendMs = 0;
+    u64 ackPollDeadlineMs = 0;
 
     while (aptMainLoop()) {
         if (aptCheckHomePressRejected()) {
@@ -2113,6 +2501,7 @@ int main(int argc, char **argv) {
             break;
         }
         hidScanInput();
+        update_battery_status(false);
         u32 held = hidKeysHeld();
 
         /* Atajos de sistema: se activan una sola vez al completar la combinacion. */
@@ -2272,6 +2661,14 @@ int main(int argc, char **argv) {
                     statusMessage[0] = '\0';
                 }
             } else if (configTab == 2 && !resetConfirmPending &&
+                       touch_in_rows(touchY, TOUCH_ROW_BRIGHTNESS, 4)) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_BRIGHTNESS, false)) {
+                    (void)set_display_brightness(brightnessLevel - 1, statusMessage);
+                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_BRIGHTNESS, true)) {
+                    (void)set_display_brightness(brightnessLevel + 1, statusMessage);
+                }
+                forceUiRefresh = true;
+            } else if (configTab == 2 && !resetConfirmPending &&
                        touch_in_rows(touchY, TOUCH_ROW_THEME, 4)) {
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_THEME, false)) {
                     cycle_ui_theme(statusMessage);
@@ -2336,25 +2733,118 @@ int main(int argc, char **argv) {
         buttons |= touchInput.buttons;
         buttons |= ((uint32_t)(touchInput.macroMask & 0x0Fu) << 14);
 
-        uint8_t packet[PACKET_SIZE];
-        build_packet(packet, sequence++, buttons,
-                     (int16_t)circle.dx, (int16_t)circle.dy,
-                     touchActive, touchX, touchY, &touchInput);
+        ControllerFrameState currentState = {
+            .flags = (uint8_t)((touchActive ? 1u : 0u) |
+                (touchInput.leftTriggerDigitalMode ? (1u << 1) : 0u) |
+                (touchInput.rightTriggerDigitalMode ? (1u << 2) : 0u) |
+                (touchInput.leftTriggerPressed ? (1u << 3) : 0u) |
+                (touchInput.rightTriggerPressed ? (1u << 4) : 0u)),
+            .buttons = buttons,
+            .circleX = (int16_t)circle.dx,
+            .circleY = (int16_t)circle.dy,
+            .touchX = touchActive ? touchX : 0,
+            .touchY = touchActive ? touchY : 0,
+            .rightStickX = (int16_t)touchInput.rightStickX,
+            .rightStickY = (int16_t)touchInput.rightStickY,
+            .leftTrigger = touchInput.leftTrigger,
+            .rightTrigger = touchInput.rightTrigger
+        };
 
-        if ((frame % SEND_EVERY_N_FRAMES) == 0) {
-            ssize_t result = sendto(udpSocket, packet, sizeof(packet), 0,
-                                    (struct sockaddr *)&destination,
-                                    sizeof(destination));
-            if (result == (ssize_t)sizeof(packet)) {
-                sentPackets++;
-                lastError = 0;
-            } else {
-                sendErrors++;
-                lastError = errno;
+        const u64 nowMs = osGetTime();
+        if (nowMs - lastNetworkInfoPollMs >= NETWORK_INFO_REFRESH_MS) {
+            lastNetworkInfoPollMs = nowMs;
+            const bool hadNetworkAddress = networkInfoAvailable;
+            bool addressChanged = false;
+            const bool networkHasAddress = refresh_local_network_info(localIp, &addressChanged);
+            if (!networkHasAddress) {
+                if (hadNetworkAddress) {
+                    log_network_event("Se perdio la direccion IPv4 local", lastNetworkInfoError, "SOCU_GetIPInfo");
+                }
+                receiverConnected = false;
+                ackPending = false;
+            } else if (addressChanged || !hadNetworkAddress) {
+                log_network_event(addressChanged ? "Cambio la direccion IPv4 local" : "Se recupero la direccion IPv4 local",
+                                  0, "SOCU_GetIPInfo OK");
+                receiverConnected = false;
+                lastReceiverAckMs = 0;
+                ackPending = false;
+                forceNetworkSend = true;
+                if (recreate_udp_socket()) {
+                    lastSocketRecoveryMs = nowMs;
+                    log_network_event("Socket UDP reabierto tras cambio de red", 0, "socket ready");
+                } else {
+                    lastError = lastSocketRecoveryError;
+                    lastSendFailed = true;
+                    log_network_event("Fallo al reabrir socket tras cambio de red",
+                                      lastSocketRecoveryError, strerror(lastSocketRecoveryError));
+                }
             }
         }
 
-        poll_receiver_ack(&destination, sequence);
+        const bool stateChanged = lastSendFailed
+            ? (!hasLastAttemptedState || !controller_frame_state_equal(&currentState, &lastAttemptedState))
+            : (!hasLastSentState || !controller_frame_state_equal(&currentState, &lastSentState));
+        const bool keepaliveDue = !hasLastSentState ||
+            nowMs - lastSuccessfulSendMs >= SEND_KEEPALIVE_INTERVAL_MS;
+        const bool retryBlocked = lastSendFailed &&
+            nowMs - lastSendAttemptMs < SEND_KEEPALIVE_INTERVAL_MS;
+        const bool shouldSend = !retryBlocked && (forceNetworkSend || stateChanged || keepaliveDue);
+
+        if (shouldSend) {
+            uint8_t packet[PACKET_SIZE];
+            build_packet(packet, sequence, currentState.buttons,
+                         currentState.circleX, currentState.circleY,
+                         touchActive, currentState.touchX, currentState.touchY, &touchInput);
+            lastAttemptedState = currentState;
+            hasLastAttemptedState = true;
+            lastSendAttemptMs = nowMs;
+
+            ssize_t result = sendto(udpSocket, packet, sizeof(packet), 0,
+                                    (struct sockaddr *)&destination, sizeof(destination));
+            if (result == (ssize_t)sizeof(packet)) {
+                if (lastLoggedSendError != 0) {
+                    log_network_event("Se recupero el envio UDP", 0, "sendto OK");
+                    lastLoggedSendError = 0;
+                }
+                lastError = 0;
+                sequence++;
+                lastSentState = currentState;
+                hasLastSentState = true;
+                lastSuccessfulSendMs = nowMs;
+                lastSendFailed = false;
+                forceNetworkSend = false;
+                ackPending = true;
+                ackPollDeadlineMs = nowMs + ACK_POLL_WINDOW_MS;
+            } else {
+                const int sendError = result < 0 ? errno : EIO;
+                if (lastLoggedSendError != sendError) {
+                    log_network_event("Fallo al enviar UDP", sendError, strerror(sendError));
+                    lastLoggedSendError = sendError;
+                }
+                lastError = sendError;
+                lastSendFailed = true;
+
+                if (is_recoverable_network_error(sendError) &&
+                    (lastSocketRecoveryMs == 0 ||
+                     nowMs - lastSocketRecoveryMs >= SOCKET_RECOVERY_RETRY_MS)) {
+                    lastSocketRecoveryMs = nowMs;
+                    receiverConnected = false;
+                    ackPending = false;
+                    if (recreate_udp_socket()) {
+                        forceNetworkSend = true;
+                        log_network_event("Socket UDP reabierto tras error de envio", 0, "socket ready");
+                    } else {
+                        log_network_event("Fallo la recuperacion del socket UDP",
+                                          lastSocketRecoveryError, strerror(lastSocketRecoveryError));
+                    }
+                }
+            }
+        }
+
+        if (ackPending) {
+            if (poll_receiver_ack(&destination, sequence)) ackPending = false;
+            else if (nowMs >= ackPollDeadlineMs) ackPending = false;
+        }
         if (receiverConnected && osGetTime() - lastReceiverAckMs > RECEIVER_TIMEOUT_MS) {
             receiverConnected = false;
         }
@@ -2364,7 +2854,7 @@ int main(int argc, char **argv) {
             connectionStatus = UI_TEXT("Error al enviar UDP", "UDP send error");
         } else if (receiverConnected) {
             connectionStatus = UI_TEXT("Conectado: receptor confirmado", "Connected: receiver confirmed");
-        } else if (sentPackets > 0) {
+        } else if (hasLastSentState) {
             connectionStatus = UI_TEXT("Esperando respuesta del receptor...", "Waiting for receiver response...");
         } else {
             connectionStatus = UI_TEXT("Iniciando envio UDP...", "Starting UDP transmission...");
@@ -2382,7 +2872,7 @@ int main(int argc, char **argv) {
             if (!topScreenOff && regularUiRefresh) {
                 draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
                             (int16_t)circle.dy, touchActive, touchX, touchY,
-                            sentPackets, sendErrors, lastError, connectionStatus, statusMessage);
+                            lastError, connectionStatus, statusMessage);
             }
             bool bottomWasDrawn = false;
             if (!bottomScreenOff && bottomUiNeedsRedraw && regularUiRefresh) {

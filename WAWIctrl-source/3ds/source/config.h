@@ -11,7 +11,7 @@
 /* Puerto inicial. Puede cambiarse en la 3DS; Android debe usar el mismo valor. */
 #define TARGET_PORT 4950
 
-/* Un paquete por fotograma: normalmente hasta 60 paquetes por segundo. */
-#define SEND_EVERY_N_FRAMES 1
+/* En reposo se envia un mantenimiento cada 250 ms; los cambios son inmediatos. */
+#define SEND_KEEPALIVE_INTERVAL_MS 250u
 
 #endif

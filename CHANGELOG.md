@@ -1,4 +1,61 @@
+## WAWIctrl 1.3 — 2026-12-17 (release candidate; not yet published)
+
+All four platform targets use the same public version: **1.3**.
+
+### Android
+- Sticky foreground UDP receiver service; recovery after Activity destruction/service recreation.
+- Wi-Fi transport monitoring, socket rebinding with exponential backoff, ACK error capture and diagnostics with recent events plus process/service/socket uptime.
+- Suppresses unchanged HID reports and duplicate effective keyboard states while preserving press/release transitions.
+- Retains Shizuku UserService and compatibility fallback, HID mode, WAWIctrl Keyboard IME, profiles and Key Mapper UUID integration.
+
+### Nintendo 3DS
+- Immediate state-change sending, analog sampling up to about 60 Hz and 250 ms idle keepalive.
+- Local-IP monitoring, automatic UDP socket recovery and detailed network errors.
+- Automatic rotating log at `sdmc:/3ds/WAWIctrl/network.log`, with SD write errors surfaced on-screen.
+- Retains touchscreen layout editor, right stick, analog/digital L2/R2, L3/R3, L/R, macros, themes, brightness/language and receiver history.
+
+### Windows/Linux Desktop
+- Adds packaged Windows/Linux PC receivers using shared 3DCP v1/v2 and 3DCA ACK.
+- Virtual gamepad and keyboard output, network interface selection, input monitoring and diagnostics.
+- Three profiles, keyboard mapping, M1–M4 shortcuts, dead-zone/sensitivity, five palettes and Spanish/English.
+- Windows ViGEmBus 1.22.0 guided installer with SHA-256 verification and UAC; keyboard mode does not need a driver.
+- Linux uinput backend; official build uses Ubuntu 22.04 x86_64 (GLIBC 2.35 baseline) and is smoke-tested on Ubuntu 24.04.
+- Corrects Windows vertical stick mapping with regression tests.
+
+### Version identifiers
+- Android: versionName 1.3 / versionCode 21.
+- Nintendo 3DS: CIA fields 1.3.0 (public line 1.3).
+- Windows/Linux Desktop: version 1.3.
+
 # Changelog
+
+## Desktop 0.2.1 (development preview)
+
+- Prevents slider drag stutter by updating the active Linux/Windows virtual gamepad in place instead of recreating the device on every value change.
+- Adds editable percentage spin boxes synchronized with dead-zone and sensitivity sliders, debounced settings persistence, and a higher-contrast slider track.
+- Adds platform-independent mocked tests for Linux uinput and Windows vgamepad right-stick and trigger mappings.
+- Documents automated unit, GUI smoke, syntax and portable-build commands for Linux and Windows in `WAWIctrl-source/desktop/BUILD.txt`.
+
+## Desktop 0.2.0 (development preview)
+
+- Separates Linux right-stick axes from lower trigger axes using the Linux Gamepad Specification; analog pressure and digital L2/R2 states are emitted independently.
+- Displays the PC's active LAN IPv4 interfaces, prioritizes Wi-Fi/Ethernet over VPN adapters, and binds UDP reception to the selected local address so 3DCA acknowledgements return from the configured endpoint.
+- Adds ACK success/error diagnostics while keeping local and remote IP/MAC addresses out of copied diagnostic reports.
+- Fixes label background rendering and keyboard mapping editor sizing; adds live analog/digital trigger mode indicators.
+- Adds a confirmation-based configuration reset that also clears saved profiles, plus GitHub and Instagram links.
+- Hardens settings/profile loading against malformed JSON structures and incomplete saved profiles.
+- Adds one-file PyInstaller builds for Linux and Windows using `bash build.sh` / `build.ps1`, with full instructions in `WAWIctrl-source/desktop/BUILD.txt`.
+- Extends the desktop CI matrix to test both operating systems, including GUI smoke tests and one-file packaging.
+
+The Windows backend is covered by mocked tests and Windows packaging CI; physical XInput/ViGEmBus tests remain pending. The Linux output mapping and 3DS ACK path also require final validation with the user's hardware.
+
+## Desktop 0.1.0 (development preview)
+
+- Started a Windows/Linux receiver companion in `WAWIctrl-source/desktop`.
+- Reuses the existing 3DCP v1/v2 protocol, 3DCA v1 acknowledgement, sequence/session handling and WAWIctrl 3DS icon.
+- Adds initial virtual gamepad backends (Linux uinput; Windows vgamepad/ViGEmBus), keyboard output, M1–M4 macro shortcuts, three local profiles, Spanish/English, five Android-matched palettes and live diagnostics.
+- This is a development preview; native output drivers and real hardware still need validation on Windows and Linux.
+
 
 This file records user-visible changes. Published releases are distinguished from earlier development candidates.
 

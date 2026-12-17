@@ -1,0 +1,133 @@
+"""Recovering UDP receiver for 3DCP v1/v2 and 3DCA v1 acknowledgements."""
+
+from __future__ import annotations
+
+import socket
+import threading
+import time
+from collections.abc import Callable
+
+from .diagnostics import Diagnostics
+from .protocol import SequenceTracker, decode_packet, encode_ack
+
+
+class UdpReceiver:
+    def __init__(
+        self,
+        diagnostics: Diagnostics,
+        on_packet: Callable,
+        on_status: Callable[[str], None] | None = None,
+    ) -> None:
+        self.diagnostics = diagnostics
+        self.on_packet = on_packet
+        self.on_status = on_status or (lambda _message: None)
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._socket: socket.socket | None = None
+        self._lock = threading.RLock()
+        self.port = 4950
+        self.bind_address = "0.0.0.0"
+
+    @property
+    def running(self) -> bool:
+        thread = self._thread
+        return thread is not None and thread.is_alive() and not self._stop.is_set()
+
+    def start(self, port: int, bind_address: str = "0.0.0.0") -> None:
+        port = int(port)
+        if not 1024 <= port <= 65535:
+            raise ValueError("El puerto debe estar entre 1024 y 65535.")
+        if not bind_address:
+            bind_address = "0.0.0.0"
+        self.stop()
+        self.port = port
+        self.bind_address = str(bind_address)
+        self._stop.clear()
+        self.diagnostics.receiver_started(port, self.bind_address)
+        self._thread = threading.Thread(target=self._run, name="WAWIctrl-UDP", daemon=True)
+        self._thread.start()
+        self.on_status(f"INICIANDO UDP {self.bind_address}:{port}")
+
+    def stop(self) -> None:
+        self._stop.set()
+        with self._lock:
+            active = self._socket
+            self._socket = None
+        if active is not None:
+            try:
+                active.close()
+            except OSError:
+                pass
+        thread = self._thread
+        if thread and thread.is_alive() and thread is not threading.current_thread():
+            thread.join(timeout=1.5)
+        self._thread = None
+        self.diagnostics.receiver_stopped()
+
+    def _run(self) -> None:
+        sequence = SequenceTracker()
+        retry = 0
+        while not self._stop.is_set():
+            active: socket.socket | None = None
+            try:
+                active = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                active.settimeout(1.0)
+                active.bind((self.bind_address, self.port))
+                with self._lock:
+                    self._socket = active
+                self.diagnostics.receiver_listening()
+                self.on_status(f"ESCUCHANDO EN {self.bind_address}:{self.port}")
+                retry = 0
+
+                while not self._stop.is_set():
+                    try:
+                        data, address = active.recvfrom(256)
+                    except socket.timeout:
+                        continue
+
+                    packet = decode_packet(data)
+                    if packet is None:
+                        self.diagnostics.invalid_packet(f"longitud={len(data)} o cabecera/version desconocida")
+                        continue
+
+                    now = time.monotonic()
+                    accepted, gap, reset = sequence.accept((address[0], address[1]), packet.sequence, now)
+                    if not accepted:
+                        self.diagnostics.stale_packet()
+                        continue
+                    if reset:
+                        self.diagnostics.network_event("Nueva sesion de emisor UDP")
+                    self.diagnostics.accepted_packet(packet, now, gap, session_reset=reset)
+
+                    try:
+                        sent = active.sendto(encode_ack(packet.sequence), address)
+                        if sent == 8:
+                            self.diagnostics.ack_sent()
+                        else:
+                            self.diagnostics.ack_error(f"ACK incompleto: {sent}/8 bytes")
+                    except OSError as error:
+                        self.diagnostics.ack_error(f"{type(error).__name__}: {error}")
+
+                    try:
+                        self.on_packet(packet)
+                    except Exception as error:  # backend/UI faults must not kill UDP reception
+                        self.diagnostics.backend_error(f"{type(error).__name__}: {error}")
+
+            except OSError as error:
+                if not self._stop.is_set():
+                    retry = min(retry + 1, 6)
+                    delay = min(15.0, 0.5 * (2 ** (retry - 1)))
+                    self.diagnostics.socket_error(f"{type(error).__name__}: {error}", delay)
+                    self.on_status(f"RECUPERANDO SOCKET UDP: {error}")
+                    self._stop.wait(delay)
+            finally:
+                if active is not None:
+                    with self._lock:
+                        if self._socket is active:
+                            self._socket = None
+                    try:
+                        active.close()
+                    except OSError:
+                        pass
+
+        self.on_status("RECEPTOR DETENIDO")

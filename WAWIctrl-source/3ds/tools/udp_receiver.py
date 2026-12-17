@@ -1,20 +1,44 @@
 #!/usr/bin/env python3
-"""Receptor de diagnóstico para el protocolo UDP de WAWIctrl for 3DS (20 bytes)."""
+"""Diagnostic UDP receiver for WAWIctrl for 3DS (3DCP v1 and v2)."""
 
 import argparse
 import socket
 import struct
 import sys
 import time
+from typing import NamedTuple
 
-PACKET = struct.Struct(">4sBBHIhhHH")
+PACKET_V1 = struct.Struct(">4sBBHIhhHH")
+PACKET_V2 = struct.Struct(">4sBBHIhhHHhhBB")
 ACK = struct.Struct(">4sBBH")
 PORT_DEFAULT = 4950
+
 BUTTONS = [
     (0, "A"), (1, "B"), (2, "X"), (3, "Y"),
     (4, "L"), (5, "R"), (6, "START"), (7, "SELECT"),
     (8, "UP"), (9, "DOWN"), (10, "LEFT"), (11, "RIGHT"),
+    (12, "L3"), (13, "R3"), (14, "M1"), (15, "M2"),
+    (16, "M3"), (17, "M4"),
 ]
+
+
+class DecodedPacket(NamedTuple):
+    protocol_version: int
+    sequence: int
+    pressed: list[str]
+    circle_x: int
+    circle_y: int
+    touch_active: bool
+    touch_x: int
+    touch_y: int
+    right_stick_x: int
+    right_stick_y: int
+    left_trigger: int
+    right_trigger: int
+    left_trigger_digital: bool
+    right_trigger_digital: bool
+    left_trigger_pressed: bool
+    right_trigger_pressed: bool
 
 
 def encode_ack(sequence: int) -> bytes:
@@ -22,14 +46,54 @@ def encode_ack(sequence: int) -> bytes:
     return ACK.pack(b"3DCA", 1, 0, sequence & 0xFFFF)
 
 
-def decode(data: bytes):
-    if len(data) != PACKET.size:
+def decode(data: bytes) -> DecodedPacket | None:
+    """Decode either the legacy 20-byte v1 or the current 26-byte v2 packet."""
+    if len(data) == PACKET_V1.size:
+        magic, version, flags, sequence, buttons, cx, cy, tx, ty = PACKET_V1.unpack(data)
+        if magic != b"3DCP" or version != 1:
+            return None
+        right_x = right_y = left_trigger = right_trigger = 0
+        left_digital = right_digital = False
+        left_pressed = right_pressed = False
+    elif len(data) == PACKET_V2.size:
+        (
+            magic, version, flags, sequence, buttons, cx, cy, tx, ty,
+            right_x, right_y, left_trigger, right_trigger,
+        ) = PACKET_V2.unpack(data)
+        if magic != b"3DCP" or version != 2:
+            return None
+        left_digital = bool(flags & (1 << 1))
+        right_digital = bool(flags & (1 << 2))
+        left_pressed = bool(flags & (1 << 3))
+        right_pressed = bool(flags & (1 << 4))
+    else:
         return None
-    magic, version, flags, sequence, buttons, cx, cy, tx, ty = PACKET.unpack(data)
-    if magic != b"3DCP" or version != 1:
-        return None
+
     pressed = [name for bit, name in BUTTONS if buttons & (1 << bit)]
-    return sequence, pressed, cx, cy, bool(flags & 1), tx, ty
+    return DecodedPacket(
+        version,
+        sequence,
+        pressed,
+        cx,
+        cy,
+        bool(flags & 1),
+        tx,
+        ty,
+        right_x,
+        right_y,
+        left_trigger,
+        right_trigger,
+        left_digital,
+        right_digital,
+        left_pressed,
+        right_pressed,
+    )
+
+
+def describe_trigger(analog_value: int, digital_mode: bool, digital_pressed: bool) -> str:
+    if digital_mode:
+        return "D:ON" if digital_pressed else "D:OFF"
+    return f"A:{analog_value:03d}"
 
 
 def main():
@@ -69,18 +133,35 @@ def main():
                         f"{len(data)} bytes | datagramas:{raw_count} invalidos:{invalid_count}"
                     )
                 else:
-                    seq, pressed, cx, cy, touching, tx, ty = decoded
-                    # Mirror Android's 3DCA v1 acknowledgement so the 3DS
-                    # diagnostic screen can confirm this receiver is alive.
-                    sock.sendto(encode_ack(seq), address)
+                    # The 3DS expects this acknowledgement for both packet versions.
+                    sock.sendto(encode_ack(decoded.sequence), address)
                     valid_count += 1
-                    keys = ",".join(pressed) if pressed else "ninguno"
-                    touch_text = f"{tx},{ty}" if touching else "no"
+                    keys = ",".join(decoded.pressed) if decoded.pressed else "ninguno"
+                    touch_text = (
+                        f"{decoded.touch_x},{decoded.touch_y}"
+                        if decoded.touch_active else "no"
+                    )
                     current_line = (
-                        f"3DS {address[0]} | UDP:{raw_count} validos:{valid_count} "
-                        f"seq:{seq:5d} | botones:[{keys}] | pad:{cx:4d},{cy:4d} "
+                        f"3DCP v{decoded.protocol_version} {address[0]} | "
+                        f"UDP:{raw_count} validos:{valid_count} seq:{decoded.sequence:5d} | "
+                        f"botones:[{keys}] | pad:{decoded.circle_x:4d},{decoded.circle_y:4d} "
                         f"| touch:{touch_text}"
                     )
+                    if decoded.protocol_version == 2:
+                        left = describe_trigger(
+                            decoded.left_trigger,
+                            decoded.left_trigger_digital,
+                            decoded.left_trigger_pressed,
+                        )
+                        right = describe_trigger(
+                            decoded.right_trigger,
+                            decoded.right_trigger_digital,
+                            decoded.right_trigger_pressed,
+                        )
+                        current_line += (
+                            f" | RS:{decoded.right_stick_x:4d},{decoded.right_stick_y:4d}"
+                            f" L2:{left} R2:{right}"
+                        )
             except socket.timeout:
                 if last_datagram and (now - last_datagram) > 1.0:
                     current_line = "SIN DATOS: no llegan paquetes (IP, Wi-Fi o firewall)"
