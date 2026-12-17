@@ -202,6 +202,7 @@ class MainWindow(QMainWindow):
         self.store = SettingsStore()
         self.data = self.store.data
         self.diagnostics = Diagnostics()
+        self.diagnostics.set_mode(self.data["mode"])
         self.bridge = UiBridge()
         self.bridge.packet.connect(self._display_packet)
         self.bridge.status.connect(self._display_receiver_status)

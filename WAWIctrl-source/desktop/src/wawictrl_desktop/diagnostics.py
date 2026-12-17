@@ -87,7 +87,6 @@ class Diagnostics:
             self.socket_binds += 1
             if self.socket_binds > 1:
                 self.socket_reopens += 1
-            self.last_socket_error = None
             self._event(f"Socket UDP enlazado en 0.0.0.0:{self.port}")
 
     def receiver_stopped(self) -> None:
