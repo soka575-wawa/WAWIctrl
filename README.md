@@ -119,6 +119,24 @@ The source code is in [`WAWIctrl-source/`](WAWIctrl-source/).
 - [WAWIctrl 1.2 release notes](RELEASE_NOTES_1.2.md)
 - [WAWIctrl 1.1 release notes](RELEASE_NOTES_1.1.md)
 
+## WAWIctrl Desktop for Windows and Linux
+
+The repository also includes **WAWIctrl Desktop**, a companion receiver for connecting the Nintendo 3DS to a Windows or Linux PC over the same local UDP protocol (port 4950). It is a separate desktop application; it does not replace the Android app.
+
+### Windows: required virtual-gamepad driver
+
+**Important: Windows virtual gamepad mode requires ViGEmBus 1.22.0, a separate system-level driver. The driver is not included inside `WAWIctrlDesktop.exe`.** On the desktop app's Connection page, choose **Install gamepad driver**. WAWIctrl downloads the installer from the official Nefarius GitHub release, verifies its SHA-256 against the published Microsoft WinGet manifest, and then requests administrator approval through Windows UAC. Install it once on that Windows system and restart WAWIctrl. Do not download repackaged installers from third-party sites.
+
+ViGEmBus was retired in November 2023. WAWIctrl currently uses it as a legacy compatibility dependency for Xbox 360 virtual-controller output; it is not a newly maintained driver. **Keyboard mode does not require ViGEmBus or another virtual-controller driver.**
+
+### Linux
+
+Linux virtual gamepad and keyboard output use `/dev/uinput`; the user account needs permission to access that device. See the [desktop setup and build instructions](WAWIctrl-source/desktop/README.md).
+
+### Build the desktop application
+
+The desktop source, Windows/Linux build scripts, tests and platform requirements are documented in [WAWIctrl Desktop](WAWIctrl-source/desktop/README.md) and [BUILD.txt](WAWIctrl-source/desktop/BUILD.txt). Build the executable on its target operating system; PyInstaller does not cross-compile Windows and Linux applications.
+
 ## License and development
 
 WAWIctrl is licensed under **GNU GPL-3.0-or-later**; see [`LICENSE`](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
