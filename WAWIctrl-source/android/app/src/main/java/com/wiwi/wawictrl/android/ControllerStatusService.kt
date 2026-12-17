@@ -19,6 +19,7 @@ class ControllerStatusService : Service() {
     companion object {
         const val ACTION_START = "com.wiwi.wawictrl.android.action.START_STATUS"
         const val ACTION_UPDATE = "com.wiwi.wawictrl.android.action.UPDATE_STATUS"
+        const val ACTION_STOP = "com.wiwi.wawictrl.android.action.STOP_STATUS"
         const val EXTRA_MODE = "control_mode"
         const val EXTRA_LANGUAGE = "ui_language"
         const val EXTRA_PORT = "udp_port"
@@ -56,13 +57,18 @@ class ControllerStatusService : Service() {
             return START_NOT_STICKY
         }
 
+        val wasForegroundStarted = foregroundStarted
         saveServiceState()
         createNotificationChannel()
         ensureForeground()
-        ControllerDiagnostics.serviceStarted(
-            currentPort,
-            if (restartedBySystem) "reinicio del proceso por Android" else "solicitud de la actividad"
-        )
+        if (!wasForegroundStarted || restartedBySystem) {
+            ControllerDiagnostics.serviceStarted(
+                currentPort,
+                if (restartedBySystem) "reinicio del proceso por Android" else "solicitud de la actividad"
+            )
+        } else {
+            ControllerDiagnostics.recordEvent("Configuracion del servicio actualizada")
+        }
         startReceiverIfNeeded(currentPort)
         registerWifiCallback()
         getSystemService(NotificationManager::class.java)

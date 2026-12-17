@@ -1,7 +1,7 @@
 package com.wiwi.wawictrl.android
 
 /** Routes UDP events to the currently attached screen without making it own the socket. */
-internal object ControllerPacketRouter {
+object ControllerPacketRouter {
     interface Listener {
         fun onReceiverListening(port: Int)
         fun onControllerPacket(source: String, packet: ControllerPacket)

@@ -24,6 +24,9 @@ class UdpReceiver(
     @Volatile
     private var socket: DatagramSocket? = null
 
+    @Volatile
+    private var socketRestartRequested = false
+
     private var worker: Thread? = null
 
     fun start() {
@@ -97,9 +100,14 @@ class UdpReceiver(
                     }
                 } catch (error: Exception) {
                     if (running) {
-                        val message = "UDP $port · ${error.javaClass.simpleName}: ${error.message ?: "sin detalle"}"
-                        ControllerDiagnostics.receiverFailed(message)
-                        onError(message)
+                        if (socketRestartRequested) {
+                            socketRestartRequested = false
+                            ControllerDiagnostics.recordEvent("Socket UDP cerrado intencionalmente para recuperacion de red")
+                        } else {
+                            val message = "UDP $port · ${error.javaClass.simpleName}: ${error.message ?: "sin detalle"}"
+                            ControllerDiagnostics.receiverFailed(message)
+                            onError(message)
+                        }
                     }
                 } finally {
                     if (socket === localSocket) socket = null
@@ -129,7 +137,11 @@ class UdpReceiver(
     /** Forces the receive loop to close and recreate its socket after a Wi-Fi transition. */
     fun restartSocket(reason: String) {
         ControllerDiagnostics.recordNetworkEvent(reason)
-        try { socket?.close() } catch (_: Exception) { }
+        val activeSocket = socket
+        if (activeSocket != null) {
+            socketRestartRequested = true
+            try { activeSocket.close() } catch (_: Exception) { }
+        }
     }
 
     fun stop() {
