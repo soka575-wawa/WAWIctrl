@@ -12,7 +12,7 @@ The permanent downloads are available in the [WAWIctrl 1.3 GitHub Release](https
 
 | Platform | File | Purpose |
 |---|---|---|
-| Android | `WAWIctrl-Android-1.3.apk` | Android receiver; public update must use the previous release's signing key. |
+| Android | `WAWIctrl-Android-1.3.apk` | Signed with the same release certificate as v1.2; installs as an in-place update. |
 | Nintendo 3DS | `WAWIctrl.cia` | Install with FBI. |
 | Nintendo 3DS | `WAWIctrl.3dsx` + `WAWIctrl.smdh` | Homebrew Launcher. |
 | Windows | `WAWIctrlWindows.exe` | One-file x64 PC receiver. |
