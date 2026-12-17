@@ -1,0 +1,93 @@
+import unittest
+
+from wawictrl_desktop.protocol import (
+    ACK_MAGIC,
+    ControllerPacket,
+    SequenceTracker,
+    decode_packet,
+    encode_ack,
+)
+
+
+def make_v1(sequence=1, buttons=0, x=0, y=0):
+    return (
+        b"3DCP" + bytes([1, 0])
+        + sequence.to_bytes(2, "big")
+        + buttons.to_bytes(4, "big")
+        + x.to_bytes(2, "big", signed=True)
+        + y.to_bytes(2, "big", signed=True)
+        + (0).to_bytes(2, "big")
+        + (0).to_bytes(2, "big")
+    )
+
+
+def make_v2(sequence=1, buttons=0, x=0, y=0, rx=0, ry=0, lt=0, rt=0, flags=0):
+    return (
+        b"3DCP" + bytes([2, flags])
+        + sequence.to_bytes(2, "big")
+        + buttons.to_bytes(4, "big")
+        + x.to_bytes(2, "big", signed=True)
+        + y.to_bytes(2, "big", signed=True)
+        + (0).to_bytes(2, "big")
+        + (0).to_bytes(2, "big")
+        + rx.to_bytes(2, "big", signed=True)
+        + ry.to_bytes(2, "big", signed=True)
+        + bytes([lt, rt])
+    )
+
+
+class ProtocolTests(unittest.TestCase):
+    def test_decodes_v1_and_keeps_new_controls_neutral(self):
+        packet = decode_packet(make_v1(sequence=19, buttons=(1 << 0) | (1 << 11), x=-120, y=90))
+        self.assertIsNotNone(packet)
+        self.assertEqual(packet.protocol_version, 1)
+        self.assertEqual(packet.sequence, 19)
+        self.assertTrue(packet.pressed(0))
+        self.assertTrue(packet.pressed(11))
+        self.assertEqual(packet.right_stick_x, 0)
+        self.assertEqual(packet.left_trigger, 0)
+
+    def test_decodes_v2_extended_inputs_and_macro_bits(self):
+        packet = decode_packet(make_v2(
+            sequence=65535,
+            buttons=(1 << 12) | (1 << 14) | (1 << 17),
+            x=156, y=-156, rx=-77, ry=88, lt=204, rt=255,
+            flags=(1 << 1) | (1 << 2) | (1 << 4),
+        ))
+        self.assertIsNotNone(packet)
+        self.assertEqual(packet.protocol_version, 2)
+        self.assertEqual(packet.right_stick_x, -77)
+        self.assertEqual(packet.right_stick_y, 88)
+        self.assertEqual(packet.left_trigger, 204)
+        self.assertTrue(packet.left_trigger_digital)
+        self.assertTrue(packet.right_trigger_digital)
+        self.assertTrue(packet.right_trigger_pressed)
+        self.assertTrue(packet.macro_pressed(0))
+        self.assertTrue(packet.macro_pressed(3))
+
+    def test_rejects_bad_magic_version_and_size(self):
+        self.assertIsNone(decode_packet(b"BAD!" + bytes(22)))
+        self.assertIsNone(decode_packet(b"3DCP" + bytes([3]) + bytes(30)))
+        self.assertIsNone(decode_packet(make_v1()[:-1]))
+        self.assertIsNone(decode_packet(make_v2() + b"\x00"))
+
+    def test_ack_matches_protocol_v1(self):
+        ack = encode_ack(0xABCD)
+        self.assertEqual(ack, ACK_MAGIC + bytes([1, 0, 0xAB, 0xCD]))
+
+    def test_sequence_tracker_accepts_wrap_and_counts_gaps(self):
+        tracker = SequenceTracker()
+        self.assertEqual(tracker.accept(("192.168.1.2", 40000), 65534, 1.0), (True, 0, True))
+        self.assertEqual(tracker.accept(("192.168.1.2", 40000), 65535, 1.016), (True, 0, False))
+        self.assertEqual(tracker.accept(("192.168.1.2", 40000), 1, 1.048), (True, 1, False))
+        self.assertEqual(tracker.accept(("192.168.1.2", 40000), 1, 1.064), (False, 0, False))
+
+    def test_sequence_tracker_resets_on_sender_or_idle(self):
+        tracker = SequenceTracker()
+        tracker.accept(("192.168.1.2", 40000), 600, 1.0)
+        self.assertEqual(tracker.accept(("192.168.1.3", 40000), 3, 1.1), (True, 0, True))
+        self.assertEqual(tracker.accept(("192.168.1.3", 40000), 2, 3.1), (True, 0, True))
+
+
+if __name__ == "__main__":
+    unittest.main()
