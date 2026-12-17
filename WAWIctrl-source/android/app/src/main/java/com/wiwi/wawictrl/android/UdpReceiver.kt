@@ -5,8 +5,9 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.SocketException
+import java.net.SocketTimeoutException
 
-/** Single-owner UDP receiver with sequence filtering and a bounded stop path. */
+/** UDP worker owned by ControllerStatusService; it retries socket failures while running. */
 class UdpReceiver(
     private val port: Int,
     private val onListening: () -> Unit,
@@ -38,96 +39,115 @@ class UdpReceiver(
     }
 
     private fun receiveLoop() {
-        var localSocket: DatagramSocket? = null
-        // Include the UDP source port: a restarted 3DS process normally gets a new
-        // ephemeral port, which lets us recognize its fresh sequence immediately.
         val sequenceTracker = UdpSequenceTracker()
+        var retryAttempt = 0
         try {
-            localSocket = DatagramSocket(null)
-            localSocket.reuseAddress = false
-            localSocket.bind(InetSocketAddress("0.0.0.0", port))
-            socket = localSocket
-            ControllerDiagnostics.receiverListening(port)
-            onListening()
-
-            val buffer = ByteArray(64)
             while (running) {
-                val datagram = DatagramPacket(buffer, buffer.size)
+                var localSocket: DatagramSocket? = null
                 try {
-                    localSocket.receive(datagram)
-                    if (!running) break
-                    val source = datagram.address?.hostAddress ?: "desconocida"
-                    val decoded = ControllerPacket.decode(datagram.data, datagram.length)
-                    if (decoded == null) {
-                        ControllerDiagnostics.recordInvalidPacket()
-                        onInvalidPacket(source, datagram.length)
-                        continue
+                    localSocket = DatagramSocket(null)
+                    localSocket.reuseAddress = false
+                    localSocket.soTimeout = 1_500
+                    localSocket.bind(InetSocketAddress("0.0.0.0", port))
+                    socket = localSocket
+                    ControllerDiagnostics.receiverListening(port)
+                    onListening()
+                    retryAttempt = 0
+
+                    val buffer = ByteArray(64)
+                    while (running && !localSocket.isClosed) {
+                        val datagram = DatagramPacket(buffer, buffer.size)
+                        try {
+                            localSocket.receive(datagram)
+                        } catch (_: SocketTimeoutException) {
+                            continue
+                        }
+
+                        if (!running) break
+                        val source = datagram.address?.hostAddress ?: "desconocida"
+                        val decoded = ControllerPacket.decode(datagram.data, datagram.length)
+                        if (decoded == null) {
+                            ControllerDiagnostics.recordInvalidPacket()
+                            onInvalidPacket(source, datagram.length)
+                            continue
+                        }
+
+                        val now = SystemClock.elapsedRealtime()
+                        val senderEndpoint = "${source}:${datagram.port}"
+                        if (!sequenceTracker.accept(senderEndpoint, decoded.sequence, now)) {
+                            ControllerDiagnostics.recordStalePacket()
+                            onStalePacket(source, decoded.sequence)
+                            continue
+                        }
+
+                        ControllerDiagnostics.recordAcceptedPacket(senderEndpoint, decoded, now)
+
+                        // ACK delivery is diagnostic too; packet acceptance is kept separate.
+                        try {
+                            val ack = ControllerPacket.encodeAck(decoded.sequence)
+                            val response = DatagramPacket(ack, ack.size, datagram.address, datagram.port)
+                            localSocket.send(response)
+                        } catch (error: Exception) {
+                            ControllerDiagnostics.recordAckSendError(
+                                "${error.javaClass.simpleName}: ${error.message ?: "desconocido"}"
+                            )
+                        }
+
+                        onPacket(source, decoded)
                     }
-
-                    val now = SystemClock.elapsedRealtime()
-                    val senderEndpoint = "${source}:${datagram.port}"
-                    // The endpoint identifies a sender session. If a device reuses the same
-                    // endpoint, the idle timeout still permits recovery after a restart.
-                    if (!sequenceTracker.accept(senderEndpoint, decoded.sequence, now)) {
-                        ControllerDiagnostics.recordStalePacket()
-                        onStalePacket(source, decoded.sequence)
-                        continue
-                    }
-
-                    ControllerDiagnostics.recordAcceptedPacket(senderEndpoint, decoded, now)
-
-                    // Responde al puerto de origen del 3DS para que este pueda
-                    // distinguir un receptor Android activo de un simple sendto exitoso.
-                    try {
-                        val ack = ControllerPacket.encodeAck(decoded.sequence)
-                        val response = DatagramPacket(
-                            ack, ack.size, datagram.address, datagram.port
-                        )
-                        localSocket.send(response)
-                    } catch (_: Exception) {
-                        // La entrada sigue siendo valida; el 3DS mostrara espera
-                        // si no recibe la confirmacion.
-                    }
-
-                    onPacket(source, decoded)
-                } catch (e: SocketException) {
+                } catch (error: Exception) {
                     if (running) {
-                        val message = "Error del socket: ${e.message ?: "desconocido"}"
+                        val message = "UDP $port · ${error.javaClass.simpleName}: ${error.message ?: "sin detalle"}"
                         ControllerDiagnostics.receiverFailed(message)
                         onError(message)
                     }
-                    break
+                } finally {
+                    if (socket === localSocket) socket = null
+                    try { localSocket?.close() } catch (_: Exception) { }
                 }
-            }
-        } catch (e: Exception) {
-            if (running) {
-                val message = "No se pudo abrir UDP $port: ${e.message ?: e.javaClass.simpleName}"
-                ControllerDiagnostics.receiverFailed(message)
-                onError(message)
+
+                if (running) {
+                    retryAttempt = (retryAttempt + 1).coerceAtMost(6)
+                    val delayMs = minOf(15_000L, 500L * (1L shl (retryAttempt - 1)))
+                    ControllerDiagnostics.receiverRetryScheduled(delayMs)
+                    try {
+                        Thread.sleep(delayMs)
+                    } catch (_: InterruptedException) {
+                        if (!running) break
+                        Thread.currentThread().interrupt()
+                    }
+                }
             }
         } finally {
             running = false
-            try { localSocket?.close() } catch (_: Exception) { }
-            socket = null
             synchronized(lifecycleLock) {
                 if (worker === Thread.currentThread()) worker = null
             }
         }
     }
 
+    /** Forces the receive loop to close and recreate its socket after a Wi-Fi transition. */
+    fun restartSocket(reason: String) {
+        ControllerDiagnostics.recordNetworkEvent(reason)
+        try { socket?.close() } catch (_: Exception) { }
+    }
+
     fun stop() {
-        ControllerDiagnostics.receiverStopped()
-        val thread: Thread?
         synchronized(lifecycleLock) {
             running = false
             try { socket?.close() } catch (_: Exception) { }
             socket = null
-            thread = worker
         }
+        ControllerDiagnostics.receiverStopped()
+        val thread = worker
         if (thread != null && thread !== Thread.currentThread()) {
-            try { thread.join(350L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+            try {
+                thread.join(1_000L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
         }
     }
 
-    fun isRunning(): Boolean = running
+    fun isRunning(): Boolean = running && worker?.isAlive == true
 }

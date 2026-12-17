@@ -107,6 +107,25 @@ class ControllerDiagnosticsTest {
     }
 
     @Test
+    fun preservesSocketErrorsAndCountsReopensAfterRecovery() {
+        ControllerDiagnostics.serviceStarted(4950, "test")
+        ControllerDiagnostics.receiverStarted(4950)
+        ControllerDiagnostics.receiverListening(4950)
+        ControllerDiagnostics.receiverFailed("UDP 4950 · SocketException: Network is down")
+        ControllerDiagnostics.receiverRetryScheduled(1_000)
+        ControllerDiagnostics.receiverListening(4950)
+
+        val snapshot = ControllerDiagnostics.snapshot(1_000)
+        assertTrue(snapshot.serviceRunning)
+        assertTrue(snapshot.receiverListening)
+        assertEquals(2L, snapshot.socketBindCount)
+        assertEquals(1L, snapshot.socketReopenCount)
+        assertEquals(1L, snapshot.socketRetryCount)
+        assertEquals("UDP 4950 · SocketException: Network is down", snapshot.lastSocketError)
+        assertTrue(snapshot.recentEvents.isNotEmpty())
+    }
+
+    @Test
     fun computesPacketsPerSecondUsingRollingOneSecondWindow() {
         ControllerDiagnostics.receiverStarted(4950)
         for (sequence in 0 until 60) {

@@ -170,18 +170,32 @@ class DiagnosticsActivity : Activity() {
         val snapshot = ControllerDiagnostics.snapshot(now)
 
         val connectionText = when {
-            snapshot.receiverError != null -> t("Error: ", "Error: ") + snapshot.receiverError
-            !snapshot.receiverListening -> t("Receptor detenido", "Receiver stopped")
+            !snapshot.serviceRunning -> t("Servicio UDP detenido", "UDP service stopped")
+            !snapshot.receiverListening && snapshot.receiverError != null ->
+                t("Error de receptor: ", "Receiver error: ") + snapshot.receiverError
             snapshot.connected -> t("● 3DS conectado · recibiendo datos", "● 3DS connected · receiving data")
-            else -> t("Receptor activo · esperando paquetes de la 3DS", "Receiver active · waiting for 3DS packets")
+            snapshot.receiverListening -> t("Receptor activo · esperando paquetes de la 3DS", "Receiver active · waiting for 3DS packets")
+            else -> t("Servicio activo · recuperando el socket UDP", "Service active · recovering UDP socket")
         }
         connectionValue.text = connectionText
         connectionValue.setTextColor(if (snapshot.connected) activeColor else Color.WHITE)
 
         val ageText = snapshot.lastPacketAgeMs?.let { "${it} ms" } ?: "—"
         val loss = String.format(Locale.US, "%.1f", snapshot.estimatedLossPercent)
+        val socketErrorAge = snapshot.lastSocketErrorAgeMs?.let { "$it ms" } ?: "—"
+        val serviceAge = snapshot.serviceUptimeMs?.let { "${it / 1_000}s" } ?: "—"
+        val receiverAge = snapshot.receiverUptimeMs?.let { "${it / 1_000}s" } ?: "—"
         networkValue.text = listOf(
             "${t("Puerto UDP", "UDP port")}: ${snapshot.receiverPort}",
+            "${t("Servicio en primer plano", "Foreground service")}: ${if (snapshot.serviceRunning) "activo" else "detenido"}",
+            "${t("Tiempo servicio / receptor", "Service / receiver uptime")}: $serviceAge / $receiverAge",
+            "${t("Proceso Android", "Android process")}: PID ${snapshot.processId} · ${snapshot.processUptimeMs / 1_000}s",
+            "${t("Sockets enlazados / reaperturas", "Socket binds / reopenings")}: ${snapshot.socketBindCount} / ${snapshot.socketReopenCount}",
+            "${t("Reintentos de socket", "Socket retries")}: ${snapshot.socketRetryCount}",
+            "${t("Último error de socket", "Last socket error")}: ${snapshot.lastSocketError ?: "—"}",
+            "${t("Antigüedad del error", "Error age")}: $socketErrorAge",
+            "${t("Último error al enviar ACK", "Last ACK send error")}: ${snapshot.lastAckError ?: "—"}",
+            "${t("Último evento Wi-Fi", "Last Wi-Fi event")}: ${snapshot.lastNetworkEvent ?: "—"}",
             "${t("Paquetes válidos", "Valid packets")}: ${snapshot.validPackets}",
             "${t("Cambios de estado", "State changes")}: ${snapshot.stateChanges}",
             "${t("Mantenimientos", "Keepalive packets")}: ${snapshot.maintenancePackets}",
@@ -192,7 +206,9 @@ class DiagnosticsActivity : Activity() {
             "${t("Intervalo medio", "Average interval")}: ${snapshot.averageIntervalMs} ms",
             "${t("Variación (jitter)", "Variation (jitter)")}: ${snapshot.jitterMs} ms",
             "${t("Último paquete", "Last packet")}: $ageText",
-            "${t("Última secuencia", "Last sequence")}: ${snapshot.lastSequence ?: "—"}"
+            "${t("Última secuencia", "Last sequence")}: ${snapshot.lastSequence ?: "—"}",
+            "${t("Eventos recientes", "Recent events")}:",
+            *snapshot.recentEvents.takeLast(8).toTypedArray()
         ).joinToString("\n")
 
         val (shizukuAvailable, shizukuPermission) = getShizukuState()
@@ -277,10 +293,22 @@ class DiagnosticsActivity : Activity() {
             "WAWIctrl diagnostics",
             "App version: $appVersion",
             "Android API: ${Build.VERSION.SDK_INT}",
+            "Process ID: ${snapshot.processId}",
+            "Process uptime ms: ${snapshot.processUptimeMs}",
+            "Foreground service running: ${snapshot.serviceRunning}",
+            "Foreground service uptime ms: ${snapshot.serviceUptimeMs ?: "n/a"}",
             "Receiver listening: ${snapshot.receiverListening}",
             "Receiver error: ${snapshot.receiverError ?: "none"}",
             "3DS connected: ${snapshot.connected}",
             "UDP port: ${snapshot.receiverPort}",
+            "Receiver uptime ms: ${snapshot.receiverUptimeMs ?: "n/a"}",
+            "Socket binds: ${snapshot.socketBindCount}",
+            "Socket reopenings: ${snapshot.socketReopenCount}",
+            "Socket retries: ${snapshot.socketRetryCount}",
+            "Last socket error: ${snapshot.lastSocketError ?: "none"}",
+            "Last socket error age ms: ${snapshot.lastSocketErrorAgeMs ?: "n/a"}",
+            "Last ACK send error: ${snapshot.lastAckError ?: "none"}",
+            "Last Wi-Fi event: ${snapshot.lastNetworkEvent ?: "none"}",
             "Valid packets: ${snapshot.validPackets}",
             "Controller state changes: ${snapshot.stateChanges}",
             "Keepalive packets: ${snapshot.maintenancePackets}",
@@ -302,6 +330,8 @@ class DiagnosticsActivity : Activity() {
             "Circle Pad: ${snapshot.circleX},${snapshot.circleY}",
             "Buttons: 0x${snapshot.buttons.toString(16)}",
             "Touch active: ${snapshot.touching}",
+            "Recent events:",
+            *snapshot.recentEvents.toTypedArray(),
             "RTT: unavailable (requires a protocol update)"
         ).joinToString("\n")
 

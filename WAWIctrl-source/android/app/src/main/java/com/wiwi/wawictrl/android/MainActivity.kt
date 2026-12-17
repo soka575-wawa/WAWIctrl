@@ -35,7 +35,7 @@ import java.net.NetworkInterface
 import java.util.Collections
 import rikka.shizuku.Shizuku
 
-class MainActivity : Activity() {
+class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private var languageCode = "es"
 
     private val englishText = mapOf(
@@ -324,7 +324,6 @@ class MainActivity : Activity() {
     private lateinit var touchPanelView: TouchPanelView
 
     private val indicators = linkedMapOf<String, TextView>()
-    private var receiver: UdpReceiver? = null
     private var lastSentHidReport: ByteArray? = null
     @Volatile private var packetCount = 0L
     private var invalidCount = 0L
@@ -531,6 +530,7 @@ class MainActivity : Activity() {
         buildScreen()
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
         refreshLocalAddresses()
+        ControllerPacketRouter.register(this)
         startReceiver()
         mainHandler.post(statusTicker)
         mainHandler.postDelayed({ attemptAutoStartLastMode() }, 1800L)
@@ -560,12 +560,10 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(statusTicker)
-        // Mark the activity as stopped before closing the socket. A queued onListening
-        // callback must not start the foreground notification after this Activity exits.
+        ControllerPacketRouter.unregister(this)
         listening = false
-        receiver?.stop()
-        receiver = null
-        stopControllerStatusService()
+        // The foreground service owns the UDP socket and intentionally survives Activity
+        // destruction. Only UI/HID resources belong to this Activity.
         releaseAllControls()
         Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
         cleanupHidController()
@@ -1299,7 +1297,7 @@ class MainActivity : Activity() {
     }
 
     private fun startReceiver() {
-        if (receiver?.isRunning() == true) return
+        if (listening) return
         listening = true
         lastPacketAt = 0L
         lastInterPacketIntervalMs = 0L
@@ -1308,70 +1306,67 @@ class MainActivity : Activity() {
         rateBaselineCount = packetCount
         setStatus("INICIANDO UDP $udpPort…", muted = true)
         receiverButton.text = tr("DETENER RECEPTOR")
-        val newReceiver = UdpReceiver(
-            port = udpPort,
-            onListening = {
-                runOnUiThread {
-                    if (!listening) return@runOnUiThread
-                    setStatus("ESCUCHANDO EN 0.0.0.0:$udpPort", muted = true)
-                    startControllerStatusService()
-                }
-            },
-            onPacket = packetCallback@{ source, packet ->
-                // A datagram may already be in flight while stopReceiver()/onDestroy() runs.
-                if (!listening) return@packetCallback
-                neutralSentForDisconnect = false
-                val now = android.os.SystemClock.elapsedRealtime()
-                if (lastPacketAt > 0L) lastInterPacketIntervalMs = (now - lastPacketAt).coerceAtLeast(0L)
-                lastPacketAt = now
-                packetCount++
-                when (controlMode) {
-                    ControlMode.GAMEPAD -> sendHidReport(HidReportEncoder.encode(packet))
-                    ControlMode.KEYBOARD -> KeyboardInputBridge.dispatch(packet)
-                }
-                // Forward every packet to the controls, but refresh the visual diagnostics
-                // at 20 Hz instead of redrawing the screen for every 60 Hz input packet.
-                if (now - lastUiPacketRefreshAt >= 50L) {
-                    lastUiPacketRefreshAt = now
-                    runOnUiThread {
-                        if (!listening) return@runOnUiThread
-                        showPacket(source, packet)
-                    }
-                }
-            },
-            onInvalidPacket = { source, length ->
-                runOnUiThread {
-                    if (!listening) return@runOnUiThread
-                    invalidCount++
-                    invalidCountView.text = invalidCount.toString()
-                    senderView.text = tr("$source · formato incorrecto ($length bytes)")
-                }
-            },
-            onStalePacket = { _, _ ->
-                runOnUiThread {
-                    if (!listening) return@runOnUiThread
-                    staleCount++
-                    staleCountView.text = staleCount.toString()
-                }
-            },
-            onError = { message ->
-                releaseAllControls()
-                runOnUiThread {
-                    listening = false
-                    setStatus(message.uppercase(), muted = true)
-                    receiverButton.text = tr("REINTENTAR RECEPCIÓN")
-                    stopControllerStatusService()
-                }
+        startControllerStatusService()
+    }
+
+    override fun onReceiverListening(port: Int) {
+        if (!listening || port != udpPort) return
+        runOnUiThread {
+            if (!listening) return@runOnUiThread
+            setStatus("ESCUCHANDO EN 0.0.0.0:$port", muted = true)
+            receiverButton.text = tr("DETENER RECEPTOR")
+        }
+    }
+
+    override fun onControllerPacket(source: String, packet: ControllerPacket) {
+        if (!listening) return
+        neutralSentForDisconnect = false
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastPacketAt > 0L) lastInterPacketIntervalMs = (now - lastPacketAt).coerceAtLeast(0L)
+        lastPacketAt = now
+        packetCount++
+        when (controlMode) {
+            ControlMode.GAMEPAD -> sendHidReport(HidReportEncoder.encode(packet))
+            ControlMode.KEYBOARD -> KeyboardInputBridge.dispatch(packet)
+        }
+        // Keep forwarding every packet while limiting UI redraws to 20 Hz.
+        if (now - lastUiPacketRefreshAt >= 50L) {
+            lastUiPacketRefreshAt = now
+            runOnUiThread {
+                if (!listening) return@runOnUiThread
+                showPacket(source, packet)
             }
-        )
-        receiver = newReceiver
-        newReceiver.start()
+        }
+    }
+
+    override fun onInvalidPacket(source: String, length: Int) {
+        runOnUiThread {
+            if (!listening) return@runOnUiThread
+            invalidCount++
+            invalidCountView.text = invalidCount.toString()
+            senderView.text = tr("$source · formato incorrecto ($length bytes)")
+        }
+    }
+
+    override fun onStalePacket(source: String, sequence: Int) {
+        runOnUiThread {
+            if (!listening) return@runOnUiThread
+            staleCount++
+            staleCountView.text = staleCount.toString()
+        }
+    }
+
+    override fun onReceiverError(message: String) {
+        runOnUiThread {
+            if (!listening) return@runOnUiThread
+            // Socket errors are recoverable: the service records them and retries the bind.
+            setStatus("RECUPERANDO RECEPTOR UDP: $message", muted = true)
+            receiverButton.text = tr("DETENER RECEPTOR")
+        }
     }
 
     private fun stopReceiver() {
         listening = false
-        receiver?.stop()
-        receiver = null
         releaseAllControls()
         stopControllerStatusService()
         setStatus("RECEPTOR DETENIDO", muted = true)
@@ -2123,11 +2118,14 @@ class MainActivity : Activity() {
             action = ControllerStatusService.ACTION_START
             putExtra(ControllerStatusService.EXTRA_MODE, controlMode.name)
             putExtra(ControllerStatusService.EXTRA_LANGUAGE, languageCode)
+            putExtra(ControllerStatusService.EXTRA_PORT, udpPort)
         }
         try {
             if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
         } catch (e: Exception) {
-            setStatus("RECEPTOR ACTIVO, PERO NO SE PUDO MOSTRAR LA NOTIFICACIÓN: ${e.message}", muted = true)
+            listening = false
+            setStatus("NO SE PUDO INICIAR EL SERVICIO UDP: ${e.message ?: e.javaClass.simpleName}", muted = true)
+            receiverButton.text = tr("REINTENTAR RECEPCIÓN")
         }
     }
 
@@ -2136,6 +2134,7 @@ class MainActivity : Activity() {
             action = ControllerStatusService.ACTION_UPDATE
             putExtra(ControllerStatusService.EXTRA_MODE, controlMode.name)
             putExtra(ControllerStatusService.EXTRA_LANGUAGE, languageCode)
+            putExtra(ControllerStatusService.EXTRA_PORT, udpPort)
         }
         try { startService(intent) } catch (_: Exception) { }
     }
