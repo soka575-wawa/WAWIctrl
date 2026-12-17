@@ -14,9 +14,10 @@ class _MemorySettingsStore:
     def __init__(self):
         self.data = defaults()
         self.data["autostart"] = False
+        self.save_count = 0
 
     def save(self):
-        pass
+        self.save_count += 1
 
     def reset(self):
         self.data = defaults()
@@ -36,6 +37,32 @@ class GuiSmokeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
 
+    def test_tuning_controls_sync_and_update_backend_without_recreation(self):
+        with patch.object(window_module, "SettingsStore", _MemorySettingsStore):
+            view = window_module.MainWindow()
+            try:
+                backend = type("FakeGamepad", (), {"deadzone": 8, "sensitivity": 100})()
+                view.data["mode"] = "gamepad"
+                view._backend = backend
+
+                view.deadzone_slider.setValue(23)
+                self.assertEqual(view.deadzone_value.value(), 23)
+                self.assertEqual(view.data["deadzone"], 23)
+                self.assertEqual(backend.deadzone, 23)
+
+                view.sensitivity_value.setValue(127)
+                self.assertEqual(view.sensitivity_slider.value(), 127)
+                self.assertEqual(view.data["sensitivity"], 127)
+                self.assertEqual(backend.sensitivity, 127)
+                self.assertIs(view._backend, backend)
+                self.assertEqual(view.store.save_count, 0)
+
+                view._save_tuning_settings()
+                self.assertEqual(view.store.save_count, 1)
+            finally:
+                view.close()
+                self.app.processEvents()
+
     def test_window_builds_and_switches_between_languages(self):
         with patch.object(window_module, "SettingsStore", _MemorySettingsStore):
             view = window_module.MainWindow()
@@ -46,6 +73,13 @@ class GuiSmokeTests(unittest.TestCase):
                 self.assertIsNotNone(view.github_button)
                 self.assertIsNotNone(view.instagram_button)
                 self.assertGreaterEqual(view.mapping_table.cellWidget(0, 1).minimumHeight(), 36)
+                self.assertEqual(view.deadzone_value.suffix(), " %")
+                self.assertEqual(view.deadzone_value.minimum(), 0)
+                self.assertEqual(view.deadzone_value.maximum(), 50)
+                self.assertEqual(view.sensitivity_value.minimum(), 50)
+                self.assertEqual(view.sensitivity_value.maximum(), 150)
+                self.assertIn("QSlider::groove:horizontal", view.styleSheet())
+                self.assertIn("QSlider::sub-page:horizontal", view.styleSheet())
                 self.assertEqual(view.interface_combo.count() >= 1, True)
                 self.assertNotIn("background: #", view.styleSheet().split("QWidget {", 1)[1].split("}", 1)[0])
 
@@ -67,6 +101,8 @@ class GuiSmokeTests(unittest.TestCase):
                 ), patch.object(window_module.QMessageBox, "information"):
                     view._reset_settings()
                 self.assertEqual(view.data["theme"], "Violeta")
+                self.assertEqual(view.deadzone_value.value(), defaults()["deadzone"])
+                self.assertEqual(view.sensitivity_value.value(), defaults()["sensitivity"])
                 self.assertIn(PALETTES["Violeta"]["background"], view.styleSheet())
             finally:
                 view.close()
