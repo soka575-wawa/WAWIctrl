@@ -1,8 +1,8 @@
-# WAWIctrl Desktop 0.2.2 (development preview)
+# WAWIctrl Desktop 1.3
 
 WAWIctrl Desktop is the Windows/Linux receiver companion for **WAWIctrl for 3DS**. It receives the existing 3DCP protocol over UDP (default port **4950**) and exposes controller input as a virtual gamepad or global keyboard events.
 
-This is a development preview. The source, automated tests and one-file packaging are being validated on both operating systems; real controller tests still have to be performed on each OS and driver combination.
+This is the Windows/Linux PC receiver included in the unified WAWIctrl 1.3 release. It receives the same 3DCP protocol as Android and is validated by automated tests and packaged startup checks on both operating systems. Physical controller behavior remains dependent on the host OS and driver.
 
 ## Features
 
@@ -17,6 +17,24 @@ This is a development preview. The source, automated tests and one-file packagin
 - Includes direct project links and the WAWIctrl application icon.
 
 ## Linux requirements
+
+The official Linux executable is built on Ubuntu 22.04 LTS (x86_64, GLIBC 2.35 baseline). The target is Ubuntu 22.04 or newer and Ubuntu-based distributions with glibc 2.35 or newer, including Linux Mint 21/22 and later Ubuntu-based releases. Ubuntu 20.04 and older, ARM and 32-bit systems are not covered by this executable.
+
+Minimal Ubuntu-based installations may need these Qt/X11 runtime libraries:
+
+```bash
+sudo apt update
+sudo apt install -y libegl1 libgl1 libdbus-1-3 libfontconfig1 libfreetype6 \
+  libx11-6 libx11-xcb1 libxext6 libxrender1 libxi6 libsm6 libice6 \
+  libxcb1 libxcb-glx0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+  libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+  libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 \
+  libxcb-xkb1 libxcb-util1 libxkbcommon0 libxkbcommon-x11-0
+```
+
+The Linux executable is distributed without a separate file-manager/desktop-launcher icon; the running app window retains the WAWIctrl logo.
+
+
 
 The downloadable Linux executable is built on **Ubuntu 22.04 LTS (x86_64)** to keep its GLIBC requirement low. Its compatibility target is Ubuntu 22.04 or newer and Ubuntu-based distributions with **glibc 2.35 or newer**; examples include Linux Mint 21/22 and later Ubuntu-based releases. Ubuntu 20.04 and older are outside this binary's compatibility target. This is a 64-bit x86_64 build, not an ARM or 32-bit executable.
 
