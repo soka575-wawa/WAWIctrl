@@ -1,4 +1,4 @@
-# WAWIctrl Desktop 0.2 (development preview)
+# WAWIctrl Desktop 0.2.1 (development preview)
 
 WAWIctrl Desktop is the Windows/Linux receiver companion for **WAWIctrl for 3DS**. It receives the existing 3DCP protocol over UDP (default port **4950**) and exposes controller input as a virtual gamepad or global keyboard events.
 
@@ -13,7 +13,7 @@ This is a development preview. The source, automated tests and one-file packagin
 - Keyboard output: Linux virtual keyboard through `/dev/uinput`; Windows global key events through Win32 `SendInput`.
 - Displays active LAN IPv4 interfaces and lets the user choose the exact address to which the UDP receiver binds. The displayed address is the one to enter in the 3DS.
 - Diagnostics include packet rate, sequence gaps, stale/invalid packets, socket recovery, ACK send count/errors and backend errors. Copied reports do not include sender IP/MAC addresses.
-- Keyboard remapping, M1–M4 shortcuts, three profiles, dead-zone and sensitivity, five palettes, Spanish/English, and reset to defaults.
+- Keyboard remapping, M1–M4 shortcuts, three profiles, dead-zone and sensitivity with synchronized sliders and editable percentage fields, five palettes, Spanish/English, and reset to defaults.
 - Includes direct project links and the WAWIctrl application icon.
 
 ## Linux requirements
@@ -67,7 +67,7 @@ The repository now includes a build script for each OS. From this directory, run
 - Linux: `bash build.sh`
 - Windows PowerShell: `.\build.ps1`
 
-The scripts create/reuse `.build-venv`, install dependencies and PyInstaller, then build one executable under `dist/`. Linux creates `dist/WAWIctrlDesktop`; Windows creates `dist/WAWIctrlDesktop.exe`. See **BUILD.txt** for the complete instructions and prerequisites.
+The scripts create/reuse `.build-venv`, install dependencies and PyInstaller, then build one executable under `dist/`. Linux creates `dist/WAWIctrlDesktop`; Windows creates `dist/WAWIctrlDesktop.exe`. The same environment runs unit tests, GUI smoke tests and syntax checks; see **BUILD.txt** for the commands on both systems.
 
 Build on the target operating system; PyInstaller does not cross-compile Windows and Linux executables. The executable is a single file, not a universal static binary: Linux still requires compatible system libraries and uinput permissions. Windows virtual gamepad mode still requires the separately installed ViGEmBus driver.
 
