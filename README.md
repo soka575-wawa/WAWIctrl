@@ -1,158 +1,155 @@
 # WAWIctrl
 
-**Use a Nintendo 3DS as a configurable wireless controller for an Android device.**
+**Turn a Nintendo 3DS into a configurable wireless controller for Android or a Windows/Linux PC.**
 
-WAWIctrl connects a Nintendo 3DS to Android over a local Wi-Fi network. The 3DS sends its physical controls and inputs from a configurable virtual controller on the lower touchscreen. Android can receive them as a virtual HID gamepad or as keyboard input.
+**Current release: 1.3** — Android, Nintendo 3DS, Windows and Linux share this public version number. Platform build metadata: Android versionName 1.3/versionCode 21; 3DS CIA metadata 1.3.0; Desktop package/app version 1.3.
 
-Current release: **[WAWIctrl 1.2](https://github.com/soka575-wawa/WAWIctrl/releases/tag/v1.2)** — Android 1.2 (versionCode 18) and Nintendo 3DS 1.2.0.
+WAWIctrl sends controller state over a local Wi-Fi network using UDP port **4950**. The Nintendo 3DS is the controller/sender; Android or the desktop application is the receiver.
+
+## Downloads
+
+Use the [GitHub Releases page](https://github.com/soka575-wawa/WAWIctrl/releases) and choose **WAWIctrl 1.3**.
+
+Expected release files:
+
+| Platform | File | Purpose |
+|---|---|---|
+| Android | `WAWIctrl-Android-1.3.apk` | Android receiver; public update must use the previous release's signing key. |
+| Nintendo 3DS | `WAWIctrl.cia` | Install with FBI. |
+| Nintendo 3DS | `WAWIctrl.3dsx` + `WAWIctrl.smdh` | Homebrew Launcher. |
+| Windows | `WAWIctrlDesktop.exe` | One-file PC receiver. |
+| Linux | `WAWIctrlDesktop` | One-file x86_64 PC receiver; no separate file-manager icon is bundled. |
+| All | `SHA256SUMS.txt`, `WAWIctrl-1.3.zip` | Integrity checks and combined archive. |
+
+**Signing:** the Android public APK must be signed with the maintainer's existing private keystore to install over the prior version. CI's debug APK is debug-signed for testing; its release-variant APK is unsigned unless private signing properties are supplied. Do not publish either as the public update. Windows builds are not Authenticode-signed, Linux binaries are not publisher-signed, and 3DS homebrew packages are not Nintendo-authorized signed applications. SHA-256 checksums are integrity checks, not digital signatures.
 
 ## Features
 
 ### Nintendo 3DS controller
+- Physical A/B/X/Y, L/R, Start/Select, D-pad and Circle Pad.
+- Configurable lower-screen right stick, L2/R2, L3/R3, virtual L/R and four M1–M4 macro buttons.
+- Touch layout editor: move, resize, hide, restore and save controls.
+- Independent analog-pressure or digital modes for L2 and R2; configurable macro button combinations.
+- Five themes, Spanish/English, shortcuts, brightness settings and persistent layout.
+- Connection HUD, input monitor, battery indicator and history of five recently acknowledged receiver IP/port endpoints.
+- Immediate state-change sending, analog sampling up to about 60 Hz, 250 ms idle keepalive.
+- Automatic IP/socket recovery and rotating diagnostics at `sdmc:/3ds/WAWIctrl/network.log`.
 
-- Use the 3DS physical buttons, D-pad and Circle Pad as controller inputs.
-- Extend the lower touchscreen with a configurable virtual controller: **right stick, L2, R2, L3, R3, L and R**, plus four macro buttons (**M1–M4**).
-- Customize the touchscreen layout: move, resize, hide and restore controls, then keep the layout saved on the console.
-- Configure L2 and R2 independently as analog pressure controls or digital on/off buttons.
-- Set each macro to send a combination of standard controller buttons.
-- Choose from five themes and configure language, shortcuts and layout.
-- Use the input monitor and connection HUD to check controller activity. The upper display can be turned off while keeping the lower touchscreen available.
+### Android receiver
+- Virtual HID gamepad with buttons, D-pad, Circle Pad, right stick, L3/R3 and analog/digital L2/R2.
+- Shizuku UserService and compatibility fallback use Android `/system/bin/hid`; root is not required.
+- WAWIctrl Keyboard IME for configurable keyboard keys and per-game profiles; does not require Shizuku/root.
+- Optional Key Mapper Key Map UUID triggers in Keyboard mode.
+- Optional restore-last-mode startup behavior and Android battery-optimization/notification settings shortcuts.
+- Sticky foreground UDP service, Wi-Fi transport monitoring, socket rebinding with backoff and ACK error reporting.
+- Live diagnostics: packet rate, invalid/stale traffic, estimated loss, intervals/jitter, service/socket uptime and backend state.
+- Suppresses duplicate unchanged HID/keyboard reports while retaining press/release transitions.
 
-### Android virtual gamepad (HID)
+### Windows/Linux desktop receiver
+- Receives the same 3DCP v1/v2 packets and sends 3DCA acknowledgements.
+- Virtual gamepad and global keyboard output.
+- Windows vgamepad/ViGEmBus backend with guided official driver installation, SHA-256 verification and UAC consent.
+- Linux virtual input via `/dev/uinput`.
+- Input monitor, active LAN interface selection, network/packet diagnostics and privacy-conscious copied reports.
+- Three profiles, key remapping, M1–M4 shortcuts, dead-zone/sensitivity controls, five palettes, Spanish/English and reset.
 
-- Expose WAWIctrl to Android as a virtual game controller.
-- Supports A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, L3/R3 and L2/R2.
-- L2/R2 can be delivered as analog trigger axes or digital buttons, according to the 3DS configuration.
-- M1–M4 send their configured combinations of standard controller buttons.
-- Uses Shizuku to access Android's HID interface through `/system/bin/hid`; root is not required. Compatibility depends on the Android device and ROM.
+## Install and connect
 
-### Android keyboard and Key Mapper integration
+1. Install the Android APK or launch the desktop receiver; install the 3DS CIA with FBI or copy the 3DSX/SMDH files to `sdmc:/3ds/WAWIctrl/`.
+2. Connect the 3DS and receiver to the same Wi-Fi network or phone hotspot. Client isolation must not block local traffic.
+3. Start the receiver and note its LAN IPv4 address. UDP port defaults to **4950**.
+4. Enter the receiver IP and same UDP port in the 3DS settings.
+5. Start the 3DS controller and confirm packet/connection indicators.
 
-- Send controller inputs as configurable keyboard keys through **WAWIctrl Keyboard**, the app's Android input method.
-- Assign a separate **Key Mapper Key Map UUID** to individual WAWIctrl inputs. When an assigned input is pressed in Keyboard mode, WAWIctrl triggers the corresponding Key Map in Key Mapper.
-- UUIDs are saved automatically while editing. Keyboard mappings can also be saved as profiles and loaded for different games.
-- Keyboard mode does not require Shizuku or root. The foreground app or game must accept Android input-method events.
+### Android input modes
 
-### Diagnostics and communication
+**Virtual Gamepad (HID):** install/start Shizuku and authorize WAWIctrl. The ROM must expose and permit `/system/bin/hid`; compatibility varies by device and ROM.
 
-- View live diagnostics for UDP reception, packet rate, estimated packet loss, invalid and stale packets, timing/jitter, Shizuku/HID status and WAWIctrl Keyboard.
-- Copy a technical diagnostic report without including the device's IP or MAC address.
-- Uses the **3DCP v2** UDP protocol at up to approximately 60 packets per second; Android also accepts legacy **3DCP v1** packets.
-- Receiver acknowledgements improve connection status and recovery after sender restarts or network-session changes.
-- On the 3DS, save and quickly reconnect to the five most recently successful Android receiver endpoints, including each endpoint's IP address and UDP port.
+**Keyboard:** enable and select **WAWIctrl Keyboard** in Android input-method settings. The foreground app/game must accept IME events. Key Mapper integration additionally requires Key Mapper and a configured Key Map UUID.
 
-## Recommended companion apps
+### Windows requirements
 
-These are independent projects that can extend WAWIctrl. They are not bundled with WAWIctrl, and their compatibility depends on your Android device and ROM.
+- Windows 10/11 x64.
+- Keyboard mode uses `SendInput` and needs no virtual gamepad driver.
+- Virtual gamepad mode requires **ViGEmBus 1.22.0**. Use the app's **Install gamepad driver** action: it obtains the official Nefarius installer, validates its SHA-256 against Microsoft's WinGet manifest and opens it via Windows UAC. Restart WAWIctrl after installation.
+- ViGEmBus was retired in 2023; it is a legacy compatibility driver. Avoid third-party repackaged installers.
 
-### Shizuku-Next — recommended for Android hotspot setups
+### Linux requirements
 
-- [GitHub repository](https://github.com/rushiranpise/Shizuku-Next) · [Latest releases](https://github.com/rushiranpise/Shizuku-Next/releases/latest).
-- Shizuku-Next is a Shizuku fork that retains the Shizuku package/API compatibility used by WAWIctrl.
-- Its experimental **Start without Wi-Fi** option can start the Shizuku service on supported Android 11–16 devices while the phone's hotspot is active, without connecting the phone to a separate Wi-Fi network. This is especially convenient when the 3DS connects directly to the Android phone's hotspot.
-- This method is experimental and device/ROM dependent. The project currently documents Android 11–16 support; Android 17 changed the system behavior this method relies on. Check the project's current instructions before installing.
-- **Switching from the original Shizuku:** Shizuku-Next is signed with a different key. Uninstall the original Shizuku or another fork before installing it. A server started by the previous app may remain active until stopped or the phone is rebooted.
+- x86_64 Ubuntu 22.04 or newer, or an Ubuntu-based distribution with glibc 2.35 or newer (target examples: Linux Mint 21/22 and newer Ubuntu-based releases). Ubuntu 20.04 and older, ARM and 32-bit systems are not supported by this binary.
+- Qt/X11 runtime libraries may be needed on minimal installations; see [Desktop Linux requirements](WAWIctrl-source/desktop/README.md).
+- Virtual output needs access to `/dev/uinput`; see the udev/group instructions in the Desktop README.
 
-### Key Mapper — turn controller inputs into screen actions
+## Build from source
 
-- [GitHub repository](https://github.com/keymapperorg/KeyMapper) · [Documentation](https://keymapper.app/) · [Google Play](https://play.google.com/store/apps/details?id=io.github.sds100.keymapper).
-- Key Mapper can create macros that perform actions such as screen taps, swipes, keyboard input, launching apps and sending intents.
-- With WAWIctrl 1.2, configure a Key Map in Key Mapper, enable its **Trigger from other apps** option, copy its UUID and assign that UUID to a WAWIctrl input in Android Keyboard mode. Pressing that 3DS input then runs the Key Map.
-- This is useful for discrete screen actions, such as tapping an on-screen button. Android restricts accessibility-based touch injection: Key Mapper can only touch one location at a time and cannot provide simultaneous multi-touch or a continuous virtual joystick. It is therefore not a substitute for a full gamepad-to-touch mapper.
+### Android
 
-## Install and use
+Requirements: JDK 17, Android SDK Platform 35 and Android Build Tools 35.x. Gradle 8.13 is included in the wrapper.
 
-### Requirements
+```bash
+cd WAWIctrl-source/android
+python3 scripts/verify_ime_manifest.py
+./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease
+```
 
-- A Nintendo 3DS that can run homebrew.
-- An Android device running Android 8.0 (API 26) or later.
-- Both devices connected to the same Wi-Fi network or phone hotspot. The network must allow the devices to communicate with each other.
+For a public update APK, set Gradle properties `WAWICTRL_STORE_FILE`, `WAWICTRL_STORE_PASSWORD`, `WAWICTRL_KEY_ALIAS` and `WAWICTRL_KEY_PASSWORD` to the existing private signing key. Never commit the keystore or passwords.
 
-### Install
+### Nintendo 3DS
 
-1. Download the Android APK and 3DS files from the [latest release](https://github.com/soka575-wawa/WAWIctrl/releases/latest).
-2. Install the Android APK included in that release.
-3. On the 3DS, install `WAWIctrl.cia` with FBI, or copy `WAWIctrl.3dsx` and `WAWIctrl.smdh` to `sdmc:/3ds/WAWIctrl/` and launch it from Homebrew Launcher.
+Requirements: devkitPro/devkitARM, libctru, plus `bannertool` and `makerom` for CIA packaging.
 
-### Connect the 3DS to Android
+```bash
+cd WAWIctrl-source/3ds
+python3 -m unittest discover -s tests -v
+make clean all cia
+```
 
-1. Open WAWIctrl on Android. The UDP receiver starts on port **4950** by default. Note the local IP address shown in the app.
-2. In WAWIctrl on the 3DS, set the receiver IP to the Android address and make sure both devices use the same UDP port. The default IP-change shortcut is **L + R + D-pad Up + X + Start + Select**.
-3. Open the controller on the 3DS. The Android packet counter and the 3DS connection indicator should confirm that they are communicating.
+### Windows Desktop
 
-### Choose an Android input mode
+Requirements: Windows 10/11 x64 and Python 3.10+.
 
-**Virtual Gamepad (HID)**
+```powershell
+cd .\WAWIctrl-source\desktop
+.\build.ps1
+```
 
-- Makes Android see WAWIctrl as a virtual game controller.
-- Requires Shizuku to be installed, running and authorized. WAWIctrl first tries its UserService method and automatically tries a compatibility fallback if startup fails.
-- Also requires an Android ROM that supports `/system/bin/hid`. Compatibility varies by device; root is not required.
+Creates `dist\WAWIctrlDesktop.exe`. ViGEmBus is a runtime requirement for virtual gamepad output only, not for building or keyboard mode.
 
-**Keyboard**
+### Linux Desktop
 
-- Enable **WAWIctrl Keyboard** in Android's input-method settings, select it as the active keyboard, and configure the key mappings in WAWIctrl.
-- Does not require Shizuku or root.
-- For Key Mapper integration, create a Key Map in Key Mapper, enable **Trigger from other apps**, copy its UUID and enter it for the desired WAWIctrl input. Key Mapper must be installed and its required permissions/services configured.
-- This is not a hardware gamepad: the game or app must accept input from an Android keyboard/input method. Some games do not.
+The official binary is built on Ubuntu 22.04 x86_64 (GLIBC 2.35 baseline) and tested on Ubuntu 24.04. Requirements: Python 3.10+, python3-venv, python3-dev, build-essential and Qt/X11 runtime libraries.
 
-## Compatibility and important notes
+```bash
+cd WAWIctrl-source/desktop
+sudo apt update
+sudo apt install -y python3 python3-venv python3-dev build-essential \
+  libegl1 libgl1 libdbus-1-3 libfontconfig1 libfreetype6 \
+  libx11-6 libx11-xcb1 libxext6 libxrender1 libxi6 libsm6 libice6 \
+  libxcb1 libxcb-glx0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+  libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+  libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 \
+  libxcb-xkb1 libxcb-util1 libxkbcommon0 libxkbcommon-x11-0
+bash build.sh
+```
 
-- Gamepad mode may not work on Android ROMs that do not provide or allow `/system/bin/hid`.
-- Keyboard mode depends on the game or app accepting input-method events.
-- Key Mapper's screen-touch actions are limited by Android accessibility restrictions and support only one active touch location at a time.
-- Guest Wi-Fi isolation, hotspot client isolation or firewall settings can prevent the devices from communicating.
-- UDP traffic is not encrypted or authenticated. Use WAWIctrl only on a trusted local network.
-- Physical testing has covered a Nintendo 3DS with a Xiaomi device running Android 15, and the Shizuku fallback on an Infinix X6855 with Shizuku 13.6.0. Compatibility with other devices, ROMs and games is not guaranteed.
+Creates `dist/WAWIctrlDesktop`. PyInstaller output is not a universal static binary; it still depends on compatible system GLIBC/Qt/X11 libraries. Build on the oldest supported Ubuntu base to preserve compatibility.
 
-## Source code and documentation
+## CI and known limitations
 
-The source code is in [`WAWIctrl-source/`](WAWIctrl-source/).
+GitHub Actions verifies Android IME registration, unit tests, lint and APK builds; 3DS protocol tests and CIA/3DSX/SMDH builds; Windows/Linux desktop tests, GUI smoke tests, syntax checks, packaged startup and Ubuntu 22.04-to-24.04 forward compatibility. CI artifacts expire after 14 days; permanent downloads belong in GitHub Releases.
 
-- [Project overview and build instructions](WAWIctrl-source/README.md)
-- [Android build and usage](WAWIctrl-source/android/README.md)
-- [Nintendo 3DS build and usage](WAWIctrl-source/3ds/README.md)
+Android HID requires Shizuku and `/system/bin/hid`; IME compatibility varies by game. 3DS touch has one active point and is not remote Android touch injection. Linux output requires `/dev/uinput`; Windows gamepad mode requires legacy ViGEmBus. UDP is not encrypted/authenticated; use trusted networks. CI cannot guarantee every ROM, game, driver or distro.
+
+## Documentation
+- [Android](WAWIctrl-source/android/README.md)
+- [Nintendo 3DS](WAWIctrl-source/3ds/README.md)
+- [Windows/Linux Desktop](WAWIctrl-source/desktop/README.md)
+- [Desktop build instructions](WAWIctrl-source/desktop/BUILD.txt)
 - [UDP protocol](WAWIctrl-source/docs/PROTOCOL.md)
-- [Validation report](WAWIctrl-source/AUDIT_REPORT.md)
+- [Release notes 1.3](RELEASE_NOTES_1.3.md)
 - [Changelog](CHANGELOG.md)
-- [Maintainer release checklist](RELEASE_CHECKLIST.md)
-- [Release build and packaging guide](RELEASE_GUIDE.md)
-- [WAWIctrl 1.2 release notes](RELEASE_NOTES_1.2.md)
-- [WAWIctrl 1.1 release notes](RELEASE_NOTES_1.1.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-## WAWIctrl Desktop for Windows and Linux
+## License
 
-The repository also includes **WAWIctrl Desktop**, a companion receiver for connecting the Nintendo 3DS to a Windows or Linux PC over the same local UDP protocol (port 4950). It is a separate desktop application; it does not replace the Android app.
-
-### Windows: required virtual-gamepad driver
-
-**Important: Windows virtual gamepad mode requires ViGEmBus 1.22.0, a separate system-level driver. The driver is not included inside `WAWIctrlDesktop.exe`.** On the desktop app's Connection page, choose **Install gamepad driver**. WAWIctrl downloads the installer from the official Nefarius GitHub release, verifies its SHA-256 against the published Microsoft WinGet manifest, and then requests administrator approval through Windows UAC. Install it once on that Windows system and restart WAWIctrl. Do not download repackaged installers from third-party sites.
-
-ViGEmBus was retired in November 2023. WAWIctrl currently uses it as a legacy compatibility dependency for Xbox 360 virtual-controller output; it is not a newly maintained driver. **Keyboard mode does not require ViGEmBus or another virtual-controller driver.**
-
-### Linux
-
-Linux virtual gamepad and keyboard output use `/dev/uinput`; the user account needs permission to access that device. See the [desktop setup and build instructions](WAWIctrl-source/desktop/README.md).
-
-### Build the desktop application
-
-The desktop source, Windows/Linux build scripts, tests and platform requirements are documented in [WAWIctrl Desktop](WAWIctrl-source/desktop/README.md) and [BUILD.txt](WAWIctrl-source/desktop/BUILD.txt). Build the executable on its target operating system; PyInstaller does not cross-compile Windows and Linux applications.
-
-## Automated tests and builds
-
-GitHub Actions validates each push to `main` and `development`, and pull requests. The workflows also build platform artifacts automatically:
-
-| Platform | Checks and output |
-| --- | --- |
-| Android | IME manifest guard, unit tests, lint, debug APK and unsigned release APK |
-| Nintendo 3DS | UDP diagnostic tests, Python syntax checks, native `.3dsx`, `.smdh` and `.cia` builds |
-| Windows and Linux PC | Desktop unit tests, GUI smoke tests, syntax checks and one-file executable for each OS |
-
-Open the repository's **Actions** tab, select the successful workflow run and download its artifacts. Build artifacts are retained for 14 days. The Android debug APK is signed with Gradle's debug key and is intended for testing; the release APK produced by CI is **unsigned**. A distributable release-signed APK still requires the maintainer's signing keystore and credentials, which must remain private and be configured as GitHub Actions secrets. CI checks and builds cannot replace testing on real Android devices or a physical 3DS.
-
-The `development` branch is the integration branch for the next update. Keep `main` as the stable release branch; make changes on `development` and use pull requests for review before any future release merge.
-
-## License and development
-
-WAWIctrl is licensed under **GNU GPL-3.0-or-later**; see [`LICENSE`](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
-
-Most of the source code was generated with AI assistance. The maintainer defined the project and its requirements, and handled integration, review, debugging and testing.
+GNU GPL-3.0-or-later. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
