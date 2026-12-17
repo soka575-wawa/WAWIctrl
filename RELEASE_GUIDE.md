@@ -1,5 +1,7 @@
 # WAWIctrl 1.3 release build guide
 
+The latest published release remains v1.2. Do not create the v1.3 tag or publish assets until the Android APK has been signed and its certificate has been verified against v1.2.
+
 Build all targets from the same reviewed source commit.
 
 ## Unified version identifiers
@@ -21,7 +23,30 @@ APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner 2>/dev/null | sort 
 "$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
 ```
 
-Compare the certificate SHA-256 with the v1.2 APK. Do not publish if it differs. Do not publish the debug APK or unsigned CI release APK.
+Download the signed v1.2 APK and compare both signer fingerprints. Do not publish if they differ. Do not publish the debug APK or unsigned CI release APK:
+
+```bash
+OLD_APK="$HOME/Downloads/WAWIctrl-Android-1.2.apk"
+curl -fL "https://github.com/soka575-wawa/WAWIctrl/releases/download/v1.2/WAWIctrl-Android-1.2.apk" -o "$OLD_APK"
+
+NEW_APK="app/build/outputs/apk/release/app-release.apk"
+SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
+APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -1)"
+
+cert_sha256() {
+  "$APKSIGNER" verify --verbose --print-certs "$1" |
+    sed -n 's/^Signer #1 certificate SHA-256 digest: //p' |
+    head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]'
+}
+
+OLD_CERT="$(cert_sha256 "$OLD_APK")"
+NEW_CERT="$(cert_sha256 "$NEW_APK")"
+printf 'v1.2 certificate: %s\n1.3 certificate: %s\n' "$OLD_CERT" "$NEW_CERT"
+test -n "$OLD_CERT" && test "$OLD_CERT" = "$NEW_CERT" || {
+  echo "ERROR: APK signing certificate does not match v1.2." >&2
+  exit 1
+}
+```
 
 ## Nintendo 3DS
 Requires devkitPro/devkitARM, libctru, `bannertool` and `makerom`.
