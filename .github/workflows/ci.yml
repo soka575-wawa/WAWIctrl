@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: platform-ci-\${{ github.workflow }}-\${{ github.ref }}
+  group: platform-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -56,7 +56,7 @@ jobs:
       - name: Upload Android APKs
         uses: actions/upload-artifact@v4
         with:
-          name: wawictrl-android-apks-\${{ github.sha }}
+          name: wawictrl-android-apks-${{ github.sha }}
           path: |
             WAWIctrl-source/android/app/build/outputs/apk/debug/*.apk
             WAWIctrl-source/android/app/build/outputs/apk/release/*.apk
@@ -106,7 +106,7 @@ jobs:
       - name: Upload Nintendo 3DS builds
         uses: actions/upload-artifact@v4
         with:
-          name: wawictrl-nintendo-3ds-\${{ github.sha }}
+          name: wawictrl-nintendo-3ds-${{ github.sha }}
           path: |
             WAWIctrl-source/3ds/WAWIctrl.3dsx
             WAWIctrl-source/3ds/WAWIctrl.smdh
