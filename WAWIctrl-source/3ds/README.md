@@ -92,6 +92,14 @@ Both shortcuts can be customized from the touchscreen controls. Do not confuse t
 
 The app stores its settings under `sdmc:/3ds/WAWIctrl/`. Changing the receiver IP from the console persists it on the SD card. The reset action restores the default port, language, theme, brightness, shortcuts and touchscreen layout but intentionally preserves the receiver IP.
 
+## Network error log
+
+WAWIctrl creates and updates a diagnostic log automatically on every launch:
+
+`sdmc:/3ds/WAWIctrl/network.log`
+
+It records startup, network subsystem and UDP socket initialization, send failures, socket recovery and successful recovery after an error. The log rotates when it reaches approximately 32 KiB. No setting or manual action is required to enable it. If the SD card cannot create or write the file, WAWIctrl displays the filesystem error on the upper screen instead of silently discarding it.
+
 ## Python diagnostic receiver
 
 A desktop can be used to verify the 3DS network packet stream:
