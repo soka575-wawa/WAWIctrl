@@ -149,8 +149,10 @@ class LinuxGamepadBackend:
                 (ecodes.ABS_Y, abs_info(-32768, 32767)),
                 (ecodes.ABS_RX, abs_info(-32768, 32767)),
                 (ecodes.ABS_RY, abs_info(-32768, 32767)),
-                (ecodes.ABS_Z, abs_info(0, 255)),
-                (ecodes.ABS_RZ, abs_info(0, 255)),
+                # Linux Gamepad Specification: lower triggers use HAT2Y (L2)
+                # and HAT2X (R2), not the legacy Z/RZ axes.
+                (ecodes.ABS_HAT2Y, abs_info(0, 255)),
+                (ecodes.ABS_HAT2X, abs_info(0, 255)),
             ],
         }
         try:
@@ -200,8 +202,8 @@ class LinuxGamepadBackend:
         self._write_axis(self.ec.ABS_Y, left_y)
         self._write_axis(self.ec.ABS_RX, right_x)
         self._write_axis(self.ec.ABS_RY, right_y)
-        self._write_axis(self.ec.ABS_Z, left_trigger)
-        self._write_axis(self.ec.ABS_RZ, right_trigger)
+        self._write_axis(self.ec.ABS_HAT2Y, left_trigger)
+        self._write_axis(self.ec.ABS_HAT2X, right_trigger)
         self.device.syn()
 
     def release_all(self) -> None:
@@ -212,8 +214,8 @@ class LinuxGamepadBackend:
         self._pressed.clear()
         for axis in (self.ec.ABS_X, self.ec.ABS_Y, self.ec.ABS_RX, self.ec.ABS_RY):
             self._write_axis(axis, 0)
-        self._write_axis(self.ec.ABS_Z, 0)
-        self._write_axis(self.ec.ABS_RZ, 0)
+        self._write_axis(self.ec.ABS_HAT2Y, 0)
+        self._write_axis(self.ec.ABS_HAT2X, 0)
         self.device.syn()
 
     def close(self) -> None:

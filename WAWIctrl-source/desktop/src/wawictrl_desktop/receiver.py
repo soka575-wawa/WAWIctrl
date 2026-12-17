@@ -26,23 +26,27 @@ class UdpReceiver:
         self._socket: socket.socket | None = None
         self._lock = threading.RLock()
         self.port = 4950
+        self.bind_address = "0.0.0.0"
 
     @property
     def running(self) -> bool:
         thread = self._thread
         return thread is not None and thread.is_alive() and not self._stop.is_set()
 
-    def start(self, port: int) -> None:
+    def start(self, port: int, bind_address: str = "0.0.0.0") -> None:
         port = int(port)
         if not 1024 <= port <= 65535:
             raise ValueError("El puerto debe estar entre 1024 y 65535.")
+        if not bind_address:
+            bind_address = "0.0.0.0"
         self.stop()
         self.port = port
+        self.bind_address = str(bind_address)
         self._stop.clear()
-        self.diagnostics.receiver_started(port)
+        self.diagnostics.receiver_started(port, self.bind_address)
         self._thread = threading.Thread(target=self._run, name="WAWIctrl-UDP", daemon=True)
         self._thread.start()
-        self.on_status(f"INICIANDO UDP {port}")
+        self.on_status(f"INICIANDO UDP {self.bind_address}:{port}")
 
     def stop(self) -> None:
         self._stop.set()
@@ -68,11 +72,11 @@ class UdpReceiver:
             try:
                 active = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                 active.settimeout(1.0)
-                active.bind(("0.0.0.0", self.port))
+                active.bind((self.bind_address, self.port))
                 with self._lock:
                     self._socket = active
                 self.diagnostics.receiver_listening()
-                self.on_status(f"ESCUCHANDO EN 0.0.0.0:{self.port}")
+                self.on_status(f"ESCUCHANDO EN {self.bind_address}:{self.port}")
                 retry = 0
 
                 while not self._stop.is_set():
@@ -96,7 +100,11 @@ class UdpReceiver:
                     self.diagnostics.accepted_packet(packet, now, gap, session_reset=reset)
 
                     try:
-                        active.sendto(encode_ack(packet.sequence), address)
+                        sent = active.sendto(encode_ack(packet.sequence), address)
+                        if sent == 8:
+                            self.diagnostics.ack_sent()
+                        else:
+                            self.diagnostics.ack_error(f"ACK incompleto: {sent}/8 bytes")
                     except OSError as error:
                         self.diagnostics.ack_error(f"{type(error).__name__}: {error}")
 

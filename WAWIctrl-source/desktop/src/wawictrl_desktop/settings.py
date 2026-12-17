@@ -100,6 +100,12 @@ class SettingsStore:
         temporary.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
         temporary.replace(self.path)
 
+    def reset(self) -> dict[str, Any]:
+        """Restore factory defaults, including all saved game profiles."""
+        self.data = defaults()
+        self.save()
+        return self.data
+
     def save_profile(self, slot: int) -> None:
         if slot not in (1, 2, 3):
             raise ValueError("Profile slot must be 1, 2 or 3")

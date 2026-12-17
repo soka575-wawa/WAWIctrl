@@ -19,6 +19,9 @@ class Diagnostics:
         self.started_at = time.monotonic()
         self.listening = False
         self.port = 4950
+        self.bind_address = "0.0.0.0"
+        self.ack_sent_packets = 0
+        self.ack_errors = 0
         self.socket_started_at: float | None = None
         self.socket_binds = 0
         self.socket_reopens = 0
@@ -67,9 +70,10 @@ class Diagnostics:
             self.backend_status = f"ERROR: {message}"[:240]
             self._event(f"Error de backend: {message}")
 
-    def receiver_started(self, port: int) -> None:
+    def receiver_started(self, port: int, bind_address: str = "0.0.0.0") -> None:
         with self._lock:
             self.port = int(port)
+            self.bind_address = str(bind_address)
             self.listening = False
             self.socket_started_at = None
             self.last_packet_at = None
@@ -102,8 +106,13 @@ class Diagnostics:
             self.socket_retries += 1
             self._event(f"Error de socket: {message}; reintento en {retry_delay:.1f}s")
 
+    def ack_sent(self) -> None:
+        with self._lock:
+            self.ack_sent_packets += 1
+
     def ack_error(self, message: str) -> None:
         with self._lock:
+            self.ack_errors += 1
             self.last_ack_error = message[:180]
             self._event(f"Error enviando ACK: {message}")
 
@@ -165,6 +174,9 @@ class Diagnostics:
             return {
                 "listening": self.listening,
                 "port": self.port,
+                "bind_address": self.bind_address,
+                "ack_sent_packets": self.ack_sent_packets,
+                "ack_errors": self.ack_errors,
                 "connected": self.listening and age is not None and age <= 1.8,
                 "last_packet_age_ms": None if age is None else int(age * 1000),
                 "valid_packets": self.valid_packets,
@@ -205,6 +217,8 @@ class Diagnostics:
             f"Process uptime seconds: {snap['process_uptime_seconds']}",
             f"UDP receiver listening: {snap['listening']}",
             f"UDP port: {snap['port']}",
+            f"ACK packets sent: {snap['ack_sent_packets']}",
+            f"ACK send errors: {snap['ack_errors']}",
             f"Connected (recent packet): {snap['connected']}",
             f"Last packet age ms: {snap['last_packet_age_ms'] if snap['last_packet_age_ms'] is not None else 'n/a'}",
             f"Valid packets: {snap['valid_packets']}",
