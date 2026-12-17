@@ -1,6 +1,6 @@
 # WAWIctrl for Android
 
-Current release: **1.3** (Android versionCode **21**).
+Target release: **1.3** (release candidate; Android versionCode **21**). The latest published release is [v1.2](https://github.com/soka575-wawa/WAWIctrl/releases/tag/v1.2).
 
 Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displays the received controls and can forward them through one of two input modes.
 
@@ -68,7 +68,16 @@ The debug APK is generated at:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-For a signed release APK, configure signing locally or through a secure CI secret. Never commit a keystore, signing password or `local.properties` file.
+For the public update APK, configure these Gradle properties in your private `~/.gradle/gradle.properties` file (or provide them through protected CI secrets):
+
+```properties
+WAWICTRL_STORE_FILE=/absolute/path/to/the-existing-release-key.jks
+WAWICTRL_STORE_PASSWORD=your-keystore-password
+WAWICTRL_KEY_ALIAS=your-existing-key-alias
+WAWICTRL_KEY_PASSWORD=your-key-password
+```
+
+Then run `./gradlew assembleRelease --no-daemon`. The signed APK is normally generated at `app/build/outputs/apk/release/app-release.apk`. Verify that its signer certificate SHA-256 exactly matches the APK from v1.2 before distributing it. Never commit the keystore, passwords or `local.properties` file.
 
 ## Connect to the 3DS
 
@@ -98,7 +107,3 @@ python3 scripts/verify_ime_manifest.py
 
 Physical testing has verified the Android receiver and HID operation with a Xiaomi device running Android 15 (API 35), and the Shizuku compatibility fallback with an Infinix X6855 running Shizuku 13.6.0. The local JVM tests do not replace device testing. Other Android versions, ROMs and games still require independent compatibility testing.
 
-
-### HID service lifecycle and compatibility fallback
-
-The Shizuku UserService AIDL declares `destroy()` with transaction code `16777114`. This reserved transaction is required by Shizuku to invoke service cleanup and terminate the privileged `:hid` process when the service is unbound. The UserService version is incremented to prevent reuse of instances created by the previous candidate. The lifecycle fix and compatibility fallback have been tested on the physical configurations documented in the v1.0.0 release notes. Other ROMs still require independent testing.
