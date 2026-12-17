@@ -21,7 +21,8 @@ def main() -> int:
     command = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
         "--onefile", "--windowed", "--name", "WAWIctrlDesktop",
-        "--paths", str(ROOT / "src"), "--collect-all", "PySide6",
+        "--paths", str(ROOT / "src"),
+        "--collect-submodules", "vgamepad" if sys.platform == "win32" else "evdev",
         "--add-data", f"{ICON}{separator}wawictrl_desktop/assets",
         "--hidden-import", "vgamepad" if sys.platform == "win32" else "evdev",
         str(ROOT / "build_entry.py"),
