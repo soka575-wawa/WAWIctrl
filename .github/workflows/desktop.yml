@@ -89,7 +89,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
           VGAMEPAD_SKIP_VIGEMBUS_INSTALL: "true"
-        run: .\\dist\\WAWIctrlDesktop.exe --smoke-test
+        run: .\dist\WAWIctrlDesktop.exe --smoke-test
 
       - name: Upload Windows/Linux executable
         uses: actions/upload-artifact@v4
