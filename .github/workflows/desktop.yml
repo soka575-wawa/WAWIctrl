@@ -25,7 +25,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Build Linux on the oldest supported Ubuntu LTS so its GLIBC baseline
+        # remains usable on newer Ubuntu-based distributions.
+        os: [ubuntu-22.04, windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -39,11 +41,18 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install Qt runtime libraries (Linux)
+      - name: Install Qt/X11 runtime libraries (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libegl1 libgl1 libdbus-1-3 libxkbcommon-x11-0 libxcb-cursor0
+          sudo apt-get install -y \
+            libegl1 libgl1 libdbus-1-3 libfontconfig1 libfreetype6 \
+            libx11-6 libx11-xcb1 libxext6 libxrender1 libxi6 libsm6 libice6 \
+            libxcb1 libxcb-glx0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 \
+            libxcb-xkb1 libxcb-util1 libxkbcommon0 libxkbcommon-x11-0 \
+            xvfb xauth
 
       - name: Install desktop package and test dependencies
         env:
@@ -71,6 +80,17 @@ jobs:
           VGAMEPAD_SKIP_VIGEMBUS_INSTALL: "true"
         run: python build.py
 
+      - name: Smoke-test packaged executable (Linux/X11)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ./dist/WAWIctrlDesktop --smoke-test
+
+      - name: Smoke-test packaged executable (Windows)
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
+          VGAMEPAD_SKIP_VIGEMBUS_INSTALL: "true"
+        run: .\\dist\\WAWIctrlDesktop.exe --smoke-test
+
       - name: Upload Windows/Linux executable
         uses: actions/upload-artifact@v4
         with:
@@ -78,3 +98,31 @@ jobs:
           path: WAWIctrl-source/desktop/dist/WAWIctrlDesktop*
           if-no-files-found: error
           retention-days: 14
+
+  linux-forward-compatibility:
+    name: Test Ubuntu 22.04 build on Ubuntu 24.04
+    needs: desktop
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install Qt/X11 runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libegl1 libgl1 libdbus-1-3 libfontconfig1 libfreetype6 \
+            libx11-6 libx11-xcb1 libxext6 libxrender1 libxi6 libsm6 libice6 \
+            libxcb1 libxcb-glx0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 \
+            libxcb-xkb1 libxcb-util1 libxkbcommon0 libxkbcommon-x11-0 \
+            xvfb xauth
+
+      - name: Download Ubuntu 22.04 Linux executable
+        uses: actions/download-artifact@v4
+        with:
+          name: wawictrl-desktop-Linux-${{ github.sha }}
+          path: ./linux-artifact
+
+      - name: Smoke-test same executable on Ubuntu 24.04
+        run: |
+          chmod +x ./linux-artifact/WAWIctrlDesktop
+          xvfb-run -a ./linux-artifact/WAWIctrlDesktop --smoke-test
