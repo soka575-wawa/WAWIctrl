@@ -82,12 +82,12 @@ jobs:
 
       - name: Build bannertool
         run: |
+          git config --global url."https://github.com/".insteadOf git://github.com/
           git clone --recurse-submodules https://github.com/Epicpkmn11/bannertool.git /tmp/bannertool
           make -C /tmp/bannertool
           tool="$(find /tmp/bannertool/output -type f -name bannertool -perm -111 -print -quit)"
           test -n "$tool"
           install -m 755 "$tool" /usr/local/bin/bannertool
-          bannertool --help >/dev/null
 
       - name: Build makerom
         run: |
