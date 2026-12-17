@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: desktop-ci-\${{ github.workflow }}-\${{ github.ref }}
+  group: desktop-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -21,12 +21,12 @@ permissions:
 
 jobs:
   desktop:
-    name: Desktop tests and build (\${{ matrix.os }})
+    name: Desktop tests and build (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-    runs-on: \${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: WAWIctrl-source/desktop
@@ -74,7 +74,7 @@ jobs:
       - name: Upload Windows/Linux executable
         uses: actions/upload-artifact@v4
         with:
-          name: wawictrl-desktop-\${{ runner.os }}-\${{ github.sha }}
+          name: wawictrl-desktop-${{ runner.os }}-${{ github.sha }}
           path: WAWIctrlDesktop*
           if-no-files-found: error
           retention-days: 14
