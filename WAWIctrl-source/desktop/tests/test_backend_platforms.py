@@ -86,7 +86,7 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             try:
                 backend.apply(make_packet(buttons=1))
                 self.assertAlmostEqual(backend.pad.right_stick["x_value_float"], 0.5)
-                self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], 1.0)
+                self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], -1.0)
                 self.assertEqual(backend.pad.left_trigger_value, 128)
                 self.assertEqual(backend.pad.right_trigger_value, 255)
                 self.assertIn(buttons.XUSB_GAMEPAD_A, backend.pad.pressed)
