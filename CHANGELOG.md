@@ -1,5 +1,18 @@
 # Changelog
 
+## Desktop 0.2.0 (development preview)
+
+- Separates Linux right-stick axes from lower trigger axes using the Linux Gamepad Specification; analog pressure and digital L2/R2 states are emitted independently.
+- Displays the PC's active LAN IPv4 interfaces, prioritizes Wi-Fi/Ethernet over VPN adapters, and binds UDP reception to the selected local address so 3DCA acknowledgements return from the configured endpoint.
+- Adds ACK success/error diagnostics while keeping local and remote IP/MAC addresses out of copied diagnostic reports.
+- Fixes label background rendering and keyboard mapping editor sizing; adds live analog/digital trigger mode indicators.
+- Adds a confirmation-based configuration reset that also clears saved profiles, plus GitHub and Instagram links.
+- Hardens settings/profile loading against malformed JSON structures and incomplete saved profiles.
+- Adds one-file PyInstaller builds for Linux and Windows using `bash build.sh` / `build.ps1`, with full instructions in `WAWIctrl-source/desktop/BUILD.txt`.
+- Extends the desktop CI matrix to test both operating systems, including GUI smoke tests and one-file packaging.
+
+The Windows backend is covered by mocked tests and Windows packaging CI; physical XInput/ViGEmBus tests remain pending. The Linux output mapping and 3DS ACK path also require final validation with the user's hardware.
+
 ## Desktop 0.1.0 (development preview)
 
 - Started a Windows/Linux receiver companion in `WAWIctrl-source/desktop`.
