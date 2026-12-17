@@ -139,10 +139,9 @@ The stable GitHub Release is
 [WAWIctrl 1.3](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3),
 at tag `1.3`, on the commit listed above. It contains eight uploaded assets.
 
-The standalone GitHub Desktop assets are named `WAWIctrlLinux` and
-`WAWIctrlWindows.exe`; the combined ZIP and checksum manifest use the build
-names `WAWIctrlDesktop` and `WAWIctrlDesktop.exe`. Extracting the ZIP
-preserves the names expected by the checksum manifest.
+The standalone GitHub Desktop assets, combined ZIP and checksum manifest
+use the same canonical names: `WAWIctrlDesktop` (Linux) and
+`WAWIctrlDesktop.exe` (Windows).
 
 ### Remaining scope
 
