@@ -2,15 +2,15 @@
 
 **Turn a Nintendo 3DS into a configurable wireless controller for Android or a Windows/Linux PC.**
 
-**Current release: 1.3** — Android, Nintendo 3DS, Windows and Linux share this public version number. Platform build metadata: Android versionName 1.3/versionCode 21; 3DS CIA metadata 1.3.0; Desktop package/app version 1.3.
+**Latest published release: 1.2.** The unified **1.3 release candidate** has passed CI, but is not published yet because the Android update APK still needs to be signed with the same private certificate as v1.2. The candidate uses Android versionName 1.3/versionCode 21, 3DS CIA metadata 1.3.0 and Desktop version 1.3.
 
 WAWIctrl sends controller state over a local Wi-Fi network using UDP port **4950**. The Nintendo 3DS is the controller/sender; Android or the desktop application is the receiver.
 
 ## Downloads
 
-Use the [GitHub Releases page](https://github.com/soka575-wawa/WAWIctrl/releases) and choose **WAWIctrl 1.3**.
+The latest public download is [WAWIctrl v1.2](https://github.com/soka575-wawa/WAWIctrl/releases/tag/v1.2). Version 1.3 is still a release candidate; its [CI artifacts](https://github.com/soka575-wawa/WAWIctrl/actions) are temporary test builds, not permanent public releases.
 
-Expected release files:
+Planned files for the 1.3 release:
 
 | Platform | File | Purpose |
 |---|---|---|
@@ -136,7 +136,7 @@ Creates `dist/WAWIctrlDesktop`. PyInstaller output is not a universal static bin
 
 ## CI and known limitations
 
-GitHub Actions verifies Android IME registration, unit tests, lint and APK builds; 3DS protocol tests and CIA/3DSX/SMDH builds; Windows/Linux desktop tests, GUI smoke tests, syntax checks, packaged startup and Ubuntu 22.04-to-24.04 forward compatibility. CI artifacts expire after 14 days; permanent downloads belong in GitHub Releases.
+GitHub Actions has passed Android IME registration, unit tests, lint and APK builds; 3DS protocol tests and CIA/3DSX/SMDH builds; Windows/Linux desktop tests, GUI smoke tests, syntax checks, packaged startup and Ubuntu 22.04-to-24.04 forward compatibility for the 1.3 candidate. CI artifacts expire after 14 days; permanent downloads belong in GitHub Releases.
 
 Android HID requires Shizuku and `/system/bin/hid`; IME compatibility varies by game. 3DS touch has one active point and is not remote Android touch injection. Linux output requires `/dev/uinput`; Windows gamepad mode requires legacy ViGEmBus. UDP is not encrypted/authenticated; use trusted networks. CI cannot guarantee every ROM, game, driver or distro.
 
