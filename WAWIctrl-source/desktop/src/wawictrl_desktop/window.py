@@ -5,8 +5,8 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtCore import QObject, Qt, QTimer, Signal, QUrl
+from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSlider,
@@ -21,6 +21,7 @@ from .diagnostics import Diagnostics
 from .protocol import ControllerPacket
 from .receiver import UdpReceiver
 from .settings import PALETTES, SettingsStore
+from .network import available_ipv4_interfaces
 
 
 TEXT = {
@@ -45,6 +46,11 @@ TEXT = {
         "save": "GUARDAR", "load": "CARGAR", "empty": "Vacío",
         "saved": "Perfil guardado.", "loaded": "Perfil cargado.",
         "settings_title": "Configuración del receptor",
+        "network_ip": "IP DEL PC PARA LA 3DS", "ip_hint": "Selecciona la interfaz y escribe esta IP en la configuración de red de la 3DS.",
+        "no_ip": "No se detectó una IPv4 LAN activa.", "ack_sent": "ACK enviados", "ack_errors": "Errores de ACK",
+        "reset_settings": "RESTABLECER CONFIGURACIÓN", "reset_title": "Restablecer configuración",
+        "reset_confirm": "Se restaurarán los ajustes predeterminados y se borrarán los tres perfiles guardados. ¿Continuar?",
+        "reset_done": "Configuración restablecida.", "github": "GITHUB", "instagram": "INSTAGRAM",
         "language": "Idioma", "theme": "Paleta de colores",
         "deadzone": "Zona muerta", "sensitivity": "Sensibilidad",
         "keyboard_mapping": "ASIGNACIÓN DE TECLAS",
@@ -118,6 +124,11 @@ TEXT = {
         "save": "SAVE", "load": "LOAD", "empty": "Empty",
         "saved": "Profile saved.", "loaded": "Profile loaded.",
         "settings_title": "Receiver configuration",
+        "network_ip": "PC IP FOR THE 3DS", "ip_hint": "Select the network interface and enter this IP in the 3DS network settings.",
+        "no_ip": "No active LAN IPv4 address was found.", "ack_sent": "ACK packets sent", "ack_errors": "ACK errors",
+        "reset_settings": "RESET CONFIGURATION", "reset_title": "Reset configuration",
+        "reset_confirm": "Default settings will be restored and all three saved profiles will be deleted. Continue?",
+        "reset_done": "Configuration restored.", "github": "GITHUB", "instagram": "INSTAGRAM",
         "language": "Language", "theme": "Color palette",
         "deadzone": "Dead zone", "sensitivity": "Sensitivity",
         "keyboard_mapping": "KEY MAPPING",
@@ -218,12 +229,17 @@ class MainWindow(QMainWindow):
         self._mapping_edits: dict[str, QLineEdit] = {}
         self._macro_edits: dict[str, QLineEdit] = {}
         self._status_message = ""
+        self._network_interfaces: list[tuple[str, str]] = []
         self._build_ui()
         self._apply_theme()
+        self._refresh_network_interfaces()
         self.diagnostics.set_backend_status("Backend pendiente de iniciar recepción")
         self._refresh_timer = QTimer(self)
         self._refresh_timer.timeout.connect(self._refresh_live_status)
         self._refresh_timer.start(250)
+        self._network_timer = QTimer(self)
+        self._network_timer.timeout.connect(self._refresh_network_interfaces)
+        self._network_timer.start(5000)
         if self.data.get("autostart", True):
             QTimer.singleShot(400, self.start_receiver)
 
@@ -236,6 +252,7 @@ class MainWindow(QMainWindow):
             self.setWindowIcon(QIcon(str(icon_path)))
 
         root = QWidget()
+        root.setObjectName("AppRoot")
         root_layout = QHBoxLayout(root)
         root_layout.setContentsMargins(16, 16, 16, 16)
         root_layout.setSpacing(16)
@@ -344,6 +361,16 @@ class MainWindow(QMainWindow):
         top_layout.addWidget(self.receiver_button)
         layout.addWidget(top)
 
+        self.ip_card = card(tr(self.data["language"], "network_ip"))
+        self.interface_combo = QComboBox()
+        self.interface_combo.currentIndexChanged.connect(self._interface_changed)
+        self.ip_card.layout().addWidget(self.interface_combo)
+        self.network_hint = QLabel(tr(self.data["language"], "ip_hint"))
+        self.network_hint.setObjectName("Muted")
+        self.network_hint.setWordWrap(True)
+        self.ip_card.layout().addWidget(self.network_hint)
+        layout.addWidget(self.ip_card)
+
         self.connection_card = card(tr(self.data["language"], "network"))
         self.connection_status = QLabel(tr(self.data["language"], "stopped"))
         self.connection_status.setObjectName("ConnectionStatus")
@@ -398,7 +425,9 @@ class MainWindow(QMainWindow):
             tile = QLabel(name)
             tile.setObjectName("InputTile")
             tile.setAlignment(Qt.AlignCenter)
-            tile.setMinimumHeight(42)
+            tile.setMinimumHeight(44)
+            if name in ("L2", "R2"):
+                tile.setMinimumWidth(104)
             grid.addWidget(tile, index // 5, index % 5)
             self.input_tiles[name] = tile
         button_card.layout().addLayout(grid)
@@ -567,6 +596,8 @@ class MainWindow(QMainWindow):
         self.mapping_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.mapping_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         self.mapping_table.verticalHeader().setVisible(False)
+        self.mapping_table.verticalHeader().setDefaultSectionSize(44)
+        self.mapping_table.verticalHeader().setMinimumSectionSize(44)
         self.mapping_table.setSelectionMode(QAbstractItemView.NoSelection)
         self.mapping_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self._rebuild_mapping_table()
@@ -581,6 +612,19 @@ class MainWindow(QMainWindow):
         self.macro_note.setObjectName("Muted")
         self.macro_note.setWordWrap(True)
         layout.addWidget(self.macro_note)
+
+        links_row = QHBoxLayout()
+        self.github_button = QPushButton(tr(self.data["language"], "github"))
+        self.instagram_button = QPushButton(tr(self.data["language"], "instagram"))
+        self.github_button.clicked.connect(lambda: self._open_external_link("https://github.com/soka575-wawa/WAWIctrl"))
+        self.instagram_button.clicked.connect(lambda: self._open_external_link("https://www.instagram.com/_soka575_/"))
+        links_row.addWidget(self.github_button)
+        links_row.addWidget(self.instagram_button)
+        layout.addLayout(links_row)
+
+        self.reset_button = QPushButton(tr(self.data["language"], "reset_settings"))
+        self.reset_button.clicked.connect(self._reset_settings)
+        layout.addWidget(self.reset_button)
         return page
 
     def _rebuild_mapping_table(self) -> None:
@@ -600,8 +644,11 @@ class MainWindow(QMainWindow):
             edit = QLineEdit(str(value))
             edit.setPlaceholderText("NONE")
             edit.setClearButtonEnabled(True)
+            edit.setMinimumHeight(36)
+            edit.setMinimumWidth(150)
             edit.editingFinished.connect(self._save_mapping_edits)
             self.mapping_table.setCellWidget(row, 1, edit)
+            self.mapping_table.setRowHeight(row, 44)
             if control.startswith("M"):
                 self._macro_edits[control] = edit
             else:
@@ -634,8 +681,11 @@ class MainWindow(QMainWindow):
         )
         self.setStyleSheet(f"""
             QWidget {{
-                background: {bg}; color: #f2f4f8;
+                color: #f2f4f8;
                 font-family: "Inter", "Segoe UI", sans-serif; font-size: 13px;
+            }}
+            QMainWindow, QWidget#AppRoot, QStackedWidget {{
+                background-color: {bg};
             }}
             QFrame#Sidebar, QFrame#Header, QFrame#Card {{
                 background: {surface}; border: 1px solid rgba(255,255,255,0.055);
@@ -706,6 +756,11 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(tr(language, "app_title"))
         self.header_subtitle.setText(tr(language, "subtitle"))
         self.port_label.setText(tr(language, "port"))
+        self.ip_card.layout().itemAt(0).widget().setText(tr(language, "network_ip"))
+        self.reset_button.setText(tr(language, "reset_settings"))
+        self.github_button.setText(tr(language, "github"))
+        self.instagram_button.setText(tr(language, "instagram"))
+        self.network_hint.setText(tr(language, "ip_hint"))
         self.receiver_button.setText(tr(language, "stop" if self.receiver.running else "start"))
         snap = self.diagnostics.snapshot()
         self.connection_status.setText(
@@ -791,7 +846,7 @@ class MainWindow(QMainWindow):
         self.data["port"] = int(port)
         self.store.save()
         if self.receiver.running:
-            self.receiver.start(port)
+            self.receiver.start(port, self._selected_bind_address())
 
     def _refresh_backend(self, force: bool = False) -> None:
         with self._backend_lock:
@@ -841,6 +896,89 @@ class MainWindow(QMainWindow):
                 except Exception as error:
                     self.diagnostics.backend_error(str(error))
 
+    def _selected_bind_address(self) -> str:
+        return str(self.interface_combo.currentData() or "0.0.0.0")
+
+    def _refresh_network_interfaces(self) -> None:
+        previous = self._selected_bind_address() if hasattr(self, "interface_combo") else "0.0.0.0"
+        interfaces = available_ipv4_interfaces()
+        self._network_interfaces = interfaces
+        combo = self.interface_combo
+        combo.blockSignals(True)
+        combo.clear()
+        if interfaces:
+            for name, address in interfaces:
+                combo.addItem(f"{name} · {address}", address)
+            addresses = [address for _name, address in interfaces]
+            combo.setCurrentIndex(addresses.index(previous) if previous in addresses else 0)
+        else:
+            combo.addItem("0.0.0.0", "0.0.0.0")
+        combo.blockSignals(False)
+        chosen = self._selected_bind_address()
+        self.network_hint.setText(
+            f"{tr(self.data['language'], 'ip_hint')}  {tr(self.data['language'], 'port')}: "
+            f"{self.port_spin.value()} · IP: {chosen}" if interfaces
+            else tr(self.data['language'], 'no_ip')
+        )
+        if self.receiver.running and chosen != self.receiver.bind_address:
+            self.receiver.start(self.port_spin.value(), chosen)
+            self.diagnostics.event(f"Interfaz de red actualizada: {chosen}")
+
+    def _interface_changed(self, _index: int) -> None:
+        chosen = self._selected_bind_address()
+        self.network_hint.setText(
+            f"{tr(self.data['language'], 'ip_hint')}  {tr(self.data['language'], 'port')}: "
+            f"{self.port_spin.value()} · IP: {chosen}"
+        )
+        if self.receiver.running and chosen != self.receiver.bind_address:
+            self.receiver.start(self.port_spin.value(), chosen)
+            self.diagnostics.event(f"Interfaz seleccionada: {chosen}")
+
+    def _open_external_link(self, url: str) -> None:
+        if not QDesktopServices.openUrl(QUrl(url)):
+            QMessageBox.warning(self, tr(self.data["language"], "error"),
+                                "No se pudo abrir el enlace en el navegador.")
+
+    def _reset_settings(self) -> None:
+        language = self.data["language"]
+        answer = QMessageBox.question(
+            self, tr(language, "reset_title"), tr(language, "reset_confirm"),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        was_running = self.receiver.running
+        if was_running:
+            self.receiver.stop()
+            self._neutralize_backend()
+        self.data = self.store.reset()
+        controls = (
+            (self.port_spin, self.data["port"]),
+            (self.language_combo, 0 if self.data["language"] == "es" else 1),
+            (self.theme_combo, list(self._palette_names).index(self.data["theme"])),
+            (self.mode_combo, 0 if self.data["mode"] == "gamepad" else 1),
+            (self.deadzone_slider, self.data["deadzone"]),
+            (self.sensitivity_slider, self.data["sensitivity"]),
+            (self.auto_start_checkbox, self.data["autostart"]),
+        )
+        for widget, value in controls:
+            widget.blockSignals(True)
+            if isinstance(widget, QCheckBox):
+                widget.setChecked(bool(value))
+            elif isinstance(widget, (QSlider, QSpinBox)):
+                widget.setValue(int(value))
+            else:
+                widget.setCurrentIndex(int(value))
+            widget.blockSignals(False)
+        self._rebuild_mapping_table()
+        self._refresh_language()
+        if was_running:
+            self.start_receiver()
+        else:
+            self._refresh_backend()
+        QMessageBox.information(self, tr(self.data["language"], "settings"),
+                                tr(self.data["language"], "reset_done"))
+
     def _toggle_receiver(self) -> None:
         if self.receiver.running:
             self.stop_receiver()
@@ -852,7 +990,7 @@ class MainWindow(QMainWindow):
             port = self.port_spin.value()
             self.data["port"] = port
             self.store.save()
-            self.receiver.start(port)
+            self.receiver.start(port, self._selected_bind_address())
             self._refresh_backend(force=True)
             self.receiver_button.setText(tr(self.data["language"], "stop"))
         except Exception as error:
@@ -882,8 +1020,23 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "input_tiles"):
             return
         for name, tile in self.input_tiles.items():
+            tile.setText(name)
             if packet is None:
                 pressed = False
+            elif name in ("L2", "R2"):
+                if name == "L2":
+                    digital, trigger_pressed, pressure = (
+                        packet.left_trigger_digital, packet.left_trigger_pressed, packet.left_trigger
+                    )
+                else:
+                    digital, trigger_pressed, pressure = (
+                        packet.right_trigger_digital, packet.right_trigger_pressed, packet.right_trigger
+                    )
+                pressed = trigger_pressed if digital else pressure > 0
+                tile.setText(
+                    f"{name} [DIG {'ON' if trigger_pressed else 'OFF'}]"
+                    if digital else f"{name} [ANA {pressure:03d}]"
+                )
             elif name in ("M1", "M2", "M3", "M4"):
                 pressed = packet.macro_pressed(int(name[1]) - 1)
             elif name == "L2":
@@ -940,6 +1093,7 @@ class MainWindow(QMainWindow):
             )
             lines = [
                 f"{tr(language, 'diag_udp')}: {tr(language, 'diag_listening') if snap['listening'] else tr(language, 'diag_stopped')} · {tr(language, 'port')} {snap['port']}",
+                f"{tr(language, 'ack_sent')}: {snap['ack_sent_packets']} · {tr(language, 'ack_errors')}: {snap['ack_errors']}",
                 f"{tr(language, 'diag_connection')}: {connection_state}",
                 f"{tr(language, 'diag_process')}: PID {snap['process_id']} · {snap['process_uptime_seconds']} {tr(language, 'diag_seconds')}",
                 f"{tr(language, 'diag_socket')}: {snap['socket_uptime_seconds'] if snap['socket_uptime_seconds'] is not None else '—'} {tr(language, 'diag_seconds')} · {tr(language, 'diag_socket_binds')}: {snap['socket_binds']} / {snap['socket_reopens']}",
@@ -994,6 +1148,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         try:
             self._refresh_timer.stop()
+            self._network_timer.stop()
             self.receiver.stop()
             self._neutralize_backend()
             with self._backend_lock:

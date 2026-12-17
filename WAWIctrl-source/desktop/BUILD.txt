@@ -1,0 +1,61 @@
+WAWIctrl DESKTOP - BUILD INSTRUCTIONS
+=====================================
+
+The scripts create ONE executable for the operating system used to build it.
+Build Linux on Linux and Windows on Windows.
+
+LINUX (Linux Mint / Ubuntu)
+---------------------------
+
+Install the one-time system prerequisites:
+
+    sudo apt update
+    sudo apt install -y python3 python3-venv python3-dev build-essential
+
+From this folder, run:
+
+    bash build.sh
+
+Output:
+
+    dist/WAWIctrlDesktop
+
+Copy that single executable to another compatible Linux computer. Make it
+executable with chmod +x WAWIctrlDesktop if needed. The target still requires
+permission to access /dev/uinput for virtual gamepad and keyboard output.
+
+WINDOWS 10 / 11 (PowerShell)
+----------------------------
+
+Install Python 3.10 or newer with the Python launcher (py). From this folder:
+
+    .\build.ps1
+
+Output:
+
+    dist\WAWIctrlDesktop.exe
+
+Copy that single .exe to another compatible Windows computer. Windows gamepad
+output still requires a separate ViGEmBus installation; the driver is not
+bundled. Keyboard output uses the Windows SendInput API and does not require
+ViGEmBus.
+
+WHAT THE SCRIPTS DO
+-------------------
+
+- Create a local .build-venv if it does not exist.
+- Install/update the app dependencies and PyInstaller.
+- Package Python, Qt and the WAWIctrl icon into one executable.
+- Remove old build/dist files before rebuilding.
+
+The first build requires internet access to download packages. Later builds
+reuse the local build environment.
+
+IMPORTANT
+---------
+
+The executable is a single file, but it is not a universal static binary:
+Linux still needs compatible system libraries. Linux gamepad/keyboard output
+needs /dev/uinput access. Windows gamepad output needs the separately
+installed ViGEmBus driver. Build/CI checks do not replace real controller
+tests on each operating system.

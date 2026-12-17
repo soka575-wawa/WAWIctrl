@@ -1,0 +1,125 @@
+import sys
+import types
+import unittest
+from unittest.mock import patch
+from wawictrl_desktop.backends import LinuxGamepadBackend, WindowsGamepadBackend, normalize_axis
+from wawictrl_desktop.protocol import ControllerPacket
+
+
+def packet(**kwargs):
+    values = dict(sequence=1, buttons=0, circle_x=0, circle_y=0,
+                  touching=False, touch_x=0, touch_y=0, protocol_version=2)
+    values.update(kwargs)
+    return ControllerPacket(**values)
+
+
+class FakeAbsInfo:
+    def __init__(self, value, min, max, fuzz, flat, resolution):
+        self.value, self.min, self.max = value, min, max
+        self.fuzz, self.flat, self.resolution = fuzz, flat, resolution
+
+
+class FakeUInput:
+    instance = None
+    def __init__(self, events, **kwargs):
+        self.events, self.kwargs, self.writes, self.syn_count = events, kwargs, [], 0
+        FakeUInput.instance = self
+    def write(self, event_type, code, value):
+        self.writes.append((event_type, code, value))
+    def syn(self):
+        self.syn_count += 1
+    def close(self):
+        pass
+
+
+def fake_ecodes():
+    values = {
+        "EV_KEY": 1, "EV_ABS": 3,
+        "BTN_SOUTH": 304, "BTN_EAST": 305, "BTN_WEST": 306, "BTN_NORTH": 307,
+        "BTN_TL": 310, "BTN_TR": 311, "BTN_START": 315, "BTN_SELECT": 314,
+        "BTN_DPAD_UP": 544, "BTN_DPAD_DOWN": 545, "BTN_DPAD_LEFT": 546, "BTN_DPAD_RIGHT": 547,
+        "BTN_THUMBL": 317, "BTN_THUMBR": 318, "BTN_TL2": 312, "BTN_TR2": 313,
+        "ABS_X": 0, "ABS_Y": 1, "ABS_Z": 2, "ABS_RX": 3, "ABS_RY": 4, "ABS_RZ": 5,
+        "ABS_HAT2X": 10, "ABS_HAT2Y": 11,
+    }
+    return types.SimpleNamespace(**values)
+
+
+class LinuxGamepadBackendTests(unittest.TestCase):
+    def setUp(self):
+        self.ec = fake_ecodes()
+        self.patch = patch.dict(sys.modules, {"evdev": types.SimpleNamespace(
+            AbsInfo=FakeAbsInfo, UInput=FakeUInput, ecodes=self.ec)})
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+        self.backend = LinuxGamepadBackend(deadzone=0, sensitivity=100)
+        self.device = FakeUInput.instance
+
+    def tearDown(self):
+        self.backend.close()
+
+    def test_capabilities_follow_linux_gamepad_spec(self):
+        axes = dict(self.device.events[self.ec.EV_ABS])
+        for code in (self.ec.ABS_X, self.ec.ABS_Y, self.ec.ABS_RX, self.ec.ABS_RY,
+                     self.ec.ABS_HAT2X, self.ec.ABS_HAT2Y):
+            self.assertIn(code, axes)
+        self.assertNotIn(self.ec.ABS_Z, axes)
+        self.assertNotIn(self.ec.ABS_RZ, axes)
+        self.assertEqual((0, 255), (axes[self.ec.ABS_HAT2Y].min, axes[self.ec.ABS_HAT2Y].max))
+
+    def test_right_stick_and_analog_triggers_are_separate(self):
+        self.backend.apply(packet(right_stick_x=78, right_stick_y=-156,
+                                  left_trigger=96, right_trigger=213))
+        values = {code: value for typ, code, value in self.device.writes if typ == self.ec.EV_ABS}
+        self.assertEqual(round(normalize_axis(78, 0, 100) * 32767), values[self.ec.ABS_RX])
+        self.assertEqual(32767, values[self.ec.ABS_RY])
+        self.assertEqual(96, values[self.ec.ABS_HAT2Y])
+        self.assertEqual(213, values[self.ec.ABS_HAT2X])
+        self.assertNotIn(self.ec.ABS_Z, values)
+        self.assertNotIn(self.ec.ABS_RZ, values)
+
+    def test_digital_triggers_are_independent_buttons(self):
+        self.backend.apply(packet(left_trigger_digital=True, left_trigger_pressed=True,
+                                  right_trigger_digital=True, right_trigger_pressed=False))
+        self.assertIn((self.ec.EV_KEY, self.ec.BTN_TL2, 1), self.device.writes)
+        self.assertNotIn((self.ec.EV_KEY, self.ec.BTN_TR2, 1), self.device.writes)
+        self.backend.apply(packet(left_trigger_digital=True, left_trigger_pressed=False))
+        self.assertIn((self.ec.EV_KEY, self.ec.BTN_TL2, 0), self.device.writes)
+
+
+class FakeXboxPad:
+    def __init__(self): self.calls = []
+    def reset(self): self.calls.append(("reset",))
+    def update(self): self.calls.append(("update",))
+    def press_button(self, **kw): self.calls.append(("press_button", kw))
+    def release_button(self, **kw): self.calls.append(("release_button", kw))
+    def left_joystick_float(self, **kw): self.calls.append(("left_joystick_float", kw))
+    def right_joystick_float(self, **kw): self.calls.append(("right_joystick_float", kw))
+    def left_trigger(self, **kw): self.calls.append(("left_trigger", kw))
+    def right_trigger(self, **kw): self.calls.append(("right_trigger", kw))
+
+
+class WindowsGamepadBackendTests(unittest.TestCase):
+    def test_windows_mapping_arguments_with_mocked_vgamepad(self):
+        names = ("A B X Y LEFT_SHOULDER RIGHT_SHOULDER START BACK DPAD_UP DPAD_DOWN "
+                 "DPAD_LEFT DPAD_RIGHT LEFT_THUMB RIGHT_THUMB").split()
+        buttons = types.SimpleNamespace(**{
+            "XUSB_GAMEPAD_" + name: i for i, name in enumerate(names)
+        })
+        fake = types.SimpleNamespace(XUSB_BUTTON=buttons, VX360Gamepad=FakeXboxPad)
+        with patch.dict(sys.modules, {"vgamepad": fake}):
+            backend = WindowsGamepadBackend(deadzone=0, sensitivity=100)
+            backend.apply(packet(right_stick_x=156, right_stick_y=-78,
+                                  left_trigger_digital=True, left_trigger_pressed=True,
+                                  right_trigger=124))
+            calls = backend.pad.calls
+            right = next(args for name, args in calls if name == "right_joystick_float")
+            self.assertEqual(1.0, right["x_value_float"])
+            self.assertAlmostEqual(normalize_axis(78, 0, 100), right["y_value_float"])
+            self.assertIn(("left_trigger", {"value": 255}), calls)
+            self.assertIn(("right_trigger", {"value": 124}), calls)
+            backend.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
