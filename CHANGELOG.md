@@ -1,5 +1,13 @@
 # Changelog
 
+## Desktop 0.1.0 (development preview)
+
+- Started a Windows/Linux receiver companion in `WAWIctrl-source/desktop`.
+- Reuses the existing 3DCP v1/v2 protocol, 3DCA v1 acknowledgement, sequence/session handling and WAWIctrl 3DS icon.
+- Adds initial virtual gamepad backends (Linux uinput; Windows vgamepad/ViGEmBus), keyboard output, M1–M4 macro shortcuts, three local profiles, Spanish/English, five Android-matched palettes and live diagnostics.
+- This is a development preview; native output drivers and real hardware still need validation on Windows and Linux.
+
+
 ## 1.3.1 (testing build)
 
 - Android: moved UDP socket ownership to a sticky foreground service so reception can survive Activity destruction and be restored after service recreation.
