@@ -52,13 +52,28 @@ internal object ControllerDiagnostics {
         val recentEvents: List<String>
     )
 
+    /**
+     * Android uses elapsedRealtime; JVM unit tests fall back to the JVM monotonic clock.
+     */
+    private fun elapsedRealtimeMs(): Long = try {
+        SystemClock.elapsedRealtime()
+    } catch (_: RuntimeException) {
+        System.nanoTime() / 1_000_000L
+    }
+
+    private fun currentProcessId(): Int = try {
+        Process.myPid()
+    } catch (_: RuntimeException) {
+        -1
+    }
+
     private const val CONNECTION_TIMEOUT_MS = 1_800L
     private const val RATE_WINDOW_MS = 1_000L
     private const val MAX_INTERVAL_SAMPLES = 64
     private const val MAX_EVENTS = 12
 
     private val lock = Any()
-    private val processStartedAtMs = SystemClock.elapsedRealtime()
+    private val processStartedAtMs = elapsedRealtimeMs()
     private val packetTimes = ArrayDeque<Long>()
     private val intervalSamples = ArrayDeque<Long>()
     private val eventHistory = ArrayDeque<String>()
@@ -99,7 +114,7 @@ internal object ControllerDiagnostics {
     private var lastNetworkEvent: String? = null
 
     private fun addEventLocked(message: String) {
-        val seconds = ((SystemClock.elapsedRealtime() - processStartedAtMs) / 1_000L).coerceAtLeast(0L)
+        val seconds = ((elapsedRealtimeMs() - processStartedAtMs) / 1_000L).coerceAtLeast(0L)
         eventHistory.addLast("+${seconds}s ${message.take(180)}")
         while (eventHistory.size > MAX_EVENTS) eventHistory.removeFirst()
     }
@@ -110,7 +125,7 @@ internal object ControllerDiagnostics {
 
     fun serviceStarted(port: Int, reason: String) = synchronized(lock) {
         serviceRunning = true
-        serviceStartedAtMs = SystemClock.elapsedRealtime()
+        serviceStartedAtMs = elapsedRealtimeMs()
         receiverPort = port
         addEventLocked("Servicio en primer plano iniciado: puerto UDP $port ($reason)")
     }
@@ -124,7 +139,7 @@ internal object ControllerDiagnostics {
     fun receiverStarted(port: Int) = synchronized(lock) {
         receiverListening = false
         receiverPort = port
-        receiverStartedAtMs = SystemClock.elapsedRealtime()
+        receiverStartedAtMs = elapsedRealtimeMs()
         lastReceiverError = null
         lastPacketAtMs = 0L
         previousSequence = null
@@ -155,7 +170,7 @@ internal object ControllerDiagnostics {
         receiverListening = false
         lastReceiverError = message.take(240)
         lastSocketError = message.take(240)
-        lastSocketErrorAtMs = SystemClock.elapsedRealtime()
+        lastSocketErrorAtMs = elapsedRealtimeMs()
         addEventLocked("Error de socket: $message")
     }
 
@@ -289,7 +304,7 @@ internal object ControllerDiagnostics {
             serviceUptimeMs = if (serviceRunning) (nowMs - serviceStartedAtMs).coerceAtLeast(0L) else null,
             receiverUptimeMs = if (receiverStartedAtMs > 0L) (nowMs - receiverStartedAtMs).coerceAtLeast(0L) else null,
             processUptimeMs = (nowMs - processStartedAtMs).coerceAtLeast(0L),
-            processId = Process.myPid(),
+            processId = currentProcessId(),
             socketBindCount = socketBindCount,
             socketReopenCount = socketReopenCount,
             socketRetryCount = socketRetryCount,
