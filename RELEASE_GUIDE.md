@@ -92,4 +92,4 @@ Generate `SHA256SUMS.txt` using `sha256sum` after assembling the files. Checksum
 
 Only the Android APK is application-signed, and it must match v1.2's certificate. The Windows EXE is not Authenticode-signed, Linux has no publisher signature, and 3DS homebrew packages are not Nintendo-authorized signed content. Never claim otherwise.
 
-Published release: [WAWIctrl 1.3](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3). The attached release files are already available there. The standalone Desktop assets are uploaded as `WAWIctrlLinux` and `WAWIctrlWindows.exe`, while the combined ZIP retains the build names `WAWIctrlDesktop` and `WAWIctrlDesktop.exe` used by the checksum manifest. Downloading and extracting the ZIP is the recommended verification path.
+Published release: [WAWIctrl 1.3](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3). The attached release files are already available there. The standalone Desktop assets, combined ZIP and checksum manifest use the canonical build names `WAWIctrlDesktop` (Linux) and `WAWIctrlDesktop.exe` (Windows). Downloading and extracting the ZIP is the recommended verification path.
