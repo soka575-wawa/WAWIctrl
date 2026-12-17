@@ -8,7 +8,7 @@ from typing import Any
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSlider,
     QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
     QHeaderView, QAbstractItemView, QSizePolicy, QSpacerItem, QGroupBox,
@@ -66,6 +66,22 @@ TEXT = {
         "gamepad_note": "Windows requiere ViGEmBus (controlador retirado del mantenimiento upstream). Linux crea un dispositivo virtual con /dev/uinput.",
         "privacy": "El informe técnico omite direcciones IP y MAC.",
         "mode_changed": "Modo de salida cambiado.",
+        "touching": "TOCANDO",
+        "diag_udp": "Receptor UDP",
+        "diag_connection": "Conexión 3DS",
+        "diag_process": "Proceso",
+        "diag_socket": "Socket",
+        "diag_retries": "Reintentos UDP",
+        "diag_packets": "Paquetes válidos / inválidos / antiguos",
+        "diag_loss": "Pérdida estimada",
+        "diag_rate": "Frecuencia",
+        "diag_sequence": "Última secuencia",
+        "diag_state": "Cambios de estado / keepalive",
+        "diag_socket_error": "Último error de socket",
+        "diag_ack_error": "Último error de ACK",
+        "diag_output": "Modo / backend",
+        "diag_output_error": "Último error de salida",
+        "none": "ninguno",
         "service_error": "No se pudo iniciar el backend de entrada",
         "close_error": "No se pudo cerrar el dispositivo virtual correctamente.",
         "about": "WAWIctrl Desktop recibe el protocolo 3DCP de WAWIctrl for 3DS y crea un mando virtual o eventos de teclado.",
@@ -112,6 +128,22 @@ TEXT = {
         "gamepad_note": "Windows requires ViGEmBus (the upstream driver is retired). Linux creates a virtual device through /dev/uinput.",
         "privacy": "The technical report omits IP and MAC addresses.",
         "mode_changed": "Output mode changed.",
+        "touching": "TOUCHING",
+        "diag_udp": "UDP receiver",
+        "diag_connection": "3DS connection",
+        "diag_process": "Process",
+        "diag_socket": "Socket",
+        "diag_retries": "UDP retries",
+        "diag_packets": "Valid / invalid / stale packets",
+        "diag_loss": "Estimated loss",
+        "diag_rate": "Rate",
+        "diag_sequence": "Last sequence",
+        "diag_state": "State changes / keepalives",
+        "diag_socket_error": "Last socket error",
+        "diag_ack_error": "Last ACK error",
+        "diag_output": "Mode / backend",
+        "diag_output_error": "Last output error",
+        "none": "none",
         "service_error": "Could not start the input backend",
         "close_error": "Could not close the virtual device cleanly.",
         "about": "WAWIctrl Desktop receives the 3DCP protocol from WAWIctrl for 3DS and creates a virtual gamepad or keyboard events.",
@@ -245,6 +277,7 @@ class MainWindow(QMainWindow):
         title_group.addWidget(title)
         subtitle = QLabel(tr(self.data["language"], "subtitle"))
         subtitle.setObjectName("Muted")
+        self.header_subtitle = subtitle
         title_group.addWidget(subtitle)
         header_layout.addLayout(title_group)
         header_layout.addItem(QSpacerItem(1, 1, QSizePolicy.Expanding, QSizePolicy.Minimum))
@@ -316,6 +349,7 @@ class MainWindow(QMainWindow):
         note = QLabel(tr(self.data["language"], "gamepad_note"))
         note.setObjectName("Muted")
         note.setWordWrap(True)
+        self.gamepad_note = note
         layout.addWidget(note)
         layout.addStretch(1)
         return page
@@ -327,6 +361,7 @@ class MainWindow(QMainWindow):
         layout.setSpacing(12)
 
         button_card = card(tr(self.data["language"], "buttons"))
+        self.input_card = button_card
         grid = QGridLayout()
         self.input_tiles: dict[str, QLabel] = {}
         controls = [
@@ -373,10 +408,12 @@ class MainWindow(QMainWindow):
         layout.setSpacing(12)
         title = QLabel(tr(self.data["language"], "profiles_title"))
         title.setObjectName("SectionTitle")
+        self.profile_title = title
         layout.addWidget(title)
         desc = QLabel(tr(self.data["language"], "profile_desc"))
         desc.setObjectName("Muted")
         desc.setWordWrap(True)
+        self.profile_desc = desc
         layout.addWidget(desc)
         self.profile_cards: list[tuple[QLabel, QPushButton, QPushButton]] = []
         for slot in (1, 2, 3):
@@ -406,6 +443,7 @@ class MainWindow(QMainWindow):
         title = QLabel(tr(self.data["language"], "diagnostic_intro"))
         title.setObjectName("Muted")
         title.setWordWrap(True)
+        self.diagnostic_intro = title
         layout.addWidget(title)
         self.diagnostics_text = QLabel("—")
         self.diagnostics_text.setObjectName("DiagnosticText")
@@ -416,9 +454,11 @@ class MainWindow(QMainWindow):
         copy_button = QPushButton(tr(self.data["language"], "report"))
         copy_button.setObjectName("PrimaryButton")
         copy_button.clicked.connect(self._copy_report)
+        self.copy_button = copy_button
         layout.addWidget(copy_button)
         privacy = QLabel(tr(self.data["language"], "privacy"))
         privacy.setObjectName("Muted")
+        self.privacy_note = privacy
         layout.addWidget(privacy)
         return page
 
@@ -439,12 +479,23 @@ class MainWindow(QMainWindow):
         self.language_combo.setCurrentIndex(0 if self.data["language"] == "es" else 1)
         self.language_combo.currentIndexChanged.connect(self._language_changed)
         form.addRow(tr(self.data["language"], "language"), self.language_combo)
+        self.language_form_label = form.labelForField(self.language_combo)
 
         self.theme_combo = QComboBox()
-        self.theme_combo.addItems(list(PALETTES))
-        self.theme_combo.setCurrentText(self.data["theme"])
+        self._palette_names = {
+            "Violeta": ("Violeta", "Violet"),
+            "Azul": ("Azul", "Blue"),
+            "Esmeralda": ("Esmeralda", "Emerald"),
+            "Ámbar": ("Ámbar", "Amber"),
+            "Rosa": ("Rosa", "Pink"),
+        }
+        for key, labels in self._palette_names.items():
+            self.theme_combo.addItem(labels[0] if self.data["language"] == "es" else labels[1])
+        current_theme = self.data["theme"]
+        self.theme_combo.setCurrentIndex(list(self._palette_names).index(current_theme))
         self.theme_combo.currentTextChanged.connect(self._theme_changed)
         form.addRow(tr(self.data["language"], "theme"), self.theme_combo)
+        self.theme_form_label = form.labelForField(self.theme_combo)
 
         self.mode_combo = QComboBox()
         self.mode_combo.addItem(tr(self.data["language"], "gamepad"), "gamepad")
@@ -452,6 +503,7 @@ class MainWindow(QMainWindow):
         self.mode_combo.setCurrentIndex(0 if self.data["mode"] == "gamepad" else 1)
         self.mode_combo.currentIndexChanged.connect(self._mode_changed)
         form.addRow(tr(self.data["language"], "mode"), self.mode_combo)
+        self.mode_form_label = form.labelForField(self.mode_combo)
 
         self.deadzone_slider = QSlider(Qt.Horizontal)
         self.deadzone_slider.setRange(0, 50)
@@ -462,6 +514,7 @@ class MainWindow(QMainWindow):
         deadzone_row.addWidget(self.deadzone_value)
         self.deadzone_slider.valueChanged.connect(lambda v: self._tuning_changed("deadzone", v, self.deadzone_value))
         form.addRow(tr(self.data["language"], "deadzone"), deadzone_row)
+        self.deadzone_form_label = form.labelForField(deadzone_row)
 
         self.sensitivity_slider = QSlider(Qt.Horizontal)
         self.sensitivity_slider.setRange(50, 150)
@@ -472,6 +525,12 @@ class MainWindow(QMainWindow):
         sensitivity_row.addWidget(self.sensitivity_value)
         self.sensitivity_slider.valueChanged.connect(lambda v: self._tuning_changed("sensitivity", v, self.sensitivity_value))
         form.addRow(tr(self.data["language"], "sensitivity"), sensitivity_row)
+        self.sensitivity_form_label = form.labelForField(sensitivity_row)
+
+        self.auto_start_checkbox = QCheckBox(tr(self.data["language"], "auto_start"))
+        self.auto_start_checkbox.setChecked(bool(self.data.get("autostart", True)))
+        self.auto_start_checkbox.toggled.connect(self._autostart_changed)
+        form.addRow(self.auto_start_checkbox)
         layout.addWidget(form_card)
 
         self.mapping_table = QTableWidget()
@@ -620,19 +679,70 @@ class MainWindow(QMainWindow):
         for index, key in enumerate(self.page_names):
             self.nav_buttons[index].setText(tr(language, key))
         self.setWindowTitle(tr(language, "app_title"))
+        self.header_subtitle.setText(tr(language, "subtitle"))
         self.port_label.setText(tr(language, "port"))
         self.receiver_button.setText(tr(language, "stop" if self.receiver.running else "start"))
+        self.connection_status.setText(
+            tr(language, "connected" if self.diagnostics.snapshot()["connected"] else
+               "waiting" if self.receiver.running else "stopped")
+        )
         self.connection_card.layout().itemAt(0).widget().setText(tr(language, "network"))
-        self.backend_status.setText(self.diagnostics.snapshot()["backend_status"])
-        self.diagnostics_text.setText(tr(language, "diagnostic_intro"))
+        self.gamepad_note.setText(tr(language, "gamepad_note"))
+        self.input_card.layout().itemAt(0).widget().setText(tr(language, "buttons"))
+        self.circle_card.layout().itemAt(0).widget().setText(tr(language, "circle"))
+        self.right_card.layout().itemAt(0).widget().setText(tr(language, "right_stick"))
+        self.touch_card.layout().itemAt(0).widget().setText(tr(language, "touch"))
+        self.touch_value.setText(
+            tr(language, "no_touch") if not self._latest_packet or not self._latest_packet.touching
+            else f"{tr(language, 'touching')} · X: {self._latest_packet.touch_x}  Y: {self._latest_packet.touch_y}"
+        )
+        self.profile_title.setText(tr(language, "profiles_title"))
+        self.profile_desc.setText(tr(language, "profile_desc"))
+        for slot, (label, save_button, load_button) in enumerate(self.profile_cards, start=1):
+            saved = bool(self.data["profiles"].get(str(slot)))
+            label.setText(
+                (f"Perfil {slot}" if language == "es" else f"Profile {slot}")
+                + ((" · guardado" if language == "es" else " · saved") if saved else "")
+            )
+            save_button.setText(tr(language, "save"))
+            load_button.setText(tr(language, "load"))
+        self.diagnostic_intro.setText(tr(language, "diagnostic_intro"))
+        self.copy_button.setText(tr(language, "report"))
+        self.privacy_note.setText(tr(language, "privacy"))
+        self.language_form_label.setText(tr(language, "language"))
+        self.theme_form_label.setText(tr(language, "theme"))
+        self.mode_form_label.setText(tr(language, "mode"))
+        self.deadzone_form_label.setText(tr(language, "deadzone"))
+        self.sensitivity_form_label.setText(tr(language, "sensitivity"))
+        self.auto_start_checkbox.setText(tr(language, "auto_start"))
+        self.mode_combo.blockSignals(True)
+        self.mode_combo.setItemText(0, tr(language, "gamepad"))
+        self.mode_combo.setItemText(1, tr(language, "keyboard"))
+        self.mode_combo.blockSignals(False)
+        for index, (es_name, en_name) in enumerate(self._palette_names.values()):
+            self.theme_combo.setItemText(index, es_name if language == "es" else en_name)
+        self.theme_combo.blockSignals(True)
+        self.theme_combo.setCurrentIndex(list(self._palette_names).index(self.data["theme"]))
+        self.theme_combo.blockSignals(False)
+        self.mapping_table.setHorizontalHeaderLabels([
+            tr(language, "control"), tr(language, "key")
+        ])
+        self.mapping_hint.setText(tr(language, "mapping_hint"))
+        self.macro_note.setText(tr(language, "macro_note"))
         self._rebuild_mapping_table()
         self._apply_theme()
         self._refresh_live_status()
 
     def _theme_changed(self, theme: str) -> None:
-        self.data["theme"] = theme
+        chosen = self.theme_combo.currentText()
+        english_names = {"Violet": "Violeta", "Blue": "Azul", "Emerald": "Esmeralda", "Amber": "Ámbar", "Pink": "Rosa"}
+        self.data["theme"] = english_names.get(chosen, chosen)
         self.store.save()
         self._apply_theme()
+
+    def _autostart_changed(self, enabled: bool) -> None:
+        self.data["autostart"] = bool(enabled)
+        self.store.save()
 
     def _mode_changed(self) -> None:
         self.data["mode"] = self.mode_combo.currentData()
@@ -731,7 +841,7 @@ class MainWindow(QMainWindow):
         self.circle_value.setText(f"X: {packet.circle_x:4d}     Y: {packet.circle_y:4d}")
         self.right_value.setText(f"X: {packet.right_stick_x:4d}     Y: {packet.right_stick_y:4d}")
         self.touch_value.setText(
-            f"TOCANDO · X: {packet.touch_x}  Y: {packet.touch_y}"
+            f"{tr(self.data['language'], 'touching')} · X: {packet.touch_x}  Y: {packet.touch_y}"
             if packet.touching else tr(self.data["language"], "no_touch")
         )
 
