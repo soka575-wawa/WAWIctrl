@@ -83,6 +83,11 @@ class LinuxGamepadBackendTests(unittest.TestCase):
                                   right_trigger_digital=True, right_trigger_pressed=False))
         self.assertIn((self.ec.EV_KEY, self.ec.BTN_TL2, 1), self.device.writes)
         self.assertNotIn((self.ec.EV_KEY, self.ec.BTN_TR2, 1), self.device.writes)
+        digital_axes = {
+            code: value for typ, code, value in self.device.writes if typ == self.ec.EV_ABS
+        }
+        self.assertEqual(0, digital_axes[self.ec.ABS_HAT2Y])
+        self.assertEqual(0, digital_axes[self.ec.ABS_HAT2X])
         self.backend.apply(packet(left_trigger_digital=True, left_trigger_pressed=False))
         self.assertIn((self.ec.EV_KEY, self.ec.BTN_TL2, 0), self.device.writes)
 

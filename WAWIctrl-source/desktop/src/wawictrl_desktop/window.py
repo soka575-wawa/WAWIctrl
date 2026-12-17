@@ -760,7 +760,11 @@ class MainWindow(QMainWindow):
         self.reset_button.setText(tr(language, "reset_settings"))
         self.github_button.setText(tr(language, "github"))
         self.instagram_button.setText(tr(language, "instagram"))
-        self.network_hint.setText(tr(language, "ip_hint"))
+        self.network_hint.setText(
+            f"{tr(language, 'ip_hint')}  {tr(language, 'port')}: {self.port_spin.value()} · "
+            f"IP: {self._selected_bind_address()}" if self._network_interfaces
+            else tr(language, "no_ip")
+        )
         self.receiver_button.setText(tr(language, "stop" if self.receiver.running else "start"))
         snap = self.diagnostics.snapshot()
         self.connection_status.setText(

@@ -181,8 +181,9 @@ class LinuxGamepadBackend:
         if self._closed:
             return
         pressed = {self._buttons[bit] for bit in range(14) if packet.pressed(bit)}
-        left_trigger = _digital_trigger(packet, left=True)
-        right_trigger = _digital_trigger(packet, left=False)
+        # In digital mode publish only BTN_TL2/TR2; keep analog trigger axes neutral.
+        left_trigger = 0 if packet.left_trigger_digital else packet.left_trigger
+        right_trigger = 0 if packet.right_trigger_digital else packet.right_trigger
         if packet.left_trigger_digital and packet.left_trigger_pressed:
             pressed.add(self._trigger_buttons["left"])
         if packet.right_trigger_digital and packet.right_trigger_pressed:
