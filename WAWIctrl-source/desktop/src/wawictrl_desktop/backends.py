@@ -294,6 +294,10 @@ class KeyboardBackend:
             _anonymous_ = ("u",)
             _fields_ = [("type", wintypes.DWORD), ("u", INPUT_UNION)]
 
+        self._user32.SendInput.argtypes = (
+            wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int
+        )
+        self._user32.SendInput.restype = wintypes.UINT
         self._KEYBDINPUT = KEYBDINPUT
         self._INPUT = INPUT
         self._INPUT_KEYBOARD = 1

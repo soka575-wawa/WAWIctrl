@@ -48,7 +48,7 @@ class GuiSmokeTests(unittest.TestCase):
                 self.assertEqual(view.theme_form_label.text(), "Paleta de colores")
             finally:
                 view.close()
-                cls.app.processEvents()
+                self.app.processEvents()
 
 
 if __name__ == "__main__":
