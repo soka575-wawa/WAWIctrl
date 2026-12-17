@@ -1,70 +1,115 @@
-name: CI
+name: Platform CI
 
 on:
   push:
-    branches: [main, "workbench/**"]
+    branches: [main, development]
   pull_request:
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: platform-ci-\${{ github.workflow }}-\${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  python-tests:
-    name: 3DS diagnostic protocol tests
+  android:
+    name: Android tests, lint and APKs
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
         uses: actions/checkout@v7
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.x"
-      - name: Run Python tests
-        working-directory: WAWIctrl-source/3ds
-        run: python -m unittest discover -s tests -v
-      - name: Check Python syntax
-        working-directory: WAWIctrl-source/3ds
-        run: python -m py_compile tools/udp_receiver.py tests/test_udp_receiver.py
 
-  android-tests:
-    name: Android unit tests and debug build
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v7
       - name: Verify Android input method registration
         working-directory: WAWIctrl-source/android
         run: python3 scripts/verify_ime_manifest.py
+
       - name: Set up JDK
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
+
       - name: Install Android SDK packages
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
       - name: Run Android unit tests
         working-directory: WAWIctrl-source/android
         run: ./gradlew testDebugUnitTest --no-daemon
+
       - name: Run Android lint
         working-directory: WAWIctrl-source/android
         run: ./gradlew lintDebug --no-daemon
-      - name: Build debug APK
+
+      - name: Build installable debug APK
         working-directory: WAWIctrl-source/android
         run: ./gradlew assembleDebug --no-daemon
-      - name: Build release variant (unsigned)
+
+      - name: Build unsigned release APK
         working-directory: WAWIctrl-source/android
         run: ./gradlew assembleRelease --no-daemon
-      - name: Upload debug APK for device testing
+
+      - name: Upload Android APKs
         uses: actions/upload-artifact@v4
         with:
-          name: wawictrl-shizuku-fallback-debug
-          path: WAWIctrl-source/android/app/build/outputs/apk/debug/app-debug.apk
+          name: wawictrl-android-apks-\${{ github.sha }}
+          path: |
+            WAWIctrl-source/android/app/build/outputs/apk/debug/*.apk
+            WAWIctrl-source/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
+
+  nintendo-3ds:
+    name: Nintendo 3DS tests and native builds
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitarm:latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Run UDP diagnostic protocol tests
+        working-directory: WAWIctrl-source/3ds
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Check Python diagnostic tools
+        working-directory: WAWIctrl-source/3ds
+        run: python3 -m py_compile tools/udp_receiver.py tests/test_udp_receiver.py
+
+      - name: Build bannertool
+        run: |
+          git clone --recurse-submodules https://github.com/Epicpkmn11/bannertool.git /tmp/bannertool
+          make -C /tmp/bannertool deps
+          make -C /tmp/bannertool
+          tool="$(find /tmp/bannertool/output -type f -name bannertool -perm -111 -print -quit)"
+          test -n "$tool"
+          install -m 755 "$tool" /usr/local/bin/bannertool
+          bannertool --help >/dev/null
+
+      - name: Build makerom
+        run: |
+          git clone --recurse-submodules https://github.com/3DSGuy/Project_CTR.git /tmp/Project_CTR
+          make -C /tmp/Project_CTR/makerom deps
+          make -C /tmp/Project_CTR/makerom
+          test -x /tmp/Project_CTR/makerom/bin/makerom
+          install -m 755 /tmp/Project_CTR/makerom/bin/makerom /usr/local/bin/makerom
+          makerom -h >/dev/null 2>&1 || true
+
+      - name: Build 3DSX, SMDH and CIA
+        working-directory: WAWIctrl-source/3ds
+        run: make clean all cia
+
+      - name: Upload Nintendo 3DS builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: wawictrl-nintendo-3ds-\${{ github.sha }}
+          path: |
+            WAWIctrl-source/3ds/WAWIctrl.3dsx
+            WAWIctrl-source/3ds/WAWIctrl.smdh
+            WAWIctrl-source/3ds/WAWIctrl.cia
+          if-no-files-found: error
+          retention-days: 14
