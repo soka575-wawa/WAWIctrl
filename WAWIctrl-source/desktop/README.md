@@ -82,7 +82,7 @@ python -m wawictrl_desktop
 Build on the target operating system; PyInstaller does not cross-compile Windows and Linux executables.
 
 - Linux: `bash build.sh` creates `dist/WAWIctrlDesktop`.
-- Windows PowerShell: ` .\build.ps1` creates `dist/WAWIctrlDesktop.exe`.
+- Windows PowerShell: `.\build.ps1` creates `dist/WAWIctrlDesktop.exe`.
 
 The one-file executable bundles the Python application and its packaged dependencies, but it is not a universal static binary. Linux still needs compatible system GLIBC/Qt/X11 libraries and `/dev/uinput` permissions. Windows virtual gamepad output still needs the separate ViGEmBus driver.
 
