@@ -2,7 +2,7 @@
 
 WAWIctrl Desktop is the Windows/Linux receiver companion for **WAWIctrl for 3DS**. It receives 3DCP packets over local UDP (default port **4950**) and exposes controller input as a virtual gamepad or global keyboard events.
 
-This desktop receiver is included in the **published [WAWIctrl 1.3 release](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3)**. The Windows and Linux packages passed unit tests, GUI smoke tests, packaged startup checks and the Linux Ubuntu 22.04-to-24.04 compatibility check. The GitHub Release assets are named `WAWIctrlWindows.exe` and `WAWIctrlLinux`; source builds create `WAWIctrlDesktop.exe` and `WAWIctrlDesktop`.
+This desktop receiver is included in the **published [WAWIctrl 1.3 release](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3)**. The Windows and Linux packages passed unit tests, GUI smoke tests, packaged startup checks and the Linux Ubuntu 22.04-to-24.04 compatibility check. The GitHub Release assets and source builds use the same executable names: `WAWIctrlDesktop.exe` (Windows) and `WAWIctrlDesktop` (Linux).
 
 ## Features
 
