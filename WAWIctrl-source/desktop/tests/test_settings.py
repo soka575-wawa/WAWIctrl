@@ -19,6 +19,13 @@ class SettingsStoreTests(unittest.TestCase):
             store = self._store_in(directory)
             self.assertEqual(store.data, defaults())
 
+    def test_non_object_profiles_field_is_ignored(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            path.write_text(json.dumps({"profiles": []}), encoding="utf-8")
+            store = self._store_in(directory)
+            self.assertEqual(store.data["profiles"], {"1": None, "2": None, "3": None})
+
     def test_malformed_maps_and_profiles_are_ignored_safely(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"

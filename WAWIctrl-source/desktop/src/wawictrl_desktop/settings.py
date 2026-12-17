@@ -98,10 +98,7 @@ class SettingsStore:
                 profiles = stored.get("profiles")
                 if not isinstance(profiles, dict):
                     profiles = {}
-                base["profiles"] = {
-                    slot: profile if isinstance(profile, dict) else None
-                    for slot, profile in base["profiles"].items()
-                }
+                base["profiles"] = {slot: None for slot in ("1", "2", "3")}
                 for slot in ("1", "2", "3"):
                     profile = profiles.get(slot)
                     base["profiles"][slot] = profile if isinstance(profile, dict) else None
