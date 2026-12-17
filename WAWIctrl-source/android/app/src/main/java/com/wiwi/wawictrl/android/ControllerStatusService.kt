@@ -70,7 +70,13 @@ class ControllerStatusService : Service() {
         } else {
             ControllerDiagnostics.recordEvent("Configuracion del servicio actualizada")
         }
-        startReceiverIfNeeded(currentPort)
+        if (restartedBySystem && !ControllerPacketRouter.hasListener()) {
+            ControllerDiagnostics.recordEvent(
+                "Servicio restaurado por Android; esperando a la interfaz antes de abrir UDP y reactivar entradas"
+            )
+        } else {
+            startReceiverIfNeeded(currentPort)
+        }
         registerWifiCallback()
         getSystemService(NotificationManager::class.java)
             .notify(NOTIFICATION_ID, buildNotification())

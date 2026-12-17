@@ -21,6 +21,8 @@ object ControllerPacketRouter {
         if (listener === oldListener) listener = null
     }
 
+    fun hasListener(): Boolean = listener != null
+
     fun receiverListening(port: Int) = safely("listener") { it.onReceiverListening(port) }
     fun packet(source: String, packet: ControllerPacket) = safely("packet") { it.onControllerPacket(source, packet) }
     fun invalidPacket(source: String, length: Int) = safely("invalid-packet") { it.onInvalidPacket(source, length) }
