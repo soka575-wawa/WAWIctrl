@@ -123,7 +123,7 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             left = next(call[1] for call in calls if call[0] == "left_joystick_float")
             right = next(call[1] for call in calls if call[0] == "right_joystick_float")
             self.assertEqual(-1.0, left["x_value_float"])
-            self.assertEqual(1.0, left["y_value_float"])
+            self.assertAlmostEqual(normalize_axis(78, 0, 100), left["y_value_float"])
             self.assertEqual(1.0, right["x_value_float"])
             self.assertAlmostEqual(-normalize_axis(78, 0, 100), right["y_value_float"])
             self.assertIn(("left_trigger", {"value": 255}), calls)
