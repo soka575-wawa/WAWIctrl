@@ -15,13 +15,13 @@ The permanent downloads are available in the [WAWIctrl 1.3 GitHub Release](https
 | Android | `WAWIctrl-Android-1.3.apk` | Signed with the same release certificate as v1.2; installs as an in-place update. |
 | Nintendo 3DS | `WAWIctrl.cia` | Install with FBI. |
 | Nintendo 3DS | `WAWIctrl.3dsx` + `WAWIctrl.smdh` | Homebrew Launcher. |
-| Windows | `WAWIctrlWindows.exe` | One-file x64 PC receiver. |
-| Linux | `WAWIctrlLinux` | One-file x86_64 PC receiver; no separate file-manager icon is bundled. |
+| Windows | `WAWIctrlDesktop.exe` | One-file x64 PC receiver. |
+| Linux | `WAWIctrlDesktop` | One-file x86_64 PC receiver; no separate file-manager icon is bundled. |
 | All | `SHA256SUMS.txt`, `WAWIctrl-1.3.zip` | SHA-256 manifest and complete release archive. |
 
 **Verification and signing:** the published Android APK was signed with the same certificate as v1.2, so it can update that installation without uninstalling it. Windows is not Authenticode-signed and Linux has no publisher signature; neither is required for ordinary direct distribution, although the operating systems may display trust warnings. The 3DS CIA/3DSX are homebrew packages, not Nintendo-authorized software. SHA-256 checksums detect accidental corruption but are not digital signatures.
 
-The combined ZIP preserves the canonical executable filenames `WAWIctrlDesktop` and `WAWIctrlDesktop.exe` listed in `SHA256SUMS.txt`. The separately uploaded GitHub assets use the aliases `WAWIctrlLinux` and `WAWIctrlWindows.exe`; to verify a standalone executable against the manifest, rename it to the canonical filename first. The simplest option is to download the ZIP, extract it and run `sha256sum --check SHA256SUMS.txt` in that directory.
+The standalone GitHub assets, combined ZIP and `SHA256SUMS.txt` use the same canonical executable filenames: `WAWIctrlDesktop` (Linux) and `WAWIctrlDesktop.exe` (Windows). Downloading and extracting the ZIP is still the simplest way to verify the complete package with `sha256sum --check SHA256SUMS.txt`.
 
 ## Features
 
