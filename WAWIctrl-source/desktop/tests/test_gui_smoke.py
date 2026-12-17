@@ -1,6 +1,6 @@
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -45,17 +45,22 @@ class GuiSmokeTests(unittest.TestCase):
                 view.data["mode"] = "gamepad"
                 view._backend = backend
 
-                view.deadzone_slider.setValue(23)
-                self.assertEqual(view.deadzone_value.value(), 23)
-                self.assertEqual(view.data["deadzone"], 23)
-                self.assertEqual(backend.deadzone, 23)
+                with patch.object(
+                    type(view.receiver), "running",
+                    new_callable=PropertyMock, return_value=True,
+                ), patch.object(view, "_refresh_backend") as recreate_backend:
+                    view.deadzone_slider.setValue(23)
+                    self.assertEqual(view.deadzone_value.value(), 23)
+                    self.assertEqual(view.data["deadzone"], 23)
+                    self.assertEqual(backend.deadzone, 23)
 
-                view.sensitivity_value.setValue(127)
-                self.assertEqual(view.sensitivity_slider.value(), 127)
-                self.assertEqual(view.data["sensitivity"], 127)
-                self.assertEqual(backend.sensitivity, 127)
-                self.assertIs(view._backend, backend)
-                self.assertEqual(view.store.save_count, 0)
+                    view.sensitivity_value.setValue(127)
+                    self.assertEqual(view.sensitivity_slider.value(), 127)
+                    self.assertEqual(view.data["sensitivity"], 127)
+                    self.assertEqual(backend.sensitivity, 127)
+                    self.assertIs(view._backend, backend)
+                    recreate_backend.assert_not_called()
+                    self.assertEqual(view.store.save_count, 0)
 
                 view._save_tuning_settings()
                 self.assertEqual(view.store.save_count, 1)
