@@ -14,7 +14,7 @@ ICON = ROOT / "src" / "wawictrl_desktop" / "assets" / "wawictrl-icon.png"
 def _write_png_ico(png_path: Path, ico_path: Path) -> None:
     """Wrap the app PNG in a Windows ICO container (supported by modern Windows)."""
     png = png_path.read_bytes()
-    if len(png) < 24 or png[:8] != b"\\x89PNG\\r\\n\\x1a\\n":
+    if len(png) < 24 or png[:8] != b"\x89PNG\r\n\x1a\n":
         raise SystemExit(f"Invalid PNG application icon: {png_path}")
     width, height = struct.unpack(">II", png[16:24])
     if not (1 <= width <= 256 and 1 <= height <= 256):
