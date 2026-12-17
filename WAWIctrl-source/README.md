@@ -1,6 +1,6 @@
 # WAWIctrl source
 
-This folder contains the three platform projects included in **WAWIctrl 1.3**:
+This folder contains the three platform projects prepared for the **WAWIctrl 1.3 release candidate**:
 
 - `android/` — Android 8.0+ receiver, Kotlin, Android Studio and Gradle.
 - `3ds/` — Nintendo 3DS homebrew controller, C and devkitPro/devkitARM.
