@@ -212,6 +212,10 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.store = SettingsStore()
         self.data = self.store.data
+        self._tuning_save_timer = QTimer(self)
+        self._tuning_save_timer.setSingleShot(True)
+        self._tuning_save_timer.setInterval(350)
+        self._tuning_save_timer.timeout.connect(self.store.save)
         self.diagnostics = Diagnostics()
         self.diagnostics.set_mode(self.data["mode"])
         self.bridge = UiBridge()
@@ -562,22 +566,40 @@ class MainWindow(QMainWindow):
         self.deadzone_slider = QSlider(Qt.Horizontal)
         self.deadzone_slider.setRange(0, 50)
         self.deadzone_slider.setValue(self.data["deadzone"])
-        self.deadzone_value = QLabel(f"{self.data['deadzone']}%")
+        self.deadzone_value = QSpinBox()
+        self.deadzone_value.setRange(0, 50)
+        self.deadzone_value.setSuffix(" %")
+        self.deadzone_value.setAlignment(Qt.AlignCenter)
+        self.deadzone_value.setKeyboardTracking(False)
+        self.deadzone_value.setFixedWidth(88)
+        self.deadzone_value.setValue(self.data["deadzone"])
         deadzone_row = QHBoxLayout()
         deadzone_row.addWidget(self.deadzone_slider, 1)
         deadzone_row.addWidget(self.deadzone_value)
-        self.deadzone_slider.valueChanged.connect(lambda v: self._tuning_changed("deadzone", v, self.deadzone_value))
+        self.deadzone_slider.valueChanged.connect(lambda v: self._tuning_changed("deadzone", v, "slider"))
+        self.deadzone_slider.sliderReleased.connect(self._save_tuning_settings)
+        self.deadzone_value.valueChanged.connect(lambda v: self._tuning_changed("deadzone", v, "spin"))
+        self.deadzone_value.editingFinished.connect(self._save_tuning_settings)
         self.deadzone_form_label = QLabel(tr(self.data["language"], "deadzone"))
         form.addRow(self.deadzone_form_label, deadzone_row)
 
         self.sensitivity_slider = QSlider(Qt.Horizontal)
         self.sensitivity_slider.setRange(50, 150)
         self.sensitivity_slider.setValue(self.data["sensitivity"])
-        self.sensitivity_value = QLabel(f"{self.data['sensitivity']}%")
+        self.sensitivity_value = QSpinBox()
+        self.sensitivity_value.setRange(50, 150)
+        self.sensitivity_value.setSuffix(" %")
+        self.sensitivity_value.setAlignment(Qt.AlignCenter)
+        self.sensitivity_value.setKeyboardTracking(False)
+        self.sensitivity_value.setFixedWidth(88)
+        self.sensitivity_value.setValue(self.data["sensitivity"])
         sensitivity_row = QHBoxLayout()
         sensitivity_row.addWidget(self.sensitivity_slider, 1)
         sensitivity_row.addWidget(self.sensitivity_value)
-        self.sensitivity_slider.valueChanged.connect(lambda v: self._tuning_changed("sensitivity", v, self.sensitivity_value))
+        self.sensitivity_slider.valueChanged.connect(lambda v: self._tuning_changed("sensitivity", v, "slider"))
+        self.sensitivity_slider.sliderReleased.connect(self._save_tuning_settings)
+        self.sensitivity_value.valueChanged.connect(lambda v: self._tuning_changed("sensitivity", v, "spin"))
+        self.sensitivity_value.editingFinished.connect(self._save_tuning_settings)
         self.sensitivity_form_label = QLabel(tr(self.data["language"], "sensitivity"))
         form.addRow(self.sensitivity_form_label, sensitivity_row)
 
@@ -737,8 +759,18 @@ class MainWindow(QMainWindow):
                 font-size: 10px; font-weight: 800;
             }}
             QTableWidget {{ gridline-color: rgba(255,255,255,0.06); }}
-            QSlider::groove:horizontal {{ height: 5px; background: {surface}; border-radius: 2px; }}
-            QSlider::handle:horizontal {{ background: {accent}; width: 14px; margin: -5px 0; border-radius: 7px; }}
+            QSlider {{ min-height: 30px; }}
+            QSlider::groove:horizontal {{
+                height: 6px; background: {muted}; border: 1px solid rgba(255,255,255,0.24);
+                border-radius: 3px;
+            }}
+            QSlider::sub-page:horizontal {{ background: {accent}; border-radius: 3px; }}
+            QSlider::add-page:horizontal {{ background: {surface}; border-radius: 3px; }}
+            QSlider::handle:horizontal {{
+                background: {accent}; border: 2px solid #f2f4f8;
+                width: 16px; height: 16px; margin: -7px 0; border-radius: 9px;
+            }}
+            QSpinBox {{ min-height: 22px; font-weight: 700; }}
             QScrollBar:vertical {{ background: {bg}; width: 10px; }}
             QScrollBar::handle:vertical {{ background: {surface}; min-height: 20px; border-radius: 5px; }}
         """)
@@ -839,12 +871,35 @@ class MainWindow(QMainWindow):
         self._refresh_backend()
         self.backend_status.setText(self.diagnostics.snapshot()["backend_status"])
 
-    def _tuning_changed(self, key: str, value: int, value_label: QLabel) -> None:
-        self.data[key] = int(value)
-        value_label.setText(f"{value}%")
+    def _tuning_changed(self, key: str, value: int, source: str = "slider") -> None:
+        """Preview tuning immediately without recreating the active virtual device."""
+        value = int(value)
+        self.data[key] = value
+        slider, number = (
+            (self.deadzone_slider, self.deadzone_value)
+            if key == "deadzone"
+            else (self.sensitivity_slider, self.sensitivity_value)
+        )
+        target = number if source == "slider" else slider
+        target.blockSignals(True)
+        target.setValue(value)
+        target.blockSignals(False)
+
+        self._apply_tuning_to_backend()
+        # Avoid disk I/O on every mouse-move event. The timer is restarted by
+        # each change; slider release and completed numeric edits save at once.
+        self._tuning_save_timer.start()
+
+    def _apply_tuning_to_backend(self) -> None:
+        """Update the existing gamepad backend in place on Linux and Windows."""
+        with self._backend_lock:
+            if self.data["mode"] == "gamepad" and self._backend is not None:
+                self._backend.deadzone = int(self.data["deadzone"])
+                self._backend.sensitivity = int(self.data["sensitivity"])
+
+    def _save_tuning_settings(self) -> None:
+        self._tuning_save_timer.stop()
         self.store.save()
-        if self.receiver.running and self.data["mode"] == "gamepad":
-            self._refresh_backend(force=True)
 
     def _port_changed(self, port: int) -> None:
         self.data["port"] = int(port)
@@ -962,7 +1017,9 @@ class MainWindow(QMainWindow):
             (self.theme_combo, list(self._palette_names).index(self.data["theme"])),
             (self.mode_combo, 0 if self.data["mode"] == "gamepad" else 1),
             (self.deadzone_slider, self.data["deadzone"]),
+            (self.deadzone_value, self.data["deadzone"]),
             (self.sensitivity_slider, self.data["sensitivity"]),
+            (self.sensitivity_value, self.data["sensitivity"]),
             (self.auto_start_checkbox, self.data["autostart"]),
         )
         for widget, value in controls:
@@ -1141,9 +1198,18 @@ class MainWindow(QMainWindow):
             )
             return
         self.data = self.store.data
+        self._tuning_save_timer.stop()
         self._rebuild_mapping_table()
-        self.deadzone_slider.setValue(self.data["deadzone"])
-        self.sensitivity_slider.setValue(self.data["sensitivity"])
+        for widget, value in (
+            (self.deadzone_slider, self.data["deadzone"]),
+            (self.deadzone_value, self.data["deadzone"]),
+            (self.sensitivity_slider, self.data["sensitivity"]),
+            (self.sensitivity_value, self.data["sensitivity"]),
+        ):
+            widget.blockSignals(True)
+            widget.setValue(value)
+            widget.blockSignals(False)
+        self._apply_tuning_to_backend()
         self._refresh_backend()
         QMessageBox.information(
             self, tr(self.data["language"], "profiles"),
@@ -1152,6 +1218,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         try:
+            self._save_tuning_settings()
             self._refresh_timer.stop()
             self._network_timer.stop()
             self.receiver.stop()
