@@ -23,7 +23,7 @@ Release status: **published stable release** on 17 December 2026.
 - [x] GitHub Release tag `1.3` published as a stable release.
 - [x] Release contains eight assets: Android APK, CIA, 3DSX, SMDH, Linux executable, Windows executable, combined ZIP and SHA-256 manifest.
 
-The separately uploaded Desktop assets have different display filenames from the canonical names in the combined ZIP and checksum manifest: `WAWIctrlLinux` corresponds to `WAWIctrlDesktop`; `WAWIctrlWindows.exe` corresponds to `WAWIctrlDesktop.exe`. Extracting the combined ZIP is the easiest way to verify all checksums without renaming files.
+The standalone Desktop assets, combined ZIP and checksum manifest use the same canonical filenames: `WAWIctrlDesktop` (Linux) and `WAWIctrlDesktop.exe` (Windows). The combined ZIP remains the easiest way to verify all checksums together.
 
 ## Physical compatibility checks still open
 These are broader checks beyond the automated release pipeline and should not be confused with CI results:
