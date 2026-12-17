@@ -1,13 +1,21 @@
-WAWIctrl DESKTOP - BUILD INSTRUCTIONS
-====================================
+WAWIctrl DESKTOP 1.3 - BUILD INSTRUCTIONS
+==========================================
 
-The scripts create ONE executable for the operating system used to build it.
-Build Linux on Linux and Windows on Windows.
+Build on the target operating system. PyInstaller does not cross-compile
+Windows and Linux executables.
 
-LINUX (Linux Mint / Ubuntu)
+LINUX (Ubuntu / Linux Mint)
 ---------------------------
 
-Install Python/build tools and the Qt X11 runtime dependencies:
+Official GitHub binary baseline:
+- x86_64 Ubuntu 22.04 LTS (glibc 2.35).
+- Target Ubuntu 22.04 or newer and Ubuntu-based distributions with glibc
+  2.35 or newer (including Linux Mint 21/22 and later Ubuntu-based releases).
+- Ubuntu 20.04 and older, ARM and 32-bit Linux are not covered by this binary.
+- The standalone executable has no separate file-manager icon; the running
+  application's window still displays the WAWIctrl logo.
+
+Install build tools and Qt/X11 runtime libraries:
 
     sudo apt update
     sudo apt install -y python3 python3-venv python3-dev build-essential \
@@ -18,44 +26,42 @@ Install Python/build tools and the Qt X11 runtime dependencies:
       libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 \
       libxcb-xkb1 libxcb-util1 libxkbcommon0 libxkbcommon-x11-0
 
-From this folder, create/update the portable build and test environment:
+From this directory:
 
     bash build.sh
 
-Run the automated checks using the environment created by build.sh:
+Run tests:
 
     .build-venv/bin/python -m unittest discover -s tests -v
     QT_QPA_PLATFORM=offscreen .build-venv/bin/python -m unittest discover -s tests -p test_gui_smoke.py -v
     .build-venv/bin/python -m compileall -q src tests
 
-Run the resulting one-file application:
+Run the result:
 
     ./dist/WAWIctrlDesktop
 
-Output:
+Linux virtual gamepad and keyboard output require permission to access
+/dev/uinput. On Mint/Ubuntu, a possible setup is:
 
-    dist/WAWIctrlDesktop
+    sudo modprobe uinput
+    sudo groupadd -f uinput
+    echo 'KERNEL=="uinput", MODE="0660", GROUP="uinput", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/99-wawictrl-uinput.rules
+    sudo udevadm control --reload-rules
+    sudo udevadm trigger
+    sudo usermod -aG uinput "$USER"
 
-Copy that single executable to another compatible Linux computer. Make it
-executable with chmod +x WAWIctrlDesktop if needed. The target still requires
-permission to access /dev/uinput for virtual gamepad and keyboard output.
+Log out and back in so the new group membership applies. Verify with
+`ls -l /dev/uinput` and `groups`. Only grant this permission to accounts
+you trust: a process with uinput access can inject input.
 
-The official GitHub Linux artifact is built on Ubuntu 22.04 LTS (glibc 2.35)
-and targets 64-bit x86_64 Ubuntu 22.04 or newer, plus Ubuntu-based
-distributions with glibc 2.35 or newer. This includes Linux Mint 21/22 and
-newer releases based on Ubuntu 22.04 or later. Ubuntu 20.04 and older are not
-covered by this binary. Building locally on a newer distribution can raise
-the minimum GLIBC version of your own executable; use the GitHub artifact
-when you need the Ubuntu 22.04 compatibility baseline.
+WINDOWS 10 / 11
+---------------
 
-WINDOWS 10 / 11 (PowerShell)
-----------------------------
-
-Install Python 3.10 or newer with the Python launcher (py). From this folder:
+Requirements: Windows 10/11 x64 and Python 3.10 or newer. From PowerShell:
 
     .\build.ps1
 
-Run the automated checks using the same environment created by build.ps1:
+Run checks:
 
     $env:VGAMEPAD_SKIP_VIGEMBUS_INSTALL = "true"
     .\.build-venv\Scripts\python.exe -m unittest discover -s tests -v
@@ -64,38 +70,41 @@ Run the automated checks using the same environment created by build.ps1:
     Remove-Item Env:QT_QPA_PLATFORM
     .\.build-venv\Scripts\python.exe -m compileall -q src tests
 
-Run the resulting one-file application:
+Run:
 
     .\dist\WAWIctrlDesktop.exe
 
-Output:
+Keyboard output uses Windows SendInput and does not need a driver. Virtual
+gamepad output requires the separate ViGEmBus 1.22.0 system driver. Use the
+app's INSTALL GAMEPAD DRIVER action: it downloads the official Nefarius
+installer, verifies SHA-256 against Microsoft's WinGet manifest, then opens
+it with the standard Windows UAC prompt. Restart WAWIctrl after installation.
+ViGEmBus was retired in 2023 and is a legacy compatibility dependency.
 
-    dist\\WAWIctrlDesktop.exe
+DEPENDENCIES
+------------
 
-Copy that single .exe to another compatible Windows computer. Keyboard output
-uses Windows SendInput and needs no driver. For virtual gamepad output, open
-the connection page and click INSTALL GAMEPAD DRIVER. WAWIctrl downloads the
-official ViGEmBus 1.22.0 installer, checks its pinned SHA-256, and launches it
-with the normal Windows administrator prompt. Install it once, then close and
-reopen WAWIctrl. The upstream ViGEmBus project was retired in November 2023;
-this remains a legacy compatibility dependency.
+Python dependencies are declared in pyproject.toml:
+- PySide6-Essentials: Qt GUI.
+- psutil: process/system diagnostics.
+- evdev: Linux input backend.
+- vgamepad: Windows virtual gamepad backend.
+- PyInstaller: one-file packaging.
 
-WHAT THE SCRIPTS DO
--------------------
+The Linux executable bundles Python/Qt application dependencies but still
+uses compatible system GLIBC and Qt/X11 libraries. The Windows executable
+does not bundle the ViGEmBus system driver.
 
-- Create a local .build-venv if it does not exist.
-- Install/update the app dependencies and PyInstaller.
-- Package Python, Qt and the WAWIctrl icon into one executable.
-- Remove old build/dist files before rebuilding.
+BUILD OUTPUTS
+-------------
 
-The first build requires internet access to download packages. Later builds
-reuse the local build environment.
+- Linux: dist/WAWIctrlDesktop
+- Windows: dist/WAWIctrlDesktop.exe
 
-IMPORTANT
----------
+The Linux app uses /dev/uinput for gamepad and keyboard output. The Windows
+gamepad app uses ViGEmBus. Keyboard mode uses the OS keyboard injection
+interfaces and does not need a virtual gamepad driver.
 
-The executable is a single file, but it is not a universal static binary:
-Linux still needs compatible system libraries. Linux gamepad/keyboard output
-needs /dev/uinput access. Windows virtual gamepad output needs the one-time
-ViGEmBus system-driver installation described above. Build/CI checks do not
-replace real controller tests on each operating system.
+The GitHub Actions Linux binary is built on Ubuntu 22.04 and startup-tested
+on Ubuntu 24.04. CI validates compilation and startup; it does not certify
+every desktop environment, driver, game or distribution.
