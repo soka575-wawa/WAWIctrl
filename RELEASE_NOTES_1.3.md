@@ -1,6 +1,6 @@
 # WAWIctrl 1.3
 
-**Release date: 17 December 2026**
+**Candidate build date: 17 December 2026 — not yet published.**
 
 WAWIctrl 1.3 adds Android receiver lifecycle/recovery improvements, 3DS network recovery and logging, and the Windows/Linux PC receiver. All platforms share public release number **1.3**.
 
