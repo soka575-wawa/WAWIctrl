@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import sys
 from typing import Any
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, QUrl
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__
 from .backends import KeyboardBackend, create_gamepad_backend
+from .windows_driver import download_vigem_installer, launch_vigem_installer
 from .diagnostics import Diagnostics
 from .protocol import ControllerPacket
 from .receiver import UdpReceiver
@@ -69,7 +71,12 @@ TEXT = {
         "copy": "Copiar", "system": "Sistema", "auto_start": "Iniciar recepción al abrir",
         "app_title": "WAWIctrl for PC",
         "macro_note": "Los botones M1–M4 ya llegan identificados en 3DCP v2. Las combinaciones de botones configuradas en la 3DS se reciben como botones normales; aquí puedes añadir además una combinación de teclado a cada macro.",
-        "gamepad_note": "Windows requiere ViGEmBus (controlador retirado del mantenimiento upstream). Linux crea un dispositivo virtual con /dev/uinput.",
+        "gamepad_note": "En Windows, el mando virtual necesita ViGEmBus. Usa el botón para descargar el instalador oficial y verificarlo antes de abrirlo con permisos de administrador. Es una dependencia antigua y retirada; después de instalarla, vuelve a abrir WAWIctrl. El modo teclado no la necesita. En Linux se usa /dev/uinput.",
+        "install_driver": "INSTALAR CONTROLADOR DE MANDO",
+        "gamepad_driver_title": "Controlador de mando virtual",
+        "gamepad_driver_confirm": "WAWIctrl descargará el instalador oficial ViGEmBus 1.22.0 y verificará su SHA-256 antes de abrirlo con permisos de administrador. Este controlador es necesario para que Windows y Gamepad Tester detecten el mando virtual. ¿Continuar?",
+        "gamepad_driver_started": "Se abrió el instalador oficial. Sigue sus instrucciones y acepta el aviso de administrador de Windows. Cuando termine, cierra y vuelve a abrir WAWIctrl. Si Windows solicita reiniciar el equipo, hazlo.",
+        "gamepad_driver_error": "No se pudo preparar o iniciar el instalador de ViGEmBus.",
         "privacy": "El informe técnico omite direcciones IP y MAC.",
         "mode_changed": "Modo de salida cambiado.",
         "touching": "TOCANDO",
@@ -147,7 +154,12 @@ TEXT = {
         "copy": "Copy", "system": "System", "auto_start": "Start receiving on launch",
         "app_title": "WAWIctrl for PC",
         "macro_note": "M1–M4 arrive as dedicated flags in 3DCP v2. Button combinations configured on the 3DS are also received as normal buttons; here you can additionally assign a keyboard shortcut to each macro.",
-        "gamepad_note": "Windows requires ViGEmBus (the upstream driver is retired). Linux creates a virtual device through /dev/uinput.",
+        "gamepad_note": "Windows virtual gamepad output requires ViGEmBus. Use the button to download the official installer; WAWIctrl verifies its SHA-256 before requesting administrator permission. This is a legacy, retired dependency; restart WAWIctrl after installation. Keyboard mode does not need it. Linux uses /dev/uinput.",
+        "install_driver": "INSTALL GAMEPAD DRIVER",
+        "gamepad_driver_title": "Virtual gamepad driver",
+        "gamepad_driver_confirm": "WAWIctrl will download the official ViGEmBus 1.22.0 installer and verify its SHA-256 before opening it with administrator permissions. This driver is required for Windows and Gamepad Tester to detect the virtual gamepad. Continue?",
+        "gamepad_driver_started": "The official installer has been opened. Follow its instructions and approve the Windows administrator prompt. When it finishes, close and reopen WAWIctrl. Restart Windows if the installer requests it.",
+        "gamepad_driver_error": "Could not prepare or start the ViGEmBus installer.",
         "privacy": "The technical report omits IP and MAC addresses.",
         "mode_changed": "Output mode changed.",
         "touching": "TOUCHING",
@@ -407,6 +419,10 @@ class MainWindow(QMainWindow):
         note.setWordWrap(True)
         self.gamepad_note = note
         layout.addWidget(note)
+        self.install_driver_button = QPushButton(tr(self.data["language"], "install_driver"))
+        self.install_driver_button.setVisible(sys.platform == "win32")
+        self.install_driver_button.clicked.connect(self._install_windows_gamepad_driver)
+        layout.addWidget(self.install_driver_button)
         layout.addStretch(1)
         return page
 
@@ -806,6 +822,7 @@ class MainWindow(QMainWindow):
         )
         self.connection_card.layout().itemAt(0).widget().setText(tr(language, "network"))
         self.gamepad_note.setText(tr(language, "gamepad_note"))
+        self.install_driver_button.setText(tr(language, "install_driver"))
         self.input_card.layout().itemAt(0).widget().setText(tr(language, "buttons"))
         self.circle_card.layout().itemAt(0).widget().setText(tr(language, "circle"))
         self.right_card.layout().itemAt(0).widget().setText(tr(language, "right_stick"))
@@ -992,6 +1009,35 @@ class MainWindow(QMainWindow):
         if self.receiver.running and chosen != self.receiver.bind_address:
             self.receiver.start(self.port_spin.value(), chosen)
             self.diagnostics.event("Interfaz de red seleccionada")
+
+    def _install_windows_gamepad_driver(self) -> None:
+        if sys.platform != "win32":
+            return
+        language = self.data["language"]
+        answer = QMessageBox.question(
+            self,
+            tr(language, "gamepad_driver_title"),
+            tr(language, "gamepad_driver_confirm"),
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            installer = download_vigem_installer()
+            launch_vigem_installer(installer)
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                tr(language, "error"),
+                f"{tr(language, 'gamepad_driver_error')}\n\n{error}",
+            )
+            return
+        QMessageBox.information(
+            self,
+            tr(language, "gamepad_driver_title"),
+            tr(language, "gamepad_driver_started"),
+        )
 
     def _open_external_link(self, url: str) -> None:
         if not QDesktopServices.openUrl(QUrl(url)):
