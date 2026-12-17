@@ -27,6 +27,8 @@ def main() -> int:
         "--hidden-import", "vgamepad" if sys.platform == "win32" else "evdev",
         str(ROOT / "build_entry.py"),
     ]
+    if sys.platform == "win32":
+        command += ["--collect-binaries", "vgamepad"]
     print("Building one-file WAWIctrl Desktop for", sys.platform)
     subprocess.run(command, cwd=ROOT, check=True)
     output = ROOT / "dist" / ("WAWIctrlDesktop.exe" if sys.platform == "win32" else "WAWIctrlDesktop")

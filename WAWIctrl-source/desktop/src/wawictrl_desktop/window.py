@@ -975,6 +975,7 @@ class MainWindow(QMainWindow):
                 widget.setCurrentIndex(int(value))
             widget.blockSignals(False)
         self._rebuild_mapping_table()
+        self._apply_theme()
         self._refresh_language()
         if was_running:
             self.start_receiver()

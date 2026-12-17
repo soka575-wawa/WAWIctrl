@@ -9,7 +9,7 @@ This is a development preview. The source, automated tests and one-file packagin
 - Decodes 3DCP v1 (20 bytes) and v2 (26 bytes), and sends the existing 3DCA v1 ACK.
 - Supports both analog and digital L2/R2; the input screen displays the mode and live pressure/state.
 - Linux gamepad output uses `/dev/uinput`: left stick ABS_X/Y, right stick ABS_RX/RY, and L2/R2 use the kernel Gamepad Specification's lower-trigger axes HAT2Y/HAT2X plus digital BTN_TL2/TR2.
-- Windows gamepad output uses `vgamepad` / ViGEmBus. The code is covered by mocked mapping tests, but the driver/device path still needs real Windows testing.
+- Windows gamepad output uses `vgamepad` / ViGEmBus. PyInstaller includes its required ViGEmClient DLL, but not the separate ViGEmBus driver. The code is covered by mocked mapping tests; the driver/device path still needs real Windows testing.
 - Keyboard output: Linux virtual keyboard through `/dev/uinput`; Windows global key events through Win32 `SendInput`.
 - Displays active LAN IPv4 interfaces and lets the user choose the exact address to which the UDP receiver binds. The displayed address is the one to enter in the 3DS.
 - Diagnostics include packet rate, sequence gaps, stale/invalid packets, socket recovery, ACK send count/errors and backend errors. Copied reports do not include sender IP/MAC addresses.
@@ -54,6 +54,7 @@ Windows PowerShell:
 cd .\WAWIctrl-source\desktop
 py -3 -m venv .venv
 .\.venv\Scripts\Activate.ps1
+$env:VGAMEPAD_SKIP_VIGEMBUS_INSTALL = "true"
 python -m pip install --upgrade pip
 python -m pip install -e ".[dev]"
 python -m wawictrl_desktop

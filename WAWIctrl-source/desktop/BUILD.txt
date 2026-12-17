@@ -31,6 +31,9 @@ Install Python 3.10 or newer with the Python launcher (py). From this folder:
 
     .\build.ps1
 
+The script sets VGAMEPAD_SKIP_VIGEMBUS_INSTALL so installing the Python
+binding does not launch the separate ViGEmBus driver installer.
+
 Output:
 
     dist\WAWIctrlDesktop.exe

@@ -22,8 +22,12 @@ def normalize_axis(raw: int, deadzone_percent: int = 8, sensitivity_percent: int
 
 def _digital_trigger(packet: ControllerPacket, left: bool) -> int:
     if left:
-        return 255 if packet.left_trigger_pressed else 0 if packet.left_trigger_digital else packet.left_trigger
-    return 255 if packet.right_trigger_pressed else 0 if packet.right_trigger_digital else packet.right_trigger
+        if packet.left_trigger_digital:
+            return 255 if packet.left_trigger_pressed else 0
+        return packet.left_trigger
+    if packet.right_trigger_digital:
+        return 255 if packet.right_trigger_pressed else 0
+    return packet.right_trigger
 
 
 class WindowsGamepadBackend:

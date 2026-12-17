@@ -123,6 +123,12 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             self.assertAlmostEqual(normalize_axis(78, 0, 100), right["y_value_float"])
             self.assertIn(("left_trigger", {"value": 255}), calls)
             self.assertIn(("right_trigger", {"value": 124}), calls)
+            backend.apply(packet(
+                left_trigger=91, left_trigger_digital=False, left_trigger_pressed=True,
+                right_trigger=124, right_trigger_digital=False, right_trigger_pressed=True,
+            ))
+            self.assertIn(("left_trigger", {"value": 91}), backend.pad.calls)
+            self.assertIn(("right_trigger", {"value": 124}), backend.pad.calls)
             backend.close()
 
 

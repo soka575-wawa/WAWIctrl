@@ -8,6 +8,7 @@ if (-not (Test-Path $Python)) {
 }
 & $Python -m pip install --upgrade pip
 if ($LASTEXITCODE -ne 0) { throw "Could not update pip." }
+$env:VGAMEPAD_SKIP_VIGEMBUS_INSTALL = "true"
 & $Python -m pip install --upgrade -e . pyinstaller
 if ($LASTEXITCODE -ne 0) { throw "Could not install build dependencies." }
 & $Python build.py
