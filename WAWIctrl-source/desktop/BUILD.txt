@@ -12,9 +12,19 @@ Install the one-time system prerequisites:
     sudo apt update
     sudo apt install -y python3 python3-venv python3-dev build-essential
 
-From this folder, run:
+From this folder, create/update the portable build and test environment:
 
     bash build.sh
+
+Run the automated checks using the environment created by build.sh:
+
+    .build-venv/bin/python -m unittest discover -s tests -v
+    QT_QPA_PLATFORM=offscreen .build-venv/bin/python -m unittest discover -s tests -p test_gui_smoke.py -v
+    .build-venv/bin/python -m compileall -q src tests
+
+Run the resulting one-file application:
+
+    ./dist/WAWIctrlDesktop
 
 Output:
 
@@ -31,12 +41,22 @@ Install Python 3.10 or newer with the Python launcher (py). From this folder:
 
     .\build.ps1
 
-The script sets VGAMEPAD_SKIP_VIGEMBUS_INSTALL so installing the Python
-binding does not launch the separate ViGEmBus driver installer.
+Run the automated checks using the same environment created by build.ps1:
+
+    $env:VGAMEPAD_SKIP_VIGEMBUS_INSTALL = "true"
+    .\.build-venv\Scripts\python.exe -m unittest discover -s tests -v
+    $env:QT_QPA_PLATFORM = "offscreen"
+    .\.build-venv\Scripts\python.exe -m unittest discover -s tests -p test_gui_smoke.py -v
+    Remove-Item Env:QT_QPA_PLATFORM
+    .\.build-venv\Scripts\python.exe -m compileall -q src tests
+
+Run the resulting one-file application:
+
+    .\dist\WAWIctrlDesktop.exe
 
 Output:
 
-    dist\WAWIctrlDesktop.exe
+    dist\\WAWIctrlDesktop.exe
 
 Copy that single .exe to another compatible Windows computer. Windows gamepad
 output still requires a separate ViGEmBus installation; the driver is not
