@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.1 (testing build)
+
+- Android: moved UDP socket ownership to a sticky foreground service so reception can survive Activity destruction and be restored after service recreation.
+- Android: added Wi-Fi transport monitoring, socket rebinding with exponential backoff, ACK-send error capture, and expanded copyable diagnostics with recent events and process/service/socket uptime.
+- 3DS: added periodic local-IP checks, automatic UDP socket recreation after recoverable network errors or IP changes, and numeric/error-detail reporting.
+- Preserved the 1.3 input sampling, change-triggered UDP transmission, 250 ms idle keepalive, nonblocking ACK polling, and throttled UI refresh.
+
+
 This file records user-visible changes. Published releases are distinguished from earlier development candidates.
 
 ## 1.2 — 2026-12-14 (published)

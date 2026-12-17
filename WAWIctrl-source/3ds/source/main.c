@@ -30,6 +30,8 @@
 #define ACK_SIZE        8
 #define RECEIVER_TIMEOUT_MS 1500
 #define ACK_POLL_WINDOW_MS 80
+#define NETWORK_INFO_REFRESH_MS 3000u
+#define SOCKET_RECOVERY_RETRY_MS 2000u
 #define UI_REFRESH_EVERY_N_FRAMES 6   /* Se conserva el refresco visual actual de 10 Hz. */
 #define CONFIG_DIR       "sdmc:/3ds/WAWIctrl"
 #define LEGACY_CONFIG_DIR "sdmc:/3ds/3DSController"
@@ -103,6 +105,12 @@ static bool returnToCaller = false;
 static bool launchedFromHomebrew = false;
 static bool receiverConnected = false;
 static u64 lastReceiverAckMs = 0;
+static u64 lastNetworkInfoPollMs = 0;
+static u64 lastSocketRecoveryMs = 0;
+static unsigned long socketRecoveryCount = 0;
+static int lastSocketRecoveryError = 0;
+static int lastNetworkInfoError = 0;
+static bool networkInfoAvailable = false;
 
 #define RECENT_ENDPOINT_COUNT 5
 #define RECENT_ENDPOINT_FILE CONFIG_DIR "/recent_endpoints.txt"
@@ -1022,45 +1030,126 @@ static void enter_gamepad_mode(char statusMessage[96]) {
     (void)set_screen_power(false, false, statusMessage);
 }
 
+static bool open_udp_socket(void) {
+    int newSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (newSocket < 0) {
+        lastSocketRecoveryError = errno;
+        return false;
+    }
+
+    int socketFlags = fcntl(newSocket, F_GETFL, 0);
+    if (socketFlags < 0 || fcntl(newSocket, F_SETFL, socketFlags | O_NONBLOCK) < 0) {
+        int savedError = errno;
+        close(newSocket);
+        lastSocketRecoveryError = savedError;
+        errno = savedError;
+        return false;
+    }
+
+    int previousSocket = udpSocket;
+    udpSocket = newSocket;
+    if (previousSocket >= 0) close(previousSocket);
+    lastSocketRecoveryError = 0;
+    return true;
+}
+
+static bool recreate_udp_socket(void) {
+    if (!open_udp_socket()) return false;
+    socketRecoveryCount++;
+    return true;
+}
+
+static bool is_recoverable_network_error(int errorCode) {
+    switch (errorCode) {
+#ifdef ENETDOWN
+        case ENETDOWN:
+#endif
+#ifdef ENETUNREACH
+        case ENETUNREACH:
+#endif
+#ifdef EHOSTUNREACH
+        case EHOSTUNREACH:
+#endif
+#ifdef ENETRESET
+        case ENETRESET:
+#endif
+#ifdef ECONNRESET
+        case ECONNRESET:
+#endif
+#ifdef EADDRNOTAVAIL
+        case EADDRNOTAVAIL:
+#endif
+#ifdef ENOTSOCK
+        case ENOTSOCK:
+#endif
+#ifdef EBADF
+        case EBADF:
+#endif
+            return true;
+        default:
+            return false;
+    }
+}
+
+/* Consulta periodicamente la IP asignada; no mide ni muestra intensidad Wi-Fi. */
+static bool refresh_local_network_info(char localIp[INET_ADDRSTRLEN], bool *addressChanged) {
+    struct in_addr localAddress;
+    struct in_addr netmask;
+    struct in_addr broadcast;
+    int result = SOCU_GetIPInfo(&localAddress, &netmask, &broadcast);
+
+    if (addressChanged) *addressChanged = false;
+    if (result != 0 || localAddress.s_addr == htonl(INADDR_ANY)) {
+        networkInfoAvailable = false;
+        lastNetworkInfoError = result != 0 ? result : -1;
+        return false;
+    }
+
+    const char *ipText = inet_ntoa(localAddress);
+    if (!ipText) {
+        networkInfoAvailable = false;
+        lastNetworkInfoError = -1;
+        return false;
+    }
+
+    if (strcmp(localIp, ipText) != 0) {
+        snprintf(localIp, INET_ADDRSTRLEN, "%s", ipText);
+        if (addressChanged) *addressChanged = true;
+    }
+
+    networkInfoAvailable = true;
+    lastNetworkInfoError = 0;
+    return true;
+}
+
 static bool initialize_network(struct sockaddr_in *destination,
                                char localIp[INET_ADDRSTRLEN],
                                const struct in_addr *targetAddress,
                                int targetPort) {
-    int result;
-    struct in_addr localAddress;
-    struct in_addr netmask;
-    struct in_addr broadcast;
-
     socBuffer = (u32 *)memalign(SOC_ALIGN, SOC_BUFFER_SIZE);
     if (!socBuffer) {
         printf(UI_TEXT("ERROR: no se pudo reservar\nmemoria para la red.\n", "ERROR: could not allocate\nnetwork memory.\n"));
         return false;
     }
 
-    result = socInit(socBuffer, SOC_BUFFER_SIZE);
+    int result = socInit(socBuffer, SOC_BUFFER_SIZE);
     if (result != 0) {
         printf(UI_TEXT("ERROR al iniciar SOC: 0x%08X\n", "SOC init error: 0x%08X\n"), (unsigned int)result);
         return false;
     }
     socReady = true;
 
-    if (SOCU_GetIPInfo(&localAddress, &netmask, &broadcast) == 0) {
-        const char *ipText = inet_ntoa(localAddress);
-        snprintf(localIp, INET_ADDRSTRLEN, "%s", ipText ? ipText : UI_TEXT("desconocida", "unknown"));
-    } else {
+    bool addressChanged = false;
+    if (!refresh_local_network_info(localIp, &addressChanged)) {
         snprintf(localIp, INET_ADDRSTRLEN, UI_TEXT("no disponible", "unavailable"));
     }
+    lastNetworkInfoPollMs = osGetTime();
 
-    udpSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (udpSocket < 0) {
-        printf(UI_TEXT("ERROR al crear socket: %d\n%s\n", "Socket creation error: %d\n%s\n"), errno, strerror(errno));
-        return false;
-    }
-
-    int socketFlags = fcntl(udpSocket, F_GETFL, 0);
-    if (socketFlags < 0 || fcntl(udpSocket, F_SETFL, socketFlags | O_NONBLOCK) < 0) {
-        printf(UI_TEXT("ERROR: no se pudo configurar la recepcion UDP.\n",
-                       "ERROR: could not configure UDP reception.\n"));
+    if (!open_udp_socket()) {
+        int socketError = lastSocketRecoveryError;
+        printf(UI_TEXT("ERROR al crear/configurar socket: %d\n%s\n",
+                       "Socket creation/configuration error: %d\n%s\n"),
+               socketError, strerror(socketError));
         return false;
     }
 
@@ -1400,7 +1489,15 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
     print_ui_line(48, "PAQUETES: %lu       ERRORES: %lu", sent, errors);
     print_ui_line(48, "FRECUENCIA: HASTA 60 Hz  RECEPTOR: %s",
                   receiverConnected ? "OK" : UI_TEXT("ESPERANDO", "WAITING"));
-    print_ui_line(48, "ULTIMO ERROR: %s", lastError ? strerror(lastError) : "NINGUNO");
+    print_ui_line(48, "ULTIMO ERROR: %s [%d]",
+                   lastError ? strerror(lastError) : "NINGUNO", lastError);
+    print_ui_line(48, "IP LOCAL: %s (SOCU %d)",
+                   networkInfoAvailable ? "DISPONIBLE" : "NO DISPONIBLE",
+                   lastNetworkInfoError);
+    print_ui_line(48, "REAPERTURAS SOCKET: %lu", socketRecoveryCount);
+    print_ui_line(48, "ERROR RECUPERACION: %s [%d]",
+                   lastSocketRecoveryError ? strerror(lastSocketRecoveryError) : "NINGUNO",
+                   lastSocketRecoveryError);
 
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
     print_ui_line(48, "");
@@ -2599,6 +2696,27 @@ int main(int argc, char **argv) {
         };
 
         const u64 nowMs = osGetTime();
+        if (nowMs - lastNetworkInfoPollMs >= NETWORK_INFO_REFRESH_MS) {
+            lastNetworkInfoPollMs = nowMs;
+            bool addressChanged = false;
+            const bool networkHasAddress = refresh_local_network_info(localIp, &addressChanged);
+            if (!networkHasAddress) {
+                receiverConnected = false;
+                ackPending = false;
+            } else if (addressChanged) {
+                receiverConnected = false;
+                lastReceiverAckMs = 0;
+                ackPending = false;
+                forceNetworkSend = true;
+                if (recreate_udp_socket()) {
+                    lastSocketRecoveryMs = nowMs;
+                } else {
+                    lastError = lastSocketRecoveryError;
+                    lastSendFailed = true;
+                }
+            }
+        }
+
         const bool stateChanged = lastSendFailed
             ? (!hasLastAttemptedState || !controller_frame_state_equal(&currentState, &lastAttemptedState))
             : (!hasLastSentState || !controller_frame_state_equal(&currentState, &lastSentState));
@@ -2632,8 +2750,20 @@ int main(int argc, char **argv) {
                 ackPollDeadlineMs = nowMs + ACK_POLL_WINDOW_MS;
             } else {
                 sendErrors++;
-                lastError = errno;
+                const int sendError = result < 0 ? errno : EIO;
+                lastError = sendError;
                 lastSendFailed = true;
+
+                if (is_recoverable_network_error(sendError) &&
+                    (lastSocketRecoveryMs == 0 ||
+                     nowMs - lastSocketRecoveryMs >= SOCKET_RECOVERY_RETRY_MS)) {
+                    lastSocketRecoveryMs = nowMs;
+                    receiverConnected = false;
+                    ackPending = false;
+                    if (recreate_udp_socket()) {
+                        forceNetworkSend = true;
+                    }
+                }
             }
         }
 
