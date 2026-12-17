@@ -122,8 +122,18 @@ class Diagnostics:
         with self._lock:
             self.stale_packets += 1
 
-    def accepted_packet(self, packet: ControllerPacket, now: float, gap: int) -> None:
+    def accepted_packet(
+        self, packet: ControllerPacket, now: float, gap: int, session_reset: bool = False
+    ) -> None:
         with self._lock:
+            if session_reset:
+                self.last_packet_at = None
+                self._intervals.clear()
+                self.average_interval_ms = 0.0
+                self.jitter_ms = 0.0
+                self._last_packet = None
+                self._packet_times.clear()
+                self._event("Nueva sesión de emisor; ventana de métricas reiniciada")
             if self.last_packet_at is not None:
                 interval = max(0.0, (now - self.last_packet_at) * 1000.0)
                 self._intervals.append(interval)

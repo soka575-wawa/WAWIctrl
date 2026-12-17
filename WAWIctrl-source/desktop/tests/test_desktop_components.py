@@ -36,6 +36,19 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertNotIn("MAC address:", report)
 
 
+class SessionDiagnosticsTests(unittest.TestCase):
+    def test_new_sender_session_resets_interval_window_and_jitter(self):
+        diagnostics = Diagnostics()
+        diagnostics.receiver_started(4950)
+        diagnostics.receiver_listening()
+        diagnostics.accepted_packet(packet(buttons=1), 10.0, 0, session_reset=True)
+        diagnostics.accepted_packet(packet(buttons=2), 10.02, 0, session_reset=False)
+        self.assertGreater(diagnostics.average_interval_ms, 0)
+        diagnostics.accepted_packet(packet(buttons=1), 50.0, 0, session_reset=True)
+        self.assertEqual(diagnostics.average_interval_ms, 0)
+        self.assertEqual(diagnostics.jitter_ms, 0)
+
+
 class MappingTests(unittest.TestCase):
     def setUp(self):
         self.backend = KeyboardBackend.__new__(KeyboardBackend)

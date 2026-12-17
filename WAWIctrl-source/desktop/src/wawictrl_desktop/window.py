@@ -81,6 +81,17 @@ TEXT = {
         "diag_ack_error": "Último error de ACK",
         "diag_output": "Modo / backend",
         "diag_output_error": "Último error de salida",
+        "diag_socket_binds": "Enlaces / reaperturas de socket",
+        "diag_process_uptime": "Tiempo del proceso",
+        "diag_socket_uptime": "Tiempo del socket",
+        "diag_average_jitter": "Intervalo medio / jitter",
+        "diag_recent_events": "Eventos recientes",
+        "diag_listening": "ESCUCHANDO",
+        "diag_stopped": "DETENIDO",
+        "diag_connected": "conectada",
+        "diag_no_packets": "sin paquetes recientes",
+        "diag_seconds": "s",
+        "diag_changes": "Cambios de estado / keepalive",
         "none": "ninguno",
         "service_error": "No se pudo iniciar el backend de entrada",
         "close_error": "No se pudo cerrar el dispositivo virtual correctamente.",
@@ -143,6 +154,17 @@ TEXT = {
         "diag_ack_error": "Last ACK error",
         "diag_output": "Mode / backend",
         "diag_output_error": "Last output error",
+        "diag_socket_binds": "Socket binds / reopenings",
+        "diag_process_uptime": "Process uptime",
+        "diag_socket_uptime": "Socket uptime",
+        "diag_average_jitter": "Average interval / jitter",
+        "diag_recent_events": "Recent events",
+        "diag_listening": "LISTENING",
+        "diag_stopped": "STOPPED",
+        "diag_connected": "connected",
+        "diag_no_packets": "no recent packets",
+        "diag_seconds": "s",
+        "diag_changes": "State changes / keepalives",
         "none": "none",
         "service_error": "Could not start the input backend",
         "close_error": "Could not close the virtual device cleanly.",
@@ -197,7 +219,7 @@ class MainWindow(QMainWindow):
         self._status_message = ""
         self._build_ui()
         self._apply_theme()
-        self._refresh_backend()
+        self.diagnostics.set_backend_status("Backend pendiente de iniciar recepción")
         self._refresh_timer = QTimer(self)
         self._refresh_timer.timeout.connect(self._refresh_live_status)
         self._refresh_timer.start(250)
@@ -332,6 +354,7 @@ class MainWindow(QMainWindow):
 
         stats_grid = QGridLayout()
         self.stat_labels: dict[str, QLabel] = {}
+        self.stat_title_labels: dict[str, QLabel] = {}
         stat_keys = ("packets", "rate", "interval", "loss")
         for index, key in enumerate(stat_keys):
             value = QLabel("—")
@@ -345,6 +368,7 @@ class MainWindow(QMainWindow):
             body_layout.addWidget(label)
             stats_grid.addWidget(card("", body), 0, index)
             self.stat_labels[key] = value
+            self.stat_title_labels[key] = label
         layout.addLayout(stats_grid)
         note = QLabel(tr(self.data["language"], "gamepad_note"))
         note.setObjectName("Muted")
@@ -478,8 +502,8 @@ class MainWindow(QMainWindow):
         self.language_combo.addItem("English", "en")
         self.language_combo.setCurrentIndex(0 if self.data["language"] == "es" else 1)
         self.language_combo.currentIndexChanged.connect(self._language_changed)
-        form.addRow(tr(self.data["language"], "language"), self.language_combo)
-        self.language_form_label = form.labelForField(self.language_combo)
+        self.language_form_label = QLabel(tr(self.data["language"], "language"))
+        form.addRow(self.language_form_label, self.language_combo)
 
         self.theme_combo = QComboBox()
         self._palette_names = {
@@ -494,16 +518,16 @@ class MainWindow(QMainWindow):
         current_theme = self.data["theme"]
         self.theme_combo.setCurrentIndex(list(self._palette_names).index(current_theme))
         self.theme_combo.currentTextChanged.connect(self._theme_changed)
-        form.addRow(tr(self.data["language"], "theme"), self.theme_combo)
-        self.theme_form_label = form.labelForField(self.theme_combo)
+        self.theme_form_label = QLabel(tr(self.data["language"], "theme"))
+        form.addRow(self.theme_form_label, self.theme_combo)
 
         self.mode_combo = QComboBox()
         self.mode_combo.addItem(tr(self.data["language"], "gamepad"), "gamepad")
         self.mode_combo.addItem(tr(self.data["language"], "keyboard"), "keyboard")
         self.mode_combo.setCurrentIndex(0 if self.data["mode"] == "gamepad" else 1)
         self.mode_combo.currentIndexChanged.connect(self._mode_changed)
-        form.addRow(tr(self.data["language"], "mode"), self.mode_combo)
-        self.mode_form_label = form.labelForField(self.mode_combo)
+        self.mode_form_label = QLabel(tr(self.data["language"], "mode"))
+        form.addRow(self.mode_form_label, self.mode_combo)
 
         self.deadzone_slider = QSlider(Qt.Horizontal)
         self.deadzone_slider.setRange(0, 50)
@@ -513,8 +537,8 @@ class MainWindow(QMainWindow):
         deadzone_row.addWidget(self.deadzone_slider, 1)
         deadzone_row.addWidget(self.deadzone_value)
         self.deadzone_slider.valueChanged.connect(lambda v: self._tuning_changed("deadzone", v, self.deadzone_value))
-        form.addRow(tr(self.data["language"], "deadzone"), deadzone_row)
-        self.deadzone_form_label = form.labelForField(deadzone_row)
+        self.deadzone_form_label = QLabel(tr(self.data["language"], "deadzone"))
+        form.addRow(self.deadzone_form_label, deadzone_row)
 
         self.sensitivity_slider = QSlider(Qt.Horizontal)
         self.sensitivity_slider.setRange(50, 150)
@@ -524,8 +548,8 @@ class MainWindow(QMainWindow):
         sensitivity_row.addWidget(self.sensitivity_slider, 1)
         sensitivity_row.addWidget(self.sensitivity_value)
         self.sensitivity_slider.valueChanged.connect(lambda v: self._tuning_changed("sensitivity", v, self.sensitivity_value))
-        form.addRow(tr(self.data["language"], "sensitivity"), sensitivity_row)
-        self.sensitivity_form_label = form.labelForField(sensitivity_row)
+        self.sensitivity_form_label = QLabel(tr(self.data["language"], "sensitivity"))
+        form.addRow(self.sensitivity_form_label, sensitivity_row)
 
         self.auto_start_checkbox = QCheckBox(tr(self.data["language"], "auto_start"))
         self.auto_start_checkbox.setChecked(bool(self.data.get("autostart", True)))
@@ -594,7 +618,7 @@ class MainWindow(QMainWindow):
         }
         self.store.save()
         if self.receiver.running and self.data["mode"] == "keyboard":
-            self._refresh_backend()
+            self._refresh_backend(force=True)
 
     def _select_page(self, index: int) -> None:
         self.pages.setCurrentIndex(index)
@@ -682,9 +706,11 @@ class MainWindow(QMainWindow):
         self.header_subtitle.setText(tr(language, "subtitle"))
         self.port_label.setText(tr(language, "port"))
         self.receiver_button.setText(tr(language, "stop" if self.receiver.running else "start"))
+        snap = self.diagnostics.snapshot()
         self.connection_status.setText(
-            tr(language, "connected" if self.diagnostics.snapshot()["connected"] else
-               "waiting" if self.receiver.running else "stopped")
+            tr(language, "connected" if snap["connected"] else
+               "waiting" if self.receiver.running and snap["listening"] else
+               "recovering" if self.receiver.running else "stopped")
         )
         self.connection_card.layout().itemAt(0).widget().setText(tr(language, "network"))
         self.gamepad_note.setText(tr(language, "gamepad_note"))
@@ -724,6 +750,8 @@ class MainWindow(QMainWindow):
         self.theme_combo.blockSignals(True)
         self.theme_combo.setCurrentIndex(list(self._palette_names).index(self.data["theme"]))
         self.theme_combo.blockSignals(False)
+        for key, label in self.stat_title_labels.items():
+            label.setText(tr(language, key))
         self.mapping_table.setHorizontalHeaderLabels([
             tr(language, "control"), tr(language, "key")
         ])
@@ -756,7 +784,7 @@ class MainWindow(QMainWindow):
         value_label.setText(f"{value}%")
         self.store.save()
         if self.receiver.running and self.data["mode"] == "gamepad":
-            self._refresh_backend()
+            self._refresh_backend(force=True)
 
     def _port_changed(self, port: int) -> None:
         self.data["port"] = int(port)
@@ -764,7 +792,7 @@ class MainWindow(QMainWindow):
         if self.receiver.running:
             self.receiver.start(port)
 
-    def _refresh_backend(self) -> None:
+    def _refresh_backend(self, force: bool = False) -> None:
         with self._backend_lock:
             old = self._backend
             self._backend = None
@@ -773,6 +801,9 @@ class MainWindow(QMainWindow):
                     old.close()
                 except Exception as error:
                     self.diagnostics.backend_error(f"Error al liberar backend: {error}")
+            if not (force or self.receiver.running):
+                self.diagnostics.set_backend_status("Backend seleccionado; se inicializa al iniciar recepción")
+                return
             try:
                 if self.data["mode"] == "gamepad":
                     self._backend = create_gamepad_backend(
@@ -820,8 +851,8 @@ class MainWindow(QMainWindow):
             port = self.port_spin.value()
             self.data["port"] = port
             self.store.save()
-            self._refresh_backend()
             self.receiver.start(port)
+            self._refresh_backend(force=True)
             self.receiver_button.setText(tr(self.data["language"], "stop"))
         except Exception as error:
             QMessageBox.critical(self, tr(self.data["language"], "error"), str(error))
@@ -901,23 +932,28 @@ class MainWindow(QMainWindow):
             self.diagnostics.event("Se perdio la recepcion; controles liberados")
         self._last_connected = connected
         if hasattr(self, "diagnostics_text"):
+            none = tr(language, "none")
+            connection_state = (
+                tr(language, "diag_connected") if connected
+                else tr(language, "diag_no_packets")
+            )
             lines = [
-                f"UDP: {'ESCUCHANDO' if snap['listening'] else 'DETENIDO'} · puerto {snap['port']}",
-                f"Conexión 3DS: {'activa' if connected else 'sin paquetes recientes'}",
-                f"Proceso: PID {snap['process_id']} · {snap['process_uptime_seconds']} s",
-                f"Socket: {snap['socket_uptime_seconds'] if snap['socket_uptime_seconds'] is not None else '—'} s · enlazado {snap['socket_binds']} veces · reabierto {snap['socket_reopens']} veces",
-                f"Reintentos UDP: {snap['socket_retries']}",
-                f"Paquetes válidos / inválidos / antiguos: {snap['valid_packets']} / {snap['invalid_packets']} / {snap['stale_packets']}",
-                f"Pérdida estimada: {snap['lost_packets']} ({snap['loss_percent']:.1f}%)",
-                f"Frecuencia: {snap['packets_per_second']} paquetes/s · intervalo medio {snap['average_interval_ms']:.1f} ms · jitter {snap['jitter_ms']:.1f} ms",
-                f"Última secuencia: {snap['last_sequence'] if snap['last_sequence'] is not None else '—'}",
-                f"Cambios de estado / keepalive: {snap['state_changes']} / {snap['keepalives']}",
-                f"Último error de socket: {snap['last_socket_error'] or 'ninguno'}",
-                f"Último error de ACK: {snap['last_ack_error'] or 'ninguno'}",
-                f"Modo / backend: {snap['mode']} · {snap['backend_status']}",
-                f"Último error de salida: {snap['last_backend_error'] or 'ninguno'}",
+                f"{tr(language, 'diag_udp')}: {tr(language, 'diag_listening') if snap['listening'] else tr(language, 'diag_stopped')} · {tr(language, 'port')} {snap['port']}",
+                f"{tr(language, 'diag_connection')}: {connection_state}",
+                f"{tr(language, 'diag_process')}: PID {snap['process_id']} · {snap['process_uptime_seconds']} {tr(language, 'diag_seconds')}",
+                f"{tr(language, 'diag_socket')}: {snap['socket_uptime_seconds'] if snap['socket_uptime_seconds'] is not None else '—'} {tr(language, 'diag_seconds')} · {tr(language, 'diag_socket_binds')}: {snap['socket_binds']} / {snap['socket_reopens']}",
+                f"{tr(language, 'diag_retries')}: {snap['socket_retries']}",
+                f"{tr(language, 'diag_packets')}: {snap['valid_packets']} / {snap['invalid_packets']} / {snap['stale_packets']}",
+                f"{tr(language, 'diag_loss')}: {snap['lost_packets']} ({snap['loss_percent']:.1f}%)",
+                f"{tr(language, 'diag_rate')}: {snap['packets_per_second']} pkt/s · {tr(language, 'diag_average_jitter')}: {snap['average_interval_ms']:.1f} / {snap['jitter_ms']:.1f} ms",
+                f"{tr(language, 'diag_sequence')}: {snap['last_sequence'] if snap['last_sequence'] is not None else '—'}",
+                f"{tr(language, 'diag_changes')}: {snap['state_changes']} / {snap['keepalives']}",
+                f"{tr(language, 'diag_socket_error')}: {snap['last_socket_error'] or none}",
+                f"{tr(language, 'diag_ack_error')}: {snap['last_ack_error'] or none}",
+                f"{tr(language, 'diag_output')}: {snap['mode']} · {snap['backend_status']}",
+                f"{tr(language, 'diag_output_error')}: {snap['last_backend_error'] or none}",
                 "",
-                tr(language, "recent_events") + ":",
+                tr(language, "diag_recent_events") + ":",
                 *snap["recent_events"],
             ]
             self.diagnostics_text.setText("\n".join(lines))

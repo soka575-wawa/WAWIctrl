@@ -93,7 +93,7 @@ class UdpReceiver:
                         continue
                     if reset:
                         self.diagnostics.network_event("Nueva sesion de emisor UDP")
-                    self.diagnostics.accepted_packet(packet, now, gap)
+                    self.diagnostics.accepted_packet(packet, now, gap, session_reset=reset)
 
                     try:
                         active.sendto(encode_ack(packet.sequence), address)

@@ -285,8 +285,10 @@ class KeyboardBackend:
                 ("dwExtraInfo", ULONG_PTR),
             ]
 
+        union_size = 32 if ctypes.sizeof(ctypes.c_void_p) == 8 else 24
+
         class INPUT_UNION(ctypes.Union):
-            _fields_ = [("ki", KEYBDINPUT), ("padding", ctypes.c_byte * 32)]
+            _fields_ = [("ki", KEYBDINPUT), ("padding", ctypes.c_byte * union_size)]
 
         class INPUT(ctypes.Structure):
             _anonymous_ = ("u",)

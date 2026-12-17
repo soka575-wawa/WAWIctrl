@@ -98,13 +98,13 @@ PyInstaller builds for the operating system on which it is run; a Windows execut
 
 \`\`\`bash
 python -m pip install pyinstaller
-pyinstaller --noconfirm --clean --windowed --name WAWIctrlDesktop --collect-all PySide6 --add-data "src/wawictrl_desktop/assets:assets" src/wawictrl_desktop/__main__.py
+pyinstaller --noconfirm --clean --windowed --name WAWIctrlDesktop --collect-all PySide6 --add-data "src/wawictrl_desktop/assets/wawictrl-icon.png:wawictrl_desktop/assets" src/wawictrl_desktop/__main__.py
 \`\`\`
 
 On Windows, use a semicolon in \`--add-data\` instead of a colon:
 
 \`\`\`powershell
-pyinstaller --noconfirm --clean --windowed --name WAWIctrlDesktop --collect-all PySide6 --add-data "src/wawictrl_desktop/assets;assets" src/wawictrl_desktop/__main__.py
+pyinstaller --noconfirm --clean --windowed --name WAWIctrlDesktop --collect-all PySide6 --add-data "src/wawictrl_desktop/assets/wawictrl-icon.png;wawictrl_desktop/assets" src/wawictrl_desktop/__main__.py
 \`\`\`
 
 ## Network and security
