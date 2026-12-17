@@ -926,7 +926,7 @@ class MainWindow(QMainWindow):
         )
         if self.receiver.running and chosen != self.receiver.bind_address:
             self.receiver.start(self.port_spin.value(), chosen)
-            self.diagnostics.event(f"Interfaz de red actualizada: {chosen}")
+            self.diagnostics.event("Interfaz de red actualizada")
 
     def _interface_changed(self, _index: int) -> None:
         chosen = self._selected_bind_address()
@@ -936,7 +936,7 @@ class MainWindow(QMainWindow):
         )
         if self.receiver.running and chosen != self.receiver.bind_address:
             self.receiver.start(self.port_spin.value(), chosen)
-            self.diagnostics.event(f"Interfaz seleccionada: {chosen}")
+            self.diagnostics.event("Interfaz de red seleccionada")
 
     def _open_external_link(self, url: str) -> None:
         if not QDesktopServices.openUrl(QUrl(url)):

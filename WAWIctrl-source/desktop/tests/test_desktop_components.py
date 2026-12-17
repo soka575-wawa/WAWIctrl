@@ -23,7 +23,7 @@ def packet(buttons=0, circle_x=0, circle_y=0, macro_flags=0, left_trigger=0, rig
 class DiagnosticsTests(unittest.TestCase):
     def test_reports_socket_and_packet_state_without_network_identity(self):
         diagnostics = Diagnostics()
-        diagnostics.receiver_started(4950)
+        diagnostics.receiver_started(4950, "192.168.1.20")
         diagnostics.receiver_listening()
         diagnostics.ack_sent()
         diagnostics.accepted_packet(packet(buttons=1), 100.0, 0)
@@ -35,6 +35,7 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertIn("Network is down", report)
         self.assertIn("Valid packets: 1", report)
         self.assertNotIn("192.168.", report)
+        self.assertNotIn("192.168.1.20", report)
         self.assertNotIn("MAC address:", report)
 
 

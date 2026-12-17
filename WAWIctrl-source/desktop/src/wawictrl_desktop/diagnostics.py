@@ -91,7 +91,7 @@ class Diagnostics:
             self.socket_binds += 1
             if self.socket_binds > 1:
                 self.socket_reopens += 1
-            self._event(f"Socket UDP enlazado en {self.bind_address}:{self.port}")
+            self._event(f"Socket UDP enlazado en puerto {self.port}")
 
     def receiver_stopped(self) -> None:
         with self._lock:

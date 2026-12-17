@@ -20,7 +20,7 @@ def available_ipv4_interfaces() -> list[tuple[str, str]]:
     """Return active, usable IPv4 interfaces, preferring Wi-Fi/Ethernet over VPNs."""
     try:
         addresses, statuses = psutil.net_if_addrs(), psutil.net_if_stats()
-    except (OSError, RuntimeError):
+    except (OSError, RuntimeError, psutil.Error):
         return []
     results: list[tuple[str, str]] = []
     for name, entries in addresses.items():
