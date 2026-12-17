@@ -1,4 +1,4 @@
-## WAWIctrl 1.3 — 2026-12-17 (unified release)
+## WAWIctrl 1.3 — 2026-12-17 (release candidate; not yet published)
 
 All four platform targets use the same public version: **1.3**.
 
