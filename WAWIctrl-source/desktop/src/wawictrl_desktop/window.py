@@ -1006,6 +1006,7 @@ class MainWindow(QMainWindow):
         )
         if answer != QMessageBox.Yes:
             return
+        self._tuning_save_timer.stop()
         was_running = self.receiver.running
         if was_running:
             self.receiver.stop()
