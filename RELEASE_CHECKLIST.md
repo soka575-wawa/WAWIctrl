@@ -14,6 +14,8 @@
 - [x] Same Linux executable passed startup smoke test on Ubuntu 24.04.
 
 ## Release publication
+
+The published GitHub release is still v1.2. Version 1.3 must remain unpublished until the Android APK signature is verified against that release.
 - [ ] Build Android release APK with the previous release's private signing keystore.
 - [ ] Verify Android APK certificate SHA-256 matches v1.2.
 - [ ] Collect final CIA/3DSX/SMDH and Windows/Linux executables from the same successful CI commit.
