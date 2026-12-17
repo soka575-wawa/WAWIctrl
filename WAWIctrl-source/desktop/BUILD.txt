@@ -58,10 +58,13 @@ Output:
 
     dist\\WAWIctrlDesktop.exe
 
-Copy that single .exe to another compatible Windows computer. Windows gamepad
-output still requires a separate ViGEmBus installation; the driver is not
-bundled. Keyboard output uses the Windows SendInput API and does not require
-ViGEmBus.
+Copy that single .exe to another compatible Windows computer. Keyboard output
+uses Windows SendInput and needs no driver. For virtual gamepad output, open
+the connection page and click INSTALL GAMEPAD DRIVER. WAWIctrl downloads the
+official ViGEmBus 1.22.0 installer, checks its pinned SHA-256, and launches it
+with the normal Windows administrator prompt. Install it once, then close and
+reopen WAWIctrl. The upstream ViGEmBus project was retired in November 2023;
+this remains a legacy compatibility dependency.
 
 WHAT THE SCRIPTS DO
 -------------------
@@ -79,6 +82,6 @@ IMPORTANT
 
 The executable is a single file, but it is not a universal static binary:
 Linux still needs compatible system libraries. Linux gamepad/keyboard output
-needs /dev/uinput access. Windows gamepad output needs the separately
-installed ViGEmBus driver. Build/CI checks do not replace real controller
+needs /dev/uinput access. Windows virtual gamepad output needs the one-time ViGEmBus system-driver
+installation described above. Build/CI checks do not replace real controller
 tests on each operating system.
