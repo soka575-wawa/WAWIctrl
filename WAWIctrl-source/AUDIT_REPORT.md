@@ -92,3 +92,61 @@ This section records changes made after the historical v1.0.0 audit above; it do
 - The Android keyboard input-method declaration and the existing UDP v2 / legacy v1 compatibility are retained.
 - Automated Android tests, lint, debug/release builds and the native devkitPro 3DS build must be completed against this exact candidate before publication.
 - Physical verification of the revised stick-monitor layout, independent axis values, 3DS title and CIA update behavior remains required. This review does not authorize a public release or merge.
+
+
+## WAWIctrl 1.3 release validation — 17 December 2026
+
+This section records the 1.3 release checks on the integrated `main` commit
+`8e76243cecf5b07ff253d937ef6216c3678f1145`. Earlier audit sections above are
+historical records of the versions they explicitly name.
+
+### Unified version identifiers
+
+- Android: versionName `1.3`, versionCode `21`.
+- Nintendo 3DS: CIA version fields `1.3.0`; public release line `1.3`.
+- Windows/Linux Desktop: package and application version `1.3`.
+- Android application ID and Nintendo 3DS Title ID are unchanged.
+
+### Automated CI
+
+The integrated commit passed both GitHub Actions workflows:
+
+- [Platform CI #229](https://github.com/soka575-wawa/WAWIctrl/actions/runs/50151281283):
+  Android IME manifest guard, JVM unit tests, lint, debug/release-variant APK
+  builds, 3DS UDP diagnostic tests, bannertool/makerom setup and CIA/3DSX/SMDH
+  builds.
+- [Desktop CI #72](https://github.com/soka575-wawa/WAWIctrl/actions/runs/50151281248):
+  Windows and Linux unit tests, GUI smoke tests, Python syntax checks,
+  one-file executable packaging and packaged startup checks. The Ubuntu 22.04
+  Linux build also passed the Ubuntu 24.04 forward-compatibility startup test.
+
+These jobs validate compilation, selected logic and startup. They do not prove
+universal support across Android ROMs, games, Windows driver states or Linux
+distributions, and they do not replace physical-device testing.
+
+### Android signing and release files
+
+The published Android 1.3 APK was verified with APK Signature Scheme v2 and
+uses the same signer certificate SHA-256 as v1.2:
+
+`17eb9301bd277f0b51318550957c541d666e2b126e83e266cc8c94170bd05734`.
+
+The maintainer's local release audit reported that the individual binary
+checksums matched, the combined ZIP passed its integrity test, and every file
+extracted from the ZIP matched the included `SHA256SUMS.txt`.
+
+The stable GitHub Release is
+[WAWIctrl 1.3](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3),
+at tag `1.3`, on the commit listed above. It contains eight uploaded assets.
+
+The standalone GitHub Desktop assets are named `WAWIctrlLinux` and
+`WAWIctrlWindows.exe`; the combined ZIP and checksum manifest use the build
+names `WAWIctrlDesktop` and `WAWIctrlDesktop.exe`. Extracting the ZIP
+preserves the names expected by the checksum manifest.
+
+### Remaining scope
+
+Additional physical compatibility tests remain open for devices, ROMs,
+games, ViGEmBus configurations and Linux distributions not explicitly tested.
+The project does not claim universal compatibility. UDP remains unauthenticated
+and unencrypted; use WAWIctrl only on trusted local networks.

@@ -1,6 +1,6 @@
 # WAWIctrl Desktop changelog
 
-## 1.3 — 2026-12-17 (release candidate; not yet published)
+## 1.3 — 2026-12-17 (published)
 
 - Prepares the Windows/Linux PC receiver for the unified WAWIctrl 1.3 release.
 - Builds one-file Windows and Linux executables; Windows executable embeds the WAWIctrl application icon.

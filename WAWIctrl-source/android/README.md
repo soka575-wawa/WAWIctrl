@@ -1,6 +1,6 @@
 # WAWIctrl for Android
 
-Target release: **1.3** (release candidate; Android versionCode **21**). The latest published release is [v1.2](https://github.com/soka575-wawa/WAWIctrl/releases/tag/v1.2).
+Published release: **[WAWIctrl 1.3](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3)** (Android versionCode **21**).
 
 Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displays the received controls and can forward them through one of two input modes.
 
@@ -23,7 +23,7 @@ Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displ
 - Maps controller inputs to the selected keys/profile.
 - This is not a system-wide hardware gamepad. It works only in apps that expose a compatible `InputConnection`; some games will not accept IME-generated key input.
 
-## Features in the 1.3 release candidate
+## Features in release 1.3
 
 - **Key Mapper integration:** assign an individual Key Mapper Key Map UUID to supported controller inputs in Keyboard mode. A Key Map is triggered when its associated input is pressed; Key Mapper must be installed and the map must already exist.
 - **Automatic UUID persistence:** UUID fields are saved as they are edited; the Save action remains available.
