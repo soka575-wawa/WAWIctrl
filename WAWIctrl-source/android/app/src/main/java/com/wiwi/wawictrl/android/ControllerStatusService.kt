@@ -31,6 +31,7 @@ class ControllerStatusService : Service() {
     private var currentMode = "GAMEPAD"
     private var currentLanguage = "es"
     private var currentPort = 4950
+    private var activeReceiverPort = -1
     private var foregroundStarted = false
     private var receiver: UdpReceiver? = null
     private var connectivityManager: ConnectivityManager? = null
@@ -104,12 +105,13 @@ class ControllerStatusService : Service() {
 
     private fun startReceiverIfNeeded(port: Int) {
         val existing = receiver
-        if (existing?.isRunning() == true && currentPort == port) {
+        if (existing?.isRunning() == true && activeReceiverPort == port) {
             ControllerPacketRouter.receiverListening(port)
             return
         }
         existing?.stop()
         currentPort = port
+        activeReceiverPort = port
         val serviceReceiver = UdpReceiver(
             port = port,
             onListening = { ControllerPacketRouter.receiverListening(port) },
@@ -161,6 +163,7 @@ class ControllerStatusService : Service() {
         unregisterWifiCallback()
         receiver?.stop()
         receiver = null
+        activeReceiverPort = -1
         ControllerDiagnostics.serviceStopped()
         if (foregroundStarted) {
             if (Build.VERSION.SDK_INT >= 24) {
