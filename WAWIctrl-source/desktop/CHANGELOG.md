@@ -1,8 +1,8 @@
 # WAWIctrl Desktop changelog
 
-## 1.3 — 2026-12-17 (unified release)
+## 1.3 — 2026-12-17 (release candidate; not yet published)
 
-- Includes the Windows/Linux PC receiver in the public WAWIctrl 1.3 release.
+- Prepares the Windows/Linux PC receiver for the unified WAWIctrl 1.3 release.
 - Builds one-file Windows and Linux executables; Windows executable embeds the WAWIctrl application icon.
 - Builds Linux on Ubuntu 22.04 x86_64 (GLIBC 2.35 baseline) and smoke-tests the same executable on Ubuntu 24.04.
 - Documents Qt/X11 runtime packages and Linux `/dev/uinput` permissions.
