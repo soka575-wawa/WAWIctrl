@@ -1,5 +1,19 @@
 # WAWIctrl Desktop changelog
 
+## 1.3 — 2026-12-17 (unified release)
+
+- Includes the Windows/Linux PC receiver in the public WAWIctrl 1.3 release.
+- Builds one-file Windows and Linux executables; Windows executable embeds the WAWIctrl application icon.
+- Builds Linux on Ubuntu 22.04 x86_64 (GLIBC 2.35 baseline) and smoke-tests the same executable on Ubuntu 24.04.
+- Documents Qt/X11 runtime packages and Linux `/dev/uinput` permissions.
+- Windows virtual gamepad mode includes the guided ViGEmBus 1.22.0 installer with SHA-256 verification against Microsoft's WinGet manifest and standard UAC approval.
+- Corrects vertical direction mapping for both Windows virtual sticks and tests both axes.
+- Includes gamepad and keyboard output, UDP v1/v2 receiver, ACKs, input monitor, LAN interface selector, diagnostics, three profiles, keyboard remapping, macros, dead-zone/sensitivity, five palettes and bilingual UI.
+
+**Driver note:** ViGEmBus 1.22.0 is retired legacy software. Windows keyboard mode does not need it; virtual gamepad mode does.
+
+# WAWIctrl Desktop changelog
+
 ## 0.2.2 — 2026-12-17
 
 - Added an on-demand Windows gamepad-driver setup action to the connection page.
