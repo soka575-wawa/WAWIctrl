@@ -1,90 +1,70 @@
-# WAWIctrl 1.2 build and packaging guide
+# WAWIctrl 1.3 release build guide
 
-This guide prepares the WAWIctrl 1.2 Android and Nintendo 3DS release. Build from the reviewed `main` commit after merging the release branch. **Never move or overwrite the existing `v1.1` tag.**
+Build all targets from the same reviewed source commit.
 
-## Version identifiers
+## Unified version identifiers
+- Public version: **1.3** on Android, Nintendo 3DS, Windows and Linux.
+- Android: versionName 1.3, versionCode 21.
+- 3DS CIA fields: major 1, minor 3, micro 0.
+- Desktop package/app version: 1.3.
+- Keep Android application ID `com.wiwi.wawictrl.android` and 3DS Title ID `000400000F0A0100` unchanged.
 
-- Android: versionName **1.2**, versionCode **18**.
-- Nintendo 3DS CIA: major **1**, minor **2**, micro **0**.
-- Keep the existing Android application ID and 3DS Title ID unchanged.
-
-## Android signing key
-
-Use the **same Android keystore and key alias used for the previously published WAWIctrl APK**. A new key would prevent Android from installing this as an in-place update over the existing signed app.
-
-The Android Gradle build reads these properties:
-
-- `WAWICTRL_STORE_FILE`
-- `WAWICTRL_STORE_PASSWORD`
-- `WAWICTRL_KEY_ALIAS`
-- `WAWICTRL_KEY_PASSWORD`
-
-Store them in the user's private `~/.gradle/gradle.properties` file (with an absolute keystore path). Do not put the keystore, passwords, or local signing configuration in Git. If these properties are absent, Gradle may produce an unsigned release APK; do not distribute it.
-
-After building, locate Android SDK Build Tools' `apksigner` and verify the release APK:
-
-```bash
-SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
-APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -1)"
-test -n "$APKSIGNER"
-"$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
-```
-
-Compare the SHA-256 certificate digest with the previously published APK before distributing an update. The currently published Android asset can be downloaded and checked with:
-
-```bash
-curl -fL "https://github.com/soka575-wawa/WAWIctrl/releases/download/v1.0.1/WAWIctrl-Android-1.0.1.apk" \
-  -o /tmp/WAWIctrl-Android-1.0.1.apk
-"$APKSIGNER" verify --verbose --print-certs /tmp/WAWIctrl-Android-1.0.1.apk
-"$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
-```
-
-The certificate SHA-256 digest shown for both files must match. If it does not, stop: the candidate will not install as an update over the previously released APK.
-
-## Build and test
-
-From the repository root:
+## Android signing (mandatory for public update)
+Use the same private keystore and key alias as the previous public APK. Gradle properties: `WAWICTRL_STORE_FILE`, `WAWICTRL_STORE_PASSWORD`, `WAWICTRL_KEY_ALIAS`, `WAWICTRL_KEY_PASSWORD`. Store them in private `~/.gradle/gradle.properties` or inject from protected CI secrets; never commit the keystore or passwords.
 
 ```bash
 cd WAWIctrl-source/android
 python3 scripts/verify_ime_manifest.py
 ./gradlew --no-daemon clean testDebugUnitTest lintDebug assembleDebug assembleRelease
-
-cd ../3ds
-python3 -m unittest discover -s tests -v
-python3 -m py_compile tools/udp_receiver.py tests/test_udp_receiver.py
-make clean
-make cia
+SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
+APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -1)"
+"$APKSIGNER" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
 ```
 
-The 3DS build requires devkitPro/devkitARM, libctru, `bannertool` and `makerom`. The CIA is packaged by `makerom`; it does not use the Android APK keystore. The `.3dsx` and `.smdh` files are homebrew assets, not Android-signed packages.
+Compare the certificate SHA-256 with the v1.2 APK. Do not publish if it differs. Do not publish the debug APK or unsigned CI release APK.
 
-## Package files and checksums
-
-From the repository root, after verifying that the Gradle release APK is signed:
+## Nintendo 3DS
+Requires devkitPro/devkitARM, libctru, `bannertool` and `makerom`.
 
 ```bash
-ROOT="$PWD/WAWIctrl-source"
-OUT="$PWD/dist/WAWIctrl-1.2"
-mkdir -p "$OUT"
-
-cp "$ROOT/android/app/build/outputs/apk/release/app-release.apk" \
-  "$OUT/WAWIctrl-Android-1.2.apk"
-cp "$ROOT/3ds/WAWIctrl.cia" "$OUT/"
-cp "$ROOT/3ds/WAWIctrl.3dsx" "$OUT/"
-cp "$ROOT/3ds/WAWIctrl.smdh" "$OUT/"
-
-(
-  cd "$OUT"
-  sha256sum WAWIctrl-Android-1.2.apk WAWIctrl.cia WAWIctrl.3dsx WAWIctrl.smdh \
-    > SHA256SUMS.txt
-  zip -9 "../WAWIctrl-1.2.zip" \
-    WAWIctrl-Android-1.2.apk WAWIctrl.cia WAWIctrl.3dsx WAWIctrl.smdh SHA256SUMS.txt
-)
+cd WAWIctrl-source/3ds
+python3 -m unittest discover -s tests -v
+make clean all cia
 ```
 
-Before publication, verify the APK signature against the existing v1.1 release, confirm the CIA metadata is 1.2.0 with the unchanged Title ID, and verify the generated SHA-256 checksums.
+Outputs: `WAWIctrl.3dsx`, `WAWIctrl.smdh`, `WAWIctrl.cia`.
 
-## Publication
+## Windows Desktop
+Requires Windows 10/11 x64 and Python 3.10+.
 
-After the signed APK and 3DS files have been built and verified, create and push the new `v1.2` tag, then publish the assets with `gh release create v1.2`. Attach `WAWIctrl-Android-1.2.apk`, `WAWIctrl.cia`, `WAWIctrl.3dsx`, `WAWIctrl.smdh`, `WAWIctrl-1.2.zip` and `SHA256SUMS.txt`. Never reuse the `v1.1` tag or distribute an unsigned APK.
+```powershell
+cd .\WAWIctrl-source\desktop
+.\build.ps1
+```
+
+Output: `dist\WAWIctrlDesktop.exe`. Virtual gamepad runtime requires ViGEmBus 1.22.0 via the app's verified official installer/UAC action; keyboard mode does not.
+
+## Linux Desktop
+Official binary target: x86_64 Ubuntu 22.04+ / Ubuntu-based distribution with glibc 2.35+. Built on Ubuntu 22.04 and smoke-tested on Ubuntu 24.04. Not for Ubuntu 20.04 or older, ARM or 32-bit Linux.
+
+```bash
+sudo apt update
+sudo apt install -y python3 python3-venv python3-dev build-essential \
+  libegl1 libgl1 libdbus-1-3 libfontconfig1 libfreetype6 \
+  libx11-6 libx11-xcb1 libxext6 libxrender1 libxi6 libsm6 libice6 \
+  libxcb1 libxcb-glx0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+  libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+  libxcb-shm0 libxcb-sync1 libxcb-xfixes0 libxcb-xinerama0 \
+  libxcb-xkb1 libxcb-util1 libxkbcommon0 libxkbcommon-x11-0
+cd WAWIctrl-source/desktop
+bash build.sh
+```
+
+Linux virtual output needs `/dev/uinput` permissions; the setup procedure is in `WAWIctrl-source/desktop/README.md`.
+
+## Signatures and checksums
+Generate `SHA256SUMS.txt` using `sha256sum` after assembling the files. Checksums detect corruption but are not publisher signatures.
+
+Only the Android APK is application-signed, and it must match v1.2's certificate. The Windows EXE is not Authenticode-signed, Linux has no publisher signature, and 3DS homebrew packages are not Nintendo-authorized signed content. Never claim otherwise.
+
+Create the immutable tag `v1.3` at the reviewed commit and attach all platform assets, checksums and the combined ZIP to the GitHub Release. Never alter the v1.2 tag.
