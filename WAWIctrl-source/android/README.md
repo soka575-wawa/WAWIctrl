@@ -23,7 +23,7 @@ Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displ
 - Maps controller inputs to the selected keys/profile.
 - This is not a system-wide hardware gamepad. It works only in apps that expose a compatible `InputConnection`; some games will not accept IME-generated key input.
 
-## Features included in release 1.3
+## Features in the 1.3 release candidate
 
 - **Key Mapper integration:** assign an individual Key Mapper Key Map UUID to supported controller inputs in Keyboard mode. A Key Map is triggered when its associated input is pressed; Key Mapper must be installed and the map must already exist.
 - **Automatic UUID persistence:** UUID fields are saved as they are edited; the Save action remains available.
