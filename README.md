@@ -2,26 +2,26 @@
 
 **Turn a Nintendo 3DS into a configurable wireless controller for Android or a Windows/Linux PC.**
 
-**Latest published release: 1.2.** The unified **1.3 release candidate** has passed CI, but is not published yet because the Android update APK still needs to be signed with the same private certificate as v1.2. The candidate uses Android versionName 1.3/versionCode 21, 3DS CIA metadata 1.3.0 and Desktop version 1.3.
+**Latest stable release: [WAWIctrl 1.3](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3).** Android, Nintendo 3DS, Windows and Linux share the public version number 1.3. Android uses versionCode 21; the 3DS CIA metadata is 1.3.0; the Desktop application reports version 1.3.
 
 WAWIctrl sends controller state over a local Wi-Fi network using UDP port **4950**. The Nintendo 3DS is the controller/sender; Android or the desktop application is the receiver.
 
 ## Downloads
 
-The latest public download is [WAWIctrl v1.2](https://github.com/soka575-wawa/WAWIctrl/releases/tag/v1.2). Version 1.3 is still a release candidate; its [CI artifacts](https://github.com/soka575-wawa/WAWIctrl/actions) are temporary test builds, not permanent public releases.
-
-Planned files for the 1.3 release:
+The permanent downloads are available in the [WAWIctrl 1.3 GitHub Release](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3):
 
 | Platform | File | Purpose |
 |---|---|---|
 | Android | `WAWIctrl-Android-1.3.apk` | Android receiver; public update must use the previous release's signing key. |
 | Nintendo 3DS | `WAWIctrl.cia` | Install with FBI. |
 | Nintendo 3DS | `WAWIctrl.3dsx` + `WAWIctrl.smdh` | Homebrew Launcher. |
-| Windows | `WAWIctrlDesktop.exe` | One-file PC receiver. |
-| Linux | `WAWIctrlDesktop` | One-file x86_64 PC receiver; no separate file-manager icon is bundled. |
-| All | `SHA256SUMS.txt`, `WAWIctrl-1.3.zip` | Integrity checks and combined archive. |
+| Windows | `WAWIctrlWindows.exe` | One-file x64 PC receiver. |
+| Linux | `WAWIctrlLinux` | One-file x86_64 PC receiver; no separate file-manager icon is bundled. |
+| All | `SHA256SUMS.txt`, `WAWIctrl-1.3.zip` | SHA-256 manifest and complete release archive. |
 
-**Signing:** the Android public APK must be signed with the maintainer's existing private keystore to install over the prior version. CI's debug APK is debug-signed for testing; its release-variant APK is unsigned unless private signing properties are supplied. Do not publish either as the public update. Windows builds are not Authenticode-signed, Linux binaries are not publisher-signed, and 3DS homebrew packages are not Nintendo-authorized signed applications. SHA-256 checksums are integrity checks, not digital signatures.
+**Verification and signing:** the published Android APK was signed with the same certificate as v1.2, so it can update that installation without uninstalling it. Windows is not Authenticode-signed and Linux has no publisher signature; neither is required for ordinary direct distribution, although the operating systems may display trust warnings. The 3DS CIA/3DSX are homebrew packages, not Nintendo-authorized software. SHA-256 checksums detect accidental corruption but are not digital signatures.
+
+The combined ZIP preserves the canonical executable filenames `WAWIctrlDesktop` and `WAWIctrlDesktop.exe` listed in `SHA256SUMS.txt`. The separately uploaded GitHub assets use the aliases `WAWIctrlLinux` and `WAWIctrlWindows.exe`; to verify a standalone executable against the manifest, rename it to the canonical filename first. The simplest option is to download the ZIP, extract it and run `sha256sum --check SHA256SUMS.txt` in that directory.
 
 ## Features
 
@@ -136,7 +136,7 @@ Creates `dist/WAWIctrlDesktop`. PyInstaller output is not a universal static bin
 
 ## CI and known limitations
 
-GitHub Actions has passed Android IME registration, unit tests, lint and APK builds; 3DS protocol tests and CIA/3DSX/SMDH builds; Windows/Linux desktop tests, GUI smoke tests, syntax checks, packaged startup and Ubuntu 22.04-to-24.04 forward compatibility for the 1.3 candidate. CI artifacts expire after 14 days; permanent downloads belong in GitHub Releases.
+GitHub Actions passed Android IME registration, unit tests, lint and APK builds; 3DS protocol tests and CIA/3DSX/SMDH builds; Windows/Linux desktop tests, GUI smoke tests, syntax checks and packaged startup; and Ubuntu 22.04-to-24.04 forward compatibility. The CI runs for the integrated 1.3 commit are [Platform CI #229](https://github.com/soka575-wawa/WAWIctrl/actions/runs/50151281283) and [Desktop CI #72](https://github.com/soka575-wawa/WAWIctrl/actions/runs/50151281248). These automated checks do not replace hardware testing on every device, ROM, game or Linux distribution.
 
 Android HID requires Shizuku and `/system/bin/hid`; IME compatibility varies by game. 3DS touch has one active point and is not remote Android touch injection. Linux output requires `/dev/uinput`; Windows gamepad mode requires legacy ViGEmBus. UDP is not encrypted/authenticated; use trusted networks. CI cannot guarantee every ROM, game, driver or distro.
 
