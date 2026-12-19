@@ -98,6 +98,21 @@ The standalone GitHub assets, combined ZIP and `SHA256SUMS.txt` use the same can
 
 ### Windows requirements
 
+A NOTE FOR WINDOWS USERS:
+How to Allow & Keep WAWIctrlDesktop.exe on Windows
+
+Windows Defender flags WAWIctrlDesktop.exe as a false positive (Trojan:Win32/Wacatac.B!ml). Here is how to safely allow it:
+• Create a dedicated folder: Make a new folder somewhere easy to find (like C:\3DS\WAWIctrl).
+• Add the folder to Windows Security Exclusions:
+• Open the Start Menu and search for Windows Security.
+• Go to Virus & threat protection → Manage settings (under Virus & threat protection settings).
+• Scroll down to Exclusions → Add or remove exclusions.
+• Click Add an exclusion → Folder, and select your new WAWIctrl folder.
+• Download directly into that folder:
+• In Chrome, go to Settings → Downloads and enable Ask where to save each file before downloading.
+• Re-download WAWIctrlDesktop.exe from the official soka575-wawa/WAWIctrl GitHub Releases page and save it straight into your excluded folder.
+• Bypass SmartScreen on first launch: When you open WAWIctrlDesktop.exe and see the "Windows protected your PC" popup, click More info → Run anyway.
+
 - Windows 10/11 x64.
 - Keyboard mode uses `SendInput` and needs no virtual gamepad driver.
 - Virtual gamepad mode requires **ViGEmBus 1.22.0**. Use the app's **Install gamepad driver** action: it obtains the official Nefarius installer, validates its SHA-256 against Microsoft's WinGet manifest and opens it via Windows UAC. Restart WAWIctrl after installation.
