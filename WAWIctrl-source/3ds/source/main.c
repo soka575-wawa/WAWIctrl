@@ -2294,7 +2294,7 @@ static bool prompt_template_name(char *name, size_t nameSize) {
     swkbdSetInitialText(&keyboard, name);
     SwkbdButton button = swkbdInputText(&keyboard, name, nameSize);
     invalidate_ui_cache();
-    return button == SWKBD_BUTTON_RIGHT && name[0] != '\\0';
+    return button == SWKBD_BUTTON_RIGHT && name[0] != '\0';
 }
 
 static void handle_template_menu_touch(
