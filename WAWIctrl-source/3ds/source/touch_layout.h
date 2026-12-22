@@ -38,10 +38,13 @@ typedef struct {
     uint8_t h;
     uint8_t mode;
     uint32_t buttonMask;
+    uint8_t hold;
 } TouchLayoutControl;
 
 typedef struct {
     TouchLayoutControl controls[TOUCH_LAYOUT_CONTROL_COUNT];
+    uint16_t holdMask;
+    int8_t previousTouchControl;
 } TouchLayout;
 
 typedef struct {
@@ -63,7 +66,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path);
 bool touch_layout_save(const TouchLayout *layout, const char *path);
 
 void touch_layout_apply(
-    const TouchLayout *layout,
+    TouchLayout *layout,
     bool active,
     uint16_t touchX,
     uint16_t touchY,
