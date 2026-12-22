@@ -44,6 +44,7 @@
 #define BRIGHTNESS_CONFIG_FILE CONFIG_DIR "/brightness.txt"
 #define TUTORIAL_CONFIG_FILE CONFIG_DIR "/tutorial.txt"
 #define EDITOR_MODE_CONFIG_FILE CONFIG_DIR "/editor_mode.txt"
+#define PHYSICAL_REMAP_CONFIG_FILE CONFIG_DIR "/physical_remap.txt"
 #define NETWORK_LOG_FILE CONFIG_DIR "/network.log"
 #define COMBO_KEY_MASK (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_START | KEY_SELECT | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT)
 
@@ -85,6 +86,10 @@ static bool layoutMacroEditMode = false;
 static bool layoutHiddenListMode = false;
 static bool tutorialMode = false;
 static bool layoutTemplateMenuMode = false;
+static bool physicalRemapMenuMode = false;
+static bool remapChoosingTarget = false;
+static unsigned int remapSelectedPhysical = 0;
+static uint8_t physicalRemap[PHYSICAL_REMAP_COUNT];
 static unsigned int selectedTemplateSlot = 0;
 static bool layoutTapOpensEditor = true;
 static bool tutorialSeen = false;
@@ -214,6 +219,8 @@ static void apply_ui_theme(void) {
 #define TOUCH_ROW_THEME 18
 #define TOUCH_ROW_CONFIRM 12
 #define TOUCH_ROW_TUTORIAL 22
+#define PHYSICAL_REMAP_COUNT 12
+#define REMAP_TARGET_COUNT 21
 #define TOUCH_ROW_CAPTURE 9
 static char topUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static char bottomUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
@@ -290,6 +297,98 @@ static void ensure_config_dir(void) {
         migrate_config_file(legacyPath, newPaths[i]);
     }
     configMigrationDone = true;
+}
+
+static const u32 physicalButtonMasks[PHYSICAL_REMAP_COUNT] = {
+    KEY_A, KEY_B, KEY_X, KEY_Y, KEY_L, KEY_R,
+    KEY_START, KEY_SELECT, KEY_DUP, KEY_DDOWN, KEY_DLEFT, KEY_DRIGHT
+};
+
+static const char *physicalButtonNames[PHYSICAL_REMAP_COUNT] = {
+    "A", "B", "X", "Y", "L", "R", "START", "SELECT",
+    "UP", "DOWN", "LEFT", "RIGHT"
+};
+
+static const char *remapTargetNames[REMAP_TARGET_COUNT] = {
+    "A", "B", "X", "Y", "L", "R", "START", "SELECT",
+    "UP", "DOWN", "LEFT", "RIGHT", "L3", "R3",
+    "M1", "M2", "M3", "M4", "HOME", "L2 DIG", "R2 DIG"
+};
+
+static void reset_physical_remap(void) {
+    for (unsigned int i = 0; i < PHYSICAL_REMAP_COUNT; ++i) {
+        physicalRemap[i] = (uint8_t)i;
+    }
+}
+
+static void load_physical_remap(void) {
+    reset_physical_remap();
+    FILE *file = fopen(PHYSICAL_REMAP_CONFIG_FILE, "r");
+    if (!file) return;
+
+    unsigned int version = 0;
+    if (fscanf(file, "WAWICTRL_REMAP %u", &version) != 1 || version != 1) {
+        fclose(file);
+        return;
+    }
+    for (unsigned int i = 0; i < PHYSICAL_REMAP_COUNT; ++i) {
+        unsigned int target = 0;
+        if (fscanf(file, "%u", &target) != 1 || target >= REMAP_TARGET_COUNT) {
+            reset_physical_remap();
+            break;
+        }
+        physicalRemap[i] = (uint8_t)target;
+    }
+    fclose(file);
+}
+
+static bool save_physical_remap(void) {
+    ensure_config_dir();
+    FILE *file = fopen(PHYSICAL_REMAP_CONFIG_FILE, "w");
+    if (!file) return false;
+    bool ok = fprintf(file, "WAWICTRL_REMAP 1\\n") > 0;
+    for (unsigned int i = 0; ok && i < PHYSICAL_REMAP_COUNT; ++i) {
+        ok = fprintf(file, "%u\\n", (unsigned int)physicalRemap[i]) > 0;
+    }
+    if (fclose(file) != 0) ok = false;
+    return ok;
+}
+
+static uint32_t map_physical_buttons(
+    u32 held,
+    uint8_t *macroMask,
+    bool *leftTriggerDigitalMode,
+    bool *leftTriggerPressed,
+    bool *rightTriggerDigitalMode,
+    bool *rightTriggerPressed
+) {
+    uint32_t result = 0;
+    if (macroMask) *macroMask = 0;
+    if (leftTriggerDigitalMode) *leftTriggerDigitalMode = false;
+    if (leftTriggerPressed) *leftTriggerPressed = false;
+    if (rightTriggerDigitalMode) *rightTriggerDigitalMode = false;
+    if (rightTriggerPressed) *rightTriggerPressed = false;
+
+    for (unsigned int i = 0; i < PHYSICAL_REMAP_COUNT; ++i) {
+        const unsigned int target = physicalRemap[i];
+        const bool isPressed = (held & physicalButtonMasks[i]) != 0;
+
+        if (target == 19) {
+            if (leftTriggerDigitalMode) *leftTriggerDigitalMode = true;
+            if (isPressed && leftTriggerPressed) *leftTriggerPressed = true;
+        } else if (target == 20) {
+            if (rightTriggerDigitalMode) *rightTriggerDigitalMode = true;
+            if (isPressed && rightTriggerPressed) *rightTriggerPressed = true;
+        } else if (isPressed) {
+            if (target <= 11) result |= (1u << target);
+            else if (target == 12) result |= (1u << 12);
+            else if (target == 13) result |= (1u << 13);
+            else if (target >= 14 && target <= 17 && macroMask) {
+                *macroMask |= (uint8_t)(1u << (target - 14u));
+            } else if (target == 18) result |= (1u << 18);
+        }
+    }
+    return result;
 }
 
 static void load_editor_mode(void) {
@@ -2265,6 +2364,99 @@ static void editor_toggle_trigger_mode(void) {
     editor_save_layout();
 }
 
+static void draw_physical_remap_menu(void) {
+    ui_draw_bottom_base();
+    consoleSelect(&bottomConsole);
+    drawingBottomUi = true;
+    draw_screen_power_icon();
+    draw_back_arrow_icon();
+
+    if (!remapChoosingTarget) {
+        ui_print_label(&bottomConsole, 72, 4, 180,
+                       UI_TEXT("REMAPEAR BOTONES FISICOS", "REMAP PHYSICAL BUTTONS"),
+                       UI_ACCENT, UI_BACKGROUND);
+        for (unsigned int i = 0; i < PHYSICAL_REMAP_COUNT; ++i) {
+            unsigned int row = i / 2u;
+            unsigned int column = i % 2u;
+            int x = column == 0 ? 8 : 164;
+            int y = 34 + (int)row * 32;
+            char label[40];
+            snprintf(label, sizeof(label), "%s -> %s",
+                     physicalButtonNames[i], remapTargetNames[physicalRemap[i]]);
+            ui_draw_button(&bottomConsole, x, y, 148, 28, label, UI_PANEL_ALT, false);
+        }
+        ui_print_label(&bottomConsole, 8, 228, 300,
+                       UI_TEXT("Toca un boton fisico para elegir su salida.",
+                               "Tap a physical button to choose its output."),
+                       UI_MUTED, UI_BACKGROUND);
+    } else {
+        char heading[48];
+        snprintf(heading, sizeof(heading), "%s -> %s",
+                 physicalButtonNames[remapSelectedPhysical],
+                 remapTargetNames[physicalRemap[remapSelectedPhysical]]);
+        ui_print_label(&bottomConsole, 44, 4, 220, heading, UI_ACCENT, UI_BACKGROUND);
+
+        for (unsigned int target = 0; target < REMAP_TARGET_COUNT; ++target) {
+            unsigned int row = target / 3u;
+            unsigned int column = target % 3u;
+            int x = 4 + (int)column * 106;
+            int y = 30 + (int)row * 27;
+            char label[28];
+            snprintf(label, sizeof(label), "%s%s",
+                     target == physicalRemap[remapSelectedPhysical] ? "> " : "",
+                     remapTargetNames[target]);
+            ui_draw_button(&bottomConsole, x, y, 102, 24, label,
+                           target == physicalRemap[remapSelectedPhysical]
+                               ? UI_ACCENT : UI_PANEL_ALT, false);
+        }
+    }
+}
+
+static void handle_physical_remap_touch(
+    const touchPosition *touch,
+    bool *modeChanged,
+    bool *forceUiRefresh
+) {
+    if (!touch || !modeChanged || !forceUiRefresh) return;
+    if (editor_back_touched(touch)) {
+        if (remapChoosingTarget) remapChoosingTarget = false;
+        else physicalRemapMenuMode = false;
+        *modeChanged = true;
+        *forceUiRefresh = true;
+        return;
+    }
+
+    if (!remapChoosingTarget) {
+        if (touch->py >= 34 && touch->py < 226) {
+            unsigned int row = (touch->py - 34u) / 32u;
+            unsigned int column = touch->px < 160 ? 0u : 1u;
+            unsigned int source = row * 2u + column;
+            if (source < PHYSICAL_REMAP_COUNT) {
+                remapSelectedPhysical = source;
+                remapChoosingTarget = true;
+                *modeChanged = true;
+                *forceUiRefresh = true;
+            }
+        }
+        return;
+    }
+
+    if (touch->py >= 30 && touch->py < 219) {
+        unsigned int row = (touch->py - 30u) / 27u;
+        unsigned int column = touch->px / 106u;
+        if (column < 3u) {
+            unsigned int target = row * 3u + column;
+            if (target < REMAP_TARGET_COUNT) {
+                physicalRemap[remapSelectedPhysical] = (uint8_t)target;
+                (void)save_physical_remap();
+                remapChoosingTarget = false;
+                *modeChanged = true;
+                *forceUiRefresh = true;
+            }
+        }
+    }
+}
+
 static void draw_layout_template_menu(void) {
     ui_draw_bottom_base();
     consoleSelect(&bottomConsole);
@@ -2396,12 +2588,14 @@ static void draw_layout_editor_list(void) {
     draw_screen_power_icon();
     draw_restore_icon();
     draw_back_arrow_icon();
-    ui_draw_button(&bottomConsole, 74, 0, 100, 22,
-                   UI_TEXT("PLANTILLAS", "TEMPLATES"), UI_PANEL_ALT, false);
-    ui_draw_button(&bottomConsole, 178, 0, 102, 22,
+    ui_draw_button(&bottomConsole, 72, 0, 70, 22,
+                   UI_TEXT("PLANT.", "TEMPL."), UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 144, 0, 70, 22,
+                   UI_TEXT("REMAP", "REMAP"), UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 216, 0, 68, 22,
                    layoutTapOpensEditor
-                       ? UI_TEXT("TOCAR: EDITAR", "TAP: EDIT")
-                       : UI_TEXT("TOCAR: MOVER", "TAP: MOVE"),
+                       ? UI_TEXT("EDITAR", "EDIT")
+                       : UI_TEXT("MOVER", "MOVE"),
                    UI_PANEL_ALT, false);
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         draw_layout_control(&touchLayout.controls[i],
@@ -2539,6 +2733,11 @@ static void handle_layout_editor_touch(
 ) {
     if (!touch || !modeChanged || !forceUiRefresh) return;
 
+    if (physicalRemapMenuMode) {
+        handle_physical_remap_touch(touch, modeChanged, forceUiRefresh);
+        return;
+    }
+
     if (layoutTemplateMenuMode) {
         handle_template_menu_touch(touch, modeChanged, forceUiRefresh);
         return;
@@ -2565,14 +2764,22 @@ static void handle_layout_editor_touch(
             return;
         }
 
-        if (touch->py < 24 && touch->px >= 178 && touch->px < 280) {
+        if (touch->py < 24 && touch->px >= 144 && touch->px < 214) {
+            physicalRemapMenuMode = true;
+            remapChoosingTarget = false;
+            *modeChanged = true;
+            *forceUiRefresh = true;
+            return;
+        }
+
+        if (touch->py < 24 && touch->px >= 216 && touch->px < 284) {
             layoutTapOpensEditor = !layoutTapOpensEditor;
             save_editor_mode();
             *forceUiRefresh = true;
             return;
         }
 
-        if (touch->py < 24 && touch->px >= 74 && touch->px < 176) {
+        if (touch->py < 24 && touch->px >= 72 && touch->px < 142) {
             layoutTemplateMenuMode = true;
             selectedTemplateSlot = touchLayout.activeTemplate;
             *modeChanged = true;
@@ -2730,6 +2937,7 @@ int main(int argc, char **argv) {
     ensure_config_dir();
     log_network_event("Inicio de WAWIctrl", 0, "network.log startup/write check");
     load_saved_language();
+    load_physical_remap();
     load_editor_mode();
     load_tutorial_seen();
     tutorialMode = !tutorialSeen;
@@ -3198,7 +3406,9 @@ int main(int argc, char **argv) {
                 } else if (controllerMode) {
                     draw_touch_gamepad();
                 } else if (layoutEditorMode) {
-                    if (layoutTemplateMenuMode) {
+                    if (physicalRemapMenuMode) {
+                        draw_physical_remap_menu();
+                    } else if (layoutTemplateMenuMode) {
                         draw_layout_template_menu();
                     } else if (!layoutEditorDetail) {
                         if (layoutHiddenListMode) draw_layout_hidden_list();
