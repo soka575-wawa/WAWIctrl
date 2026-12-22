@@ -87,121 +87,254 @@ void touch_layout_init_defaults(TouchLayout *layout) {
     };
 
     memcpy(layout->controls, defaults, sizeof(defaults));
+    memcpy(layout->templates[0], defaults, sizeof(defaults));
+    layout->templateOccupied[0] = 1;
+    layout->activeTemplate = 0;
+    snprintf(layout->templateNames[0], TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH, "Default");
+
+    /* Factory preset 2: remove L/R/M3/M4 and use digital L2/R2. */
+    memcpy(layout->templates[1], defaults, sizeof(defaults));
+    layout->templates[1][TOUCH_CONTROL_L2].mode = TOUCH_TRIGGER_DIGITAL;
+    layout->templates[1][TOUCH_CONTROL_R2].mode = TOUCH_TRIGGER_DIGITAL;
+    layout->templates[1][TOUCH_CONTROL_L].visible = 0;
+    layout->templates[1][TOUCH_CONTROL_R].visible = 0;
+    layout->templates[1][TOUCH_CONTROL_MACRO3].visible = 0;
+    layout->templates[1][TOUCH_CONTROL_MACRO4].visible = 0;
+    layout->templateOccupied[1] = 1;
+    snprintf(layout->templateNames[1], TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH, "Compact");
+    snprintf(layout->templateNames[2], TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH, "Custom_3");
+    snprintf(layout->templateNames[3], TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH, "Custom_4");
     layout->holdMask = 0;
     layout->previousTouchControl = -1;
 }
 
+static bool read_control(
+    FILE *file,
+    unsigned int expectedId,
+    bool hasHold,
+    TouchLayoutControl *control
+) {
+    unsigned int id, visible, x, y, w, h, mode, mask, hold = 0;
+    int fields = hasHold
+        ? fscanf(file, "%u %u %u %u %u %u %u %u %u",
+                 &id, &visible, &x, &y, &w, &h, &mode, &mask, &hold)
+        : fscanf(file, "%u %u %u %u %u %u %u %u",
+                 &id, &visible, &x, &y, &w, &h, &mode, &mask);
+    if (fields != (hasHold ? 9 : 8) ||
+        id > 255 || visible > 255 || x > 255 || y > 255 ||
+        w > 255 || h > 255 || mode > 255 || hold > 1) {
+        return false;
+    }
+
+    *control = (TouchLayoutControl) {
+        .id = (uint8_t)id,
+        .visible = (uint8_t)visible,
+        .x = (uint8_t)x,
+        .y = (uint8_t)y,
+        .w = (uint8_t)w,
+        .h = (uint8_t)h,
+        .mode = (uint8_t)mode,
+        .buttonMask = (uint32_t)mask,
+        .hold = (uint8_t)hold
+    };
+    return valid_control(control, expectedId);
+}
+
+static void copy_template_to_controls(TouchLayout *layout, unsigned int slot) {
+    memcpy(layout->controls, layout->templates[slot], sizeof(layout->controls));
+    layout->activeTemplate = (uint8_t)slot;
+    layout->holdMask = 0;
+    layout->previousTouchControl = -1;
+}
+
+static bool set_template_name(
+    TouchLayout *layout,
+    unsigned int slot,
+    const char *name
+) {
+    if (!layout || slot >= TOUCH_LAYOUT_TEMPLATE_COUNT || !name || !name[0]) return false;
+    size_t out = 0;
+    for (size_t i = 0; name[i] && out + 1 < TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH; ++i) {
+        unsigned char ch = (unsigned char)name[i];
+        if (ch <= 32) ch = '_';
+        if (ch < 33 || ch > 126 || ch == '/' || ch == '\\\\') continue;
+        layout->templateNames[slot][out++] = (char)ch;
+    }
+    layout->templateNames[slot][out] = '\\0';
+    return out > 0;
+}
+
+bool touch_layout_select_template(TouchLayout *layout, unsigned int slot) {
+    if (!layout || slot >= TOUCH_LAYOUT_TEMPLATE_COUNT || !layout->templateOccupied[slot]) {
+        return false;
+    }
+    copy_template_to_controls(layout, slot);
+    return true;
+}
+
+bool touch_layout_save_template(TouchLayout *layout, unsigned int slot, const char *name) {
+    if (!layout || slot >= TOUCH_LAYOUT_TEMPLATE_COUNT) return false;
+    if (!set_template_name(layout, slot, name)) return false;
+    memcpy(layout->templates[slot], layout->controls, sizeof(layout->controls));
+    layout->templateOccupied[slot] = 1;
+    copy_template_to_controls(layout, slot);
+    return true;
+}
+
+bool touch_layout_rename_template(TouchLayout *layout, unsigned int slot, const char *name) {
+    if (!layout || slot >= TOUCH_LAYOUT_TEMPLATE_COUNT || !layout->templateOccupied[slot]) {
+        return false;
+    }
+    return set_template_name(layout, slot, name);
+}
+
 bool touch_layout_load(TouchLayout *layout, const char *path) {
     if (!layout || !path) return false;
-
     FILE *file = fopen(path, "r");
     if (!file) return false;
 
     unsigned int version = 0;
-    if (fscanf(file, "WAWICTRL_LAYOUT %u", &version) != 1 || version < 1 || version > 5) {
+    if (fscanf(file, "WAWICTRL_LAYOUT %u", &version) != 1 ||
+        version < 1 || version > 6) {
         fclose(file);
         return false;
     }
 
     TouchLayout loaded;
     touch_layout_init_defaults(&loaded);
-
     bool valid = true;
-    /* Layouts v1-v3 contain the original eleven controls. Preserve them and
-       append the new HOME control at its default position. */
-    const unsigned int storedControlCount =
-        version < 4 ? TOUCH_LAYOUT_CONTROL_COUNT - 1u : TOUCH_LAYOUT_CONTROL_COUNT;
+    bool repairedOverlaps = false;
 
-    for (unsigned int i = 0; i < storedControlCount; ++i) {
-        unsigned int id, visible, x, y, w, h, mode, mask, hold = 0;
-        int fields = version >= 5
-            ? fscanf(file, "%u %u %u %u %u %u %u %u %u",
-                     &id, &visible, &x, &y, &w, &h, &mode, &mask, &hold)
-            : fscanf(file, "%u %u %u %u %u %u %u %u",
-                     &id, &visible, &x, &y, &w, &h, &mode, &mask);
-        if (fields != (version >= 5 ? 9 : 8)) {
-            valid = false;
-            break;
+    if (version == 6) {
+        unsigned int active = 0;
+        if (fscanf(file, " ACTIVE %u", &active) != 1 ||
+            active >= TOUCH_LAYOUT_TEMPLATE_COUNT) {
+            fclose(file);
+            return false;
         }
 
-        if (id > 255 || visible > 255 || x > 255 || y > 255 ||
-            w > 255 || h > 255 || mode > 255) {
-            valid = false;
-            break;
+        for (unsigned int slot = 0; slot < TOUCH_LAYOUT_TEMPLATE_COUNT && valid; ++slot) {
+            unsigned int storedSlot = 0, occupied = 0;
+            char name[TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH] = "";
+            if (fscanf(file, " SLOT %u %u %23s", &storedSlot, &occupied, name) != 3 ||
+                storedSlot != slot || occupied > 1) {
+                valid = false;
+                break;
+            }
+
+            loaded.templateOccupied[slot] = (uint8_t)occupied;
+            if (!set_template_name(&loaded, slot, name)) {
+                valid = false;
+                break;
+            }
+            if (!occupied) continue;
+
+            for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+                if (!read_control(file, i, true, &loaded.templates[slot][i])) {
+                    valid = false;
+                    break;
+                }
+            }
+
+            if (valid) {
+                TouchLayout temp;
+                touch_layout_init_defaults(&temp);
+                memcpy(temp.controls, loaded.templates[slot], sizeof(temp.controls));
+                if (repair_overlapping_layout(&temp)) {
+                    memcpy(loaded.templates[slot], temp.controls, sizeof(temp.controls));
+                    repairedOverlaps = true;
+                }
+            }
         }
 
-        if (hold > 1) { valid = false; break; }
-
-        loaded.controls[i] = (TouchLayoutControl) {
-            .id = (uint8_t)id,
-            .visible = (uint8_t)visible,
-            .x = (uint8_t)x,
-            .y = (uint8_t)y,
-            .w = (uint8_t)w,
-            .h = (uint8_t)h,
-            .mode = (uint8_t)mode,
-            .buttonMask = (uint32_t)mask,
-            .hold = (uint8_t)hold
-        };
-
-        if (!valid_control(&loaded.controls[i], i)) {
+        if (valid && loaded.templateOccupied[active]) {
+            copy_template_to_controls(&loaded, active);
+        } else {
             valid = false;
-            break;
+        }
+    } else {
+        /* Legacy v1-v5 stored only one active layout. Keep it as slot 1 and
+           retain the factory Compact preset in slot 2. */
+        const unsigned int storedControlCount =
+            version < 4 ? TOUCH_LAYOUT_CONTROL_COUNT - 1u : TOUCH_LAYOUT_CONTROL_COUNT;
+        for (unsigned int i = 0; i < storedControlCount; ++i) {
+            if (!read_control(file, i, version >= 5, &loaded.controls[i])) {
+                valid = false;
+                break;
+            }
+        }
+
+        if (valid && version == 1) {
+            TouchLayoutControl *left = &loaded.controls[TOUCH_CONTROL_L2];
+            TouchLayoutControl *right = &loaded.controls[TOUCH_CONTROL_R2];
+            if (left->x == 1 && left->y == 1 && left->w == 7 && left->h == 4) {
+                left->x = 1; left->y = 8; left->w = 6; left->h = 15;
+            }
+            if (right->x == 32 && right->y == 1 && right->w == 7 && right->h == 4) {
+                right->x = 33; right->y = 8; right->w = 6; right->h = 15;
+            }
+        }
+
+        if (valid) {
+            repairedOverlaps = repair_overlapping_layout(&loaded);
+            memcpy(loaded.templates[0], loaded.controls, sizeof(loaded.controls));
+            loaded.templateOccupied[0] = 1;
+            loaded.activeTemplate = 0;
+            loaded.holdMask = 0;
+            loaded.previousTouchControl = -1;
         }
     }
 
     fclose(file);
-
     if (!valid) return false;
 
-    if (version == 1) {
-        TouchLayoutControl *left = &loaded.controls[TOUCH_CONTROL_L2];
-        TouchLayoutControl *right = &loaded.controls[TOUCH_CONTROL_R2];
-
-        /* Migra solamente los dos gatillos de la distribucion antigua. */
-        if (left->x == 1 && left->y == 1 && left->w == 7 && left->h == 4) {
-            left->x = 1; left->y = 8; left->w = 6; left->h = 15;
-        }
-        if (right->x == 32 && right->y == 1 && right->w == 7 && right->h == 4) {
-            right->x = 33; right->y = 8; right->w = 6; right->h = 15;
-        }
-    }
-
-    const bool repairedOverlaps = repair_overlapping_layout(&loaded);
     *layout = loaded;
-
-    /* Guarda tambien las correcciones de solapamientos en layouts v4. */
-    if (version != 5 || repairedOverlaps) {
+    if (version != 6 || repairedOverlaps) {
         (void)touch_layout_save(layout, path);
     }
     return true;
 }
 
 bool touch_layout_save(const TouchLayout *layout, const char *path) {
-    if (!layout || !path) return false;
+    if (!layout || !path || layout->activeTemplate >= TOUCH_LAYOUT_TEMPLATE_COUNT ||
+        !layout->templateOccupied[layout->activeTemplate]) return false;
 
-    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
-        if (!valid_control(&layout->controls[i], i)) return false;
+    TouchLayout snapshot = *layout;
+    memcpy(snapshot.templates[snapshot.activeTemplate],
+           snapshot.controls, sizeof(snapshot.controls));
+
+    for (unsigned int slot = 0; slot < TOUCH_LAYOUT_TEMPLATE_COUNT; ++slot) {
+        if (!snapshot.templateOccupied[slot]) continue;
+        for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+            if (!valid_control(&snapshot.templates[slot][i], i)) return false;
+        }
     }
 
     FILE *file = fopen(path, "w");
     if (!file) return false;
+    bool ok = fprintf(file, "WAWICTRL_LAYOUT 6\\nACTIVE %u\\n",
+                      (unsigned int)snapshot.activeTemplate) > 0;
 
-    bool ok = fprintf(file, "WAWICTRL_LAYOUT 5\n") > 0;
+    for (unsigned int slot = 0; ok && slot < TOUCH_LAYOUT_TEMPLATE_COUNT; ++slot) {
+        const char *name = snapshot.templateNames[slot][0]
+            ? snapshot.templateNames[slot] : "Custom";
+        ok = fprintf(file, "SLOT %u %u %s\\n", slot,
+                     (unsigned int)snapshot.templateOccupied[slot], name) > 0;
+        if (!snapshot.templateOccupied[slot]) continue;
 
-    for (unsigned int i = 0; ok && i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
-        const TouchLayoutControl *control = &layout->controls[i];
-
-        ok = fprintf(file, "%u %u %u %u %u %u %u %u %u\n",
-                     (unsigned int)control->id,
-                     (unsigned int)control->visible,
-                     (unsigned int)control->x,
-                     (unsigned int)control->y,
-                     (unsigned int)control->w,
-                     (unsigned int)control->h,
-                     (unsigned int)control->mode,
-                     (unsigned int)control->buttonMask,
-                     (unsigned int)control->hold) > 0;
+        for (unsigned int i = 0; ok && i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+            const TouchLayoutControl *control = &snapshot.templates[slot][i];
+            ok = fprintf(file, "%u %u %u %u %u %u %u %u %u\\n",
+                         (unsigned int)control->id,
+                         (unsigned int)control->visible,
+                         (unsigned int)control->x,
+                         (unsigned int)control->y,
+                         (unsigned int)control->w,
+                         (unsigned int)control->h,
+                         (unsigned int)control->mode,
+                         (unsigned int)control->buttonMask,
+                         (unsigned int)control->hold) > 0;
+        }
     }
 
     if (fclose(file) != 0) ok = false;
