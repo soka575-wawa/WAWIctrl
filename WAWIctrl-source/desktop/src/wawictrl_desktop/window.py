@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
     QHeaderView, QAbstractItemView, QSizePolicy, QSpacerItem, QGroupBox,
     QFormLayout,
-
+)
 
 from . import __version__
 from .backends import KeyboardBackend, create_gamepad_backend
