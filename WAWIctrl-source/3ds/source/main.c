@@ -308,7 +308,7 @@ static void save_editor_mode(void) {
     ensure_config_dir();
     FILE *file = fopen(EDITOR_MODE_CONFIG_FILE, "w");
     if (!file) return;
-    (void)fprintf(file, "%u\\n", layoutTapOpensEditor ? 1u : 0u);
+    (void)fprintf(file, "%u\n", layoutTapOpensEditor ? 1u : 0u);
     (void)fclose(file);
 }
 
@@ -326,7 +326,7 @@ static bool save_tutorial_seen(void) {
     ensure_config_dir();
     FILE *file = fopen(TUTORIAL_CONFIG_FILE, "w");
     if (!file) return false;
-    bool ok = fprintf(file, "1\\n") > 0;
+    bool ok = fprintf(file, "1\n") > 0;
     if (fclose(file) != 0) ok = false;
     if (ok) tutorialSeen = true;
     return ok;
