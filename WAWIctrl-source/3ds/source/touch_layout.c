@@ -157,10 +157,10 @@ static bool set_template_name(
     for (size_t i = 0; name[i] && out + 1 < TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH; ++i) {
         unsigned char ch = (unsigned char)name[i];
         if (ch <= 32) ch = '_';
-        if (ch < 33 || ch > 126 || ch == '/' || ch == '\\\\') continue;
+        if (ch < 33 || ch > 126 || ch == '/' || ch == '\\') continue;
         layout->templateNames[slot][out++] = (char)ch;
     }
-    layout->templateNames[slot][out] = '\\0';
+    layout->templateNames[slot][out] = '\0';
     return out > 0;
 }
 
