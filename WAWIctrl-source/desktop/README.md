@@ -13,7 +13,7 @@ This desktop receiver is included in the **published [WAWIctrl 1.3 release](http
 - Windows keyboard output uses Win32 `SendInput` and does not need a virtual gamepad driver.
 - Displays active LAN IPv4 interfaces and lets the user select the address to which the UDP receiver binds.
 - Diagnostics include packet rate, sequence gaps, stale/invalid packets, socket recovery, ACK send errors and backend errors. Copied reports omit sender IP/MAC addresses.
-- Includes keyboard remapping, M1–M4 shortcuts, three profiles, dead-zone/sensitivity controls, five palettes, Spanish/English and reset to defaults.
+- Includes keyboard remapping, M1–M4 shortcuts, three profiles, independent left/right stick dead-zone and sensitivity, HOME/Guide mapping, five palettes, Spanish/English, first-run tutorial and reset to defaults.
 
 ## Linux requirements
 
