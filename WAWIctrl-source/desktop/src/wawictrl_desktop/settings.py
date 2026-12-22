@@ -57,6 +57,7 @@ def defaults() -> dict[str, Any]:
         "port": 4950,
         "mode": "gamepad",
         "autostart": True,
+        "tutorial_completed": False,
         "deadzone": 8,
         "sensitivity": 100,
         "right_deadzone": 8,
