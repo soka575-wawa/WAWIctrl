@@ -54,7 +54,8 @@ TEXT = {
         "reset_confirm": "Se restaurarán los ajustes predeterminados y se borrarán los tres perfiles guardados. ¿Continuar?",
         "reset_done": "Configuración restablecida.", "github": "GITHUB", "instagram": "INSTAGRAM",
         "language": "Idioma", "theme": "Paleta de colores",
-        "deadzone": "Zona muerta", "sensitivity": "Sensibilidad",
+        "deadzone": "Zona muerta (Circle Pad)", "sensitivity": "Sensibilidad (Circle Pad)",
+        "right_deadzone": "Zona muerta (stick derecho)", "right_sensitivity": "Sensibilidad (stick derecho)",
         "keyboard_mapping": "ASIGNACIÓN DE TECLAS",
         "macro_mapping": "ATAJOS PARA MACROS M1–M4",
         "control": "Control", "key": "Tecla o combinación",
@@ -137,7 +138,8 @@ TEXT = {
         "reset_confirm": "Default settings will be restored and all three saved profiles will be deleted. Continue?",
         "reset_done": "Configuration restored.", "github": "GITHUB", "instagram": "INSTAGRAM",
         "language": "Language", "theme": "Color palette",
-        "deadzone": "Dead zone", "sensitivity": "Sensitivity",
+        "deadzone": "Dead zone (Circle Pad)", "sensitivity": "Sensitivity (Circle Pad)",
+        "right_deadzone": "Dead zone (right stick)", "right_sensitivity": "Sensitivity (right stick)",
         "keyboard_mapping": "KEY MAPPING",
         "macro_mapping": "M1–M4 MACRO SHORTCUTS",
         "control": "Control", "key": "Key or combination",
@@ -619,6 +621,46 @@ class MainWindow(QMainWindow):
         self.sensitivity_form_label = QLabel(tr(self.data["language"], "sensitivity"))
         form.addRow(self.sensitivity_form_label, sensitivity_row)
 
+        self.right_deadzone_slider = QSlider(Qt.Horizontal)
+        self.right_deadzone_slider.setRange(0, 50)
+        self.right_deadzone_slider.setValue(self.data["right_deadzone"])
+        self.right_deadzone_value = QSpinBox()
+        self.right_deadzone_value.setRange(0, 50)
+        self.right_deadzone_value.setSuffix(" %")
+        self.right_deadzone_value.setAlignment(Qt.AlignCenter)
+        self.right_deadzone_value.setKeyboardTracking(False)
+        self.right_deadzone_value.setFixedWidth(88)
+        self.right_deadzone_value.setValue(self.data["right_deadzone"])
+        right_deadzone_row = QHBoxLayout()
+        right_deadzone_row.addWidget(self.right_deadzone_slider, 1)
+        right_deadzone_row.addWidget(self.right_deadzone_value)
+        self.right_deadzone_slider.valueChanged.connect(lambda v: self._tuning_changed("right_deadzone", v, "slider"))
+        self.right_deadzone_slider.sliderReleased.connect(self._save_tuning_settings)
+        self.right_deadzone_value.valueChanged.connect(lambda v: self._tuning_changed("right_deadzone", v, "spin"))
+        self.right_deadzone_value.editingFinished.connect(self._save_tuning_settings)
+        self.right_deadzone_form_label = QLabel(tr(self.data["language"], "right_deadzone"))
+        form.addRow(self.right_deadzone_form_label, right_deadzone_row)
+
+        self.right_sensitivity_slider = QSlider(Qt.Horizontal)
+        self.right_sensitivity_slider.setRange(50, 150)
+        self.right_sensitivity_slider.setValue(self.data["right_sensitivity"])
+        self.right_sensitivity_value = QSpinBox()
+        self.right_sensitivity_value.setRange(50, 150)
+        self.right_sensitivity_value.setSuffix(" %")
+        self.right_sensitivity_value.setAlignment(Qt.AlignCenter)
+        self.right_sensitivity_value.setKeyboardTracking(False)
+        self.right_sensitivity_value.setFixedWidth(88)
+        self.right_sensitivity_value.setValue(self.data["right_sensitivity"])
+        right_sensitivity_row = QHBoxLayout()
+        right_sensitivity_row.addWidget(self.right_sensitivity_slider, 1)
+        right_sensitivity_row.addWidget(self.right_sensitivity_value)
+        self.right_sensitivity_slider.valueChanged.connect(lambda v: self._tuning_changed("right_sensitivity", v, "slider"))
+        self.right_sensitivity_slider.sliderReleased.connect(self._save_tuning_settings)
+        self.right_sensitivity_value.valueChanged.connect(lambda v: self._tuning_changed("right_sensitivity", v, "spin"))
+        self.right_sensitivity_value.editingFinished.connect(self._save_tuning_settings)
+        self.right_sensitivity_form_label = QLabel(tr(self.data["language"], "right_sensitivity"))
+        form.addRow(self.right_sensitivity_form_label, right_sensitivity_row)
+
         self.auto_start_checkbox = QCheckBox(tr(self.data["language"], "auto_start"))
         self.auto_start_checkbox.setChecked(bool(self.data.get("autostart", True)))
         self.auto_start_checkbox.toggled.connect(self._autostart_changed)
@@ -849,6 +891,8 @@ class MainWindow(QMainWindow):
         self.mode_form_label.setText(tr(language, "mode"))
         self.deadzone_form_label.setText(tr(language, "deadzone"))
         self.sensitivity_form_label.setText(tr(language, "sensitivity"))
+        self.right_deadzone_form_label.setText(tr(language, "right_deadzone"))
+        self.right_sensitivity_form_label.setText(tr(language, "right_sensitivity"))
         self.auto_start_checkbox.setText(tr(language, "auto_start"))
         self.mode_combo.blockSignals(True)
         self.mode_combo.setItemText(0, tr(language, "gamepad"))
@@ -892,11 +936,13 @@ class MainWindow(QMainWindow):
         """Preview tuning immediately without recreating the active virtual device."""
         value = int(value)
         self.data[key] = value
-        slider, number = (
-            (self.deadzone_slider, self.deadzone_value)
-            if key == "deadzone"
-            else (self.sensitivity_slider, self.sensitivity_value)
-        )
+        widgets = {
+            "deadzone": (self.deadzone_slider, self.deadzone_value),
+            "sensitivity": (self.sensitivity_slider, self.sensitivity_value),
+            "right_deadzone": (self.right_deadzone_slider, self.right_deadzone_value),
+            "right_sensitivity": (self.right_sensitivity_slider, self.right_sensitivity_value),
+        }
+        slider, number = widgets[key]
         target = number if source == "slider" else slider
         target.blockSignals(True)
         target.setValue(value)
@@ -913,6 +959,8 @@ class MainWindow(QMainWindow):
             if self.data["mode"] == "gamepad" and self._backend is not None:
                 self._backend.deadzone = int(self.data["deadzone"])
                 self._backend.sensitivity = int(self.data["sensitivity"])
+                self._backend.right_deadzone = int(self.data["right_deadzone"])
+                self._backend.right_sensitivity = int(self.data["right_sensitivity"])
 
     def _save_tuning_settings(self) -> None:
         self._tuning_save_timer.stop()
@@ -939,7 +987,8 @@ class MainWindow(QMainWindow):
             try:
                 if self.data["mode"] == "gamepad":
                     self._backend = create_gamepad_backend(
-                        self.data["deadzone"], self.data["sensitivity"]
+                        self.data["deadzone"], self.data["sensitivity"],
+                        self.data["right_deadzone"], self.data["right_sensitivity"]
                     )
                 else:
                     self._backend = KeyboardBackend(
@@ -1067,6 +1116,10 @@ class MainWindow(QMainWindow):
             (self.deadzone_value, self.data["deadzone"]),
             (self.sensitivity_slider, self.data["sensitivity"]),
             (self.sensitivity_value, self.data["sensitivity"]),
+            (self.right_deadzone_slider, self.data["right_deadzone"]),
+            (self.right_deadzone_value, self.data["right_deadzone"]),
+            (self.right_sensitivity_slider, self.data["right_sensitivity"]),
+            (self.right_sensitivity_value, self.data["right_sensitivity"]),
             (self.auto_start_checkbox, self.data["autostart"]),
         )
         for widget, value in controls:
