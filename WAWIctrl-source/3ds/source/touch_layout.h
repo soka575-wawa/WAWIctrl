@@ -69,7 +69,7 @@ typedef struct {
 
 void touch_layout_init_defaults(TouchLayout *layout);
 bool touch_layout_load(TouchLayout *layout, const char *path);
-bool touch_layout_save(const TouchLayout *layout, const char *path);
+bool touch_layout_save(TouchLayout *layout, const char *path);
 bool touch_layout_select_template(TouchLayout *layout, unsigned int slot);
 bool touch_layout_save_template(TouchLayout *layout, unsigned int slot, const char *name);
 bool touch_layout_rename_template(TouchLayout *layout, unsigned int slot, const char *name);
