@@ -312,19 +312,19 @@ bool touch_layout_save(TouchLayout *layout, const char *path) {
 
     FILE *file = fopen(path, "w");
     if (!file) return false;
-    bool ok = fprintf(file, "WAWICTRL_LAYOUT 6\\nACTIVE %u\\n",
+    bool ok = fprintf(file, "WAWICTRL_LAYOUT 6\nACTIVE %u\n",
                       (unsigned int)layout->activeTemplate) > 0;
 
     for (unsigned int slot = 0; ok && slot < TOUCH_LAYOUT_TEMPLATE_COUNT; ++slot) {
         const char *name = layout->templateNames[slot][0]
             ? layout->templateNames[slot] : "Custom";
-        ok = fprintf(file, "SLOT %u %u %s\\n", slot,
+        ok = fprintf(file, "SLOT %u %u %s\n", slot,
                      (unsigned int)layout->templateOccupied[slot], name) > 0;
         if (!layout->templateOccupied[slot]) continue;
 
         for (unsigned int i = 0; ok && i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
             const TouchLayoutControl *control = &layout->templates[slot][i];
-            ok = fprintf(file, "%u %u %u %u %u %u %u %u %u\\n",
+            ok = fprintf(file, "%u %u %u %u %u %u %u %u %u\n",
                          (unsigned int)control->id,
                          (unsigned int)control->visible,
                          (unsigned int)control->x,
