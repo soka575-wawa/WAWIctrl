@@ -83,6 +83,8 @@ static bool layoutEditorDetail = false;
 static bool layoutMacroEditMode = false;
 static bool layoutHiddenListMode = false;
 static bool tutorialMode = false;
+static bool layoutTemplateMenuMode = false;
+static unsigned int selectedTemplateSlot = 0;
 static bool tutorialSeen = false;
 static unsigned int tutorialPage = 0;
 static unsigned int selectedLayoutControl = 0;
@@ -2240,6 +2242,119 @@ static void editor_toggle_trigger_mode(void) {
     editor_save_layout();
 }
 
+static void draw_layout_template_menu(void) {
+    ui_draw_bottom_base();
+    consoleSelect(&bottomConsole);
+    drawingBottomUi = true;
+    draw_screen_power_icon();
+    draw_back_arrow_icon();
+    ui_print_label(&bottomConsole, 72, 4, 176,
+                   UI_TEXT("PLANTILLAS DE MANDO", "GAMEPAD TEMPLATES"),
+                   UI_ACCENT, UI_BACKGROUND);
+
+    for (unsigned int slot = 0; slot < TOUCH_LAYOUT_TEMPLATE_COUNT; ++slot) {
+        unsigned int column = slot % 2u;
+        unsigned int row = slot / 2u;
+        int x = column == 0 ? 8 : 164;
+        int y = 38 + (int)row * 54;
+        char label[56];
+        if (touchLayout.templateOccupied[slot]) {
+            snprintf(label, sizeof(label), "%c %u · %.20s",
+                     slot == selectedTemplateSlot ? '>' : ' ',
+                     slot + 1u, touchLayout.templateNames[slot]);
+        } else {
+            snprintf(label, sizeof(label), "%c %u · %s",
+                     slot == selectedTemplateSlot ? '>' : ' ',
+                     slot + 1u, UI_TEXT("VACIA", "EMPTY"));
+        }
+        ui_draw_button(&bottomConsole, x, y, 148, 44, label,
+                       slot == selectedTemplateSlot ? UI_ACCENT : UI_PANEL_ALT, false);
+    }
+
+    ui_draw_button(&bottomConsole, 8, 154, 148, 34,
+                   touchLayout.templateOccupied[selectedTemplateSlot]
+                       ? UI_TEXT("CARGAR", "LOAD")
+                       : UI_TEXT("GUARDAR AQUI", "SAVE HERE"),
+                   UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 164, 154, 148, 34,
+                   UI_TEXT("RENOMBRAR", "RENAME"),
+                   UI_PANEL_ALT, false);
+    ui_print_label(&bottomConsole, 8, 196, 300,
+                   UI_TEXT("Las plantillas se guardan juntas en layout.txt.",
+                           "All templates are stored together in layout.txt."),
+                   UI_MUTED, UI_BACKGROUND);
+}
+
+static bool prompt_template_name(char *name, size_t nameSize) {
+    SwkbdState keyboard;
+    swkbdInit(&keyboard, SWKBD_TYPE_NORMAL, 2, TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH - 1);
+    swkbdSetFeatures(&keyboard, SWKBD_DARKEN_TOP_SCREEN | SWKBD_FIXED_WIDTH);
+    swkbdSetValidation(&keyboard, SWKBD_NOTEMPTY, 0, 0);
+    swkbdSetHintText(&keyboard, UI_TEXT("Nombre de plantilla", "Template name"));
+    swkbdSetInitialText(&keyboard, name);
+    SwkbdButton button = swkbdInputText(&keyboard, name, nameSize);
+    invalidate_ui_cache();
+    return button == SWKBD_BUTTON_RIGHT && name[0] != '\\0';
+}
+
+static void handle_template_menu_touch(
+    const touchPosition *touch,
+    bool *modeChanged,
+    bool *forceUiRefresh
+) {
+    if (!touch || !modeChanged || !forceUiRefresh) return;
+    if (editor_back_touched(touch)) {
+        layoutTemplateMenuMode = false;
+        *modeChanged = true;
+        *forceUiRefresh = true;
+        return;
+    }
+
+    if (touch->py >= 38 && touch->py < 136) {
+        unsigned int row = (touch->py - 38u) / 54u;
+        unsigned int column = touch->px < 160 ? 0u : 1u;
+        selectedTemplateSlot = row * 2u + column;
+        if (selectedTemplateSlot < TOUCH_LAYOUT_TEMPLATE_COUNT) {
+            *forceUiRefresh = true;
+        }
+        return;
+    }
+
+    if (touch->py >= 154 && touch->py < 190) {
+        if (touch->px < 160) {
+            if (touchLayout.templateOccupied[selectedTemplateSlot]) {
+                (void)touch_layout_select_template(&touchLayout, selectedTemplateSlot);
+                layoutTemplateMenuMode = false;
+                editor_save_layout();
+                snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
+                         UI_TEXT("Plantilla cargada.", "Template loaded."));
+            } else {
+                char name[TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH] = "";
+                snprintf(name, sizeof(name), UI_TEXT("Mi plantilla", "My template"));
+                if (prompt_template_name(name, sizeof(name)) &&
+                    touch_layout_save_template(&touchLayout, selectedTemplateSlot, name)) {
+                    editor_save_layout();
+                    snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
+                             UI_TEXT("Plantilla guardada.", "Template saved."));
+                    layoutTemplateMenuMode = false;
+                }
+            }
+        } else if (touchLayout.templateOccupied[selectedTemplateSlot]) {
+            char name[TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH];
+            snprintf(name, sizeof(name), "%s", touchLayout.templateNames[selectedTemplateSlot]);
+            if (prompt_template_name(name, sizeof(name)) &&
+                touch_layout_rename_template(&touchLayout, selectedTemplateSlot, name)) {
+                editor_save_layout();
+                snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
+                         UI_TEXT("Plantilla renombrada.", "Template renamed."));
+            }
+        }
+        *forceUiRefresh = true;
+        *modeChanged = true;
+        return;
+    }
+}
+
 static void draw_layout_editor_list(void) {
     ui_draw_bottom_base();
     consoleSelect(&bottomConsole);
@@ -2247,6 +2362,8 @@ static void draw_layout_editor_list(void) {
     draw_screen_power_icon();
     draw_restore_icon();
     draw_back_arrow_icon();
+    ui_draw_button(&bottomConsole, 78, 0, 98, 22,
+                   UI_TEXT("PLANTILLAS", "TEMPLATES"), UI_PANEL_ALT, false);
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         draw_layout_control(&touchLayout.controls[i],
                             layoutEditorDragActive && i == selectedLayoutControl);
@@ -2383,6 +2500,11 @@ static void handle_layout_editor_touch(
 ) {
     if (!touch || !modeChanged || !forceUiRefresh) return;
 
+    if (layoutTemplateMenuMode) {
+        handle_template_menu_touch(touch, modeChanged, forceUiRefresh);
+        return;
+    }
+
     if (!layoutEditorDetail) {
         if (editor_back_touched(touch)) {
             if (layoutHiddenListMode) {
@@ -2400,6 +2522,14 @@ static void handle_layout_editor_touch(
         if (layoutHiddenListMode) {
             int hidden = editor_hidden_pick(touch);
             if (hidden >= 0) (void)editor_restore_hidden((unsigned int)hidden);
+            *forceUiRefresh = true;
+            return;
+        }
+
+        if (touch->py < 24 && touch->px >= 78 && touch->px < 176) {
+            layoutTemplateMenuMode = true;
+            selectedTemplateSlot = touchLayout.activeTemplate;
+            *modeChanged = true;
             *forceUiRefresh = true;
             return;
         }
@@ -3021,7 +3151,9 @@ int main(int argc, char **argv) {
                 } else if (controllerMode) {
                     draw_touch_gamepad();
                 } else if (layoutEditorMode) {
-                    if (!layoutEditorDetail) {
+                    if (layoutTemplateMenuMode) {
+                        draw_layout_template_menu();
+                    } else if (!layoutEditorDetail) {
                         if (layoutHiddenListMode) draw_layout_hidden_list();
                         else draw_layout_editor_list();
                     } else if (layoutMacroEditMode) draw_layout_macro_editor();
