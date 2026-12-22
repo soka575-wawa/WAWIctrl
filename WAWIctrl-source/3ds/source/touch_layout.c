@@ -81,7 +81,8 @@ void touch_layout_init_defaults(TouchLayout *layout) {
         { TOUCH_CONTROL_MACRO1,      1, 10,  2,  6,  3, 0, 0x003 },
         { TOUCH_CONTROL_MACRO2,      1, 24,  2,  6,  3, 0, 0x00C },
         { TOUCH_CONTROL_MACRO3,      1, 10,  6,  6,  3, 0, 0x030 },
-        { TOUCH_CONTROL_MACRO4,      1, 24,  6,  6,  3, 0, 0x0C0 }
+        { TOUCH_CONTROL_MACRO4,      1, 24,  6,  6,  3, 0, 0x0C0 },
+        { TOUCH_CONTROL_HOME,        1, 17, 25,  6,  4, 0, 0 }
     };
 
     memcpy(layout->controls, defaults, sizeof(defaults));
@@ -94,17 +95,21 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
     if (!file) return false;
 
     unsigned int version = 0;
-    if (fscanf(file, "WAWICTRL_LAYOUT %u", &version) != 1 || version < 1 || version > 3) {
+    if (fscanf(file, "WAWICTRL_LAYOUT %u", &version) != 1 || version < 1 || version > 4) {
         fclose(file);
         return false;
     }
 
     TouchLayout loaded;
-    memset(&loaded, 0, sizeof(loaded));
+    touch_layout_init_defaults(&loaded);
 
     bool valid = true;
+    /* Layouts v1-v3 contain the original eleven controls. Preserve them and
+       append the new HOME control at its default position. */
+    const unsigned int storedControlCount =
+        version < 4 ? TOUCH_LAYOUT_CONTROL_COUNT - 1u : TOUCH_LAYOUT_CONTROL_COUNT;
 
-    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+    for (unsigned int i = 0; i < storedControlCount; ++i) {
         unsigned int id, visible, x, y, w, h, mode, mask;
 
         if (fscanf(file, "%u %u %u %u %u %u %u %u",
@@ -157,7 +162,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
     *layout = loaded;
 
     /* Guarda tambien las correcciones de solapamientos en layouts v3. */
-    if (version != 3 || repairedOverlaps) {
+    if (version != 4 || repairedOverlaps) {
         (void)touch_layout_save(layout, path);
     }
     return true;
@@ -321,6 +326,11 @@ void touch_layout_apply(
 
             case TOUCH_CONTROL_R3:
                 output->buttons |= (1u << 13);
+                break;
+
+            case TOUCH_CONTROL_HOME:
+                /* Protocol bit 18 is mapped to Guide/Home by each receiver. */
+                output->buttons |= (1u << 18);
                 break;
 
             case TOUCH_CONTROL_L:
