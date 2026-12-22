@@ -42,6 +42,7 @@
 #define TOUCH_LAYOUT_FILE CONFIG_DIR "/layout.txt"
 #define THEME_CONFIG_FILE CONFIG_DIR "/theme.txt"
 #define BRIGHTNESS_CONFIG_FILE CONFIG_DIR "/brightness.txt"
+#define TUTORIAL_CONFIG_FILE CONFIG_DIR "/tutorial.txt"
 #define NETWORK_LOG_FILE CONFIG_DIR "/network.log"
 #define COMBO_KEY_MASK (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_START | KEY_SELECT | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT)
 
@@ -81,6 +82,9 @@ static bool layoutEditorMode = false;
 static bool layoutEditorDetail = false;
 static bool layoutMacroEditMode = false;
 static bool layoutHiddenListMode = false;
+static bool tutorialMode = false;
+static bool tutorialSeen = false;
+static unsigned int tutorialPage = 0;
 static unsigned int selectedLayoutControl = 0;
 static bool renderedRightStickActive = false;
 static bool rightStickNeedsRedraw = false;
@@ -205,6 +209,7 @@ static void apply_ui_theme(void) {
 #define TOUCH_ROW_BRIGHTNESS 14
 #define TOUCH_ROW_THEME 18
 #define TOUCH_ROW_CONFIRM 12
+#define TOUCH_ROW_TUTORIAL 22
 #define TOUCH_ROW_CAPTURE 9
 static char topUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static char bottomUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
@@ -281,6 +286,26 @@ static void ensure_config_dir(void) {
         migrate_config_file(legacyPath, newPaths[i]);
     }
     configMigrationDone = true;
+}
+
+static void load_tutorial_seen(void) {
+    FILE *file = fopen(TUTORIAL_CONFIG_FILE, "r");
+    unsigned int value = 0;
+    tutorialSeen = false;
+    if (file) {
+        if (fscanf(file, "%u", &value) == 1 && value == 1u) tutorialSeen = true;
+        fclose(file);
+    }
+}
+
+static bool save_tutorial_seen(void) {
+    ensure_config_dir();
+    FILE *file = fopen(TUTORIAL_CONFIG_FILE, "w");
+    if (!file) return false;
+    bool ok = fprintf(file, "1\\n") > 0;
+    if (fclose(file) != 0) ok = false;
+    if (ok) tutorialSeen = true;
+    return ok;
 }
 
 static void load_saved_language(void) {
@@ -1683,6 +1708,66 @@ static int config_tab_from_touch(const touchPosition *touch) {
     return -1;
 }
 
+static void draw_tutorial_page(void) {
+    static const char *titlesEs[] = {
+        "1/4 · RED Y CONEXION",
+        "2/4 · MODO MANDO",
+        "3/4 · EDITAR MANDO",
+        "4/4 · AJUSTES Y ATAJOS"
+    };
+    static const char *titlesEn[] = {
+        "1/4 · NETWORK",
+        "2/4 · GAMEPAD MODE",
+        "3/4 · EDIT GAMEPAD",
+        "4/4 · SETTINGS AND SHORTCUTS"
+    };
+
+    ui_draw_bottom_base();
+    memset(bottomUiCache, 0, sizeof(bottomUiCache));
+    memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
+    consoleSelect(&bottomConsole);
+    drawingBottomUi = true;
+    draw_screen_power_icon();
+
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(40, "%s", currentLanguage == LANG_ES
+        ? titlesEs[tutorialPage] : titlesEn[tutorialPage]);
+    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+
+    switch (tutorialPage) {
+        case 0:
+            print_ui_wrapped(40, UI_TEXT(
+                "Conecta la 3DS y Android o PC a la misma red Wi-Fi o hotspot. Introduce en Red la IP del receptor y el mismo puerto UDP (4950 por defecto).",
+                "Connect the 3DS and Android or PC to the same Wi-Fi or hotspot. In Network, enter the receiver IP and the same UDP port (4950 by default)."));
+            break;
+        case 1:
+            print_ui_wrapped(40, UI_TEXT(
+                "El Circle Pad y los botones fisicos se envian al receptor. El mando tactil anade stick derecho, L2/R2, L3/R3, L/R, HOME y macros. Un solo control tactil se activa a la vez.",
+                "The Circle Pad and physical buttons go to the receiver. The touchscreen gamepad adds the right stick, L2/R2, L3/R3, L/R, HOME and macros. Only one touch control activates at a time."));
+            print_ui_wrapped(40, UI_TEXT(
+                "L2/R2 analogicos transmiten presion gradual; digitales envian pulsado/liberado.",
+                "Analog L2/R2 send gradual pressure; digital mode sends pressed/released."));
+            break;
+        case 2:
+            print_ui_wrapped(40, UI_TEXT(
+                "En Ajustes > Editar mando, arrastra un control para moverlo. Tocalo sin arrastrar para abrir su editor, cambiar dimensiones, ocultarlo o restaurarlo desde Controles eliminados. Los cambios se guardan automaticamente.",
+                "In Settings > Edit Gamepad, drag a control to move it. Tap without dragging to open its editor, resize it, hide it or restore it from Removed Controls. Changes are saved automatically."));
+            break;
+        default:
+            print_ui_wrapped(40, UI_TEXT(
+                "Red configura IP y puerto. Atajos permite cambiar las combinaciones para editar IP o apagar pantallas. Ajustes cambia idioma, brillo, tema, restablece preferencias y abre el tutorial.",
+                "Network sets IP and port. Shortcuts changes the combinations for editing the IP or turning off screens. Settings changes language, brightness and theme, resets preferences and opens this tutorial."));
+            break;
+    }
+
+    drawingUiRow = TOUCH_ROW_TUTORIAL;
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+    draw_touch_button_pair(
+        tutorialPage == 3 ? UI_TEXT("FINALIZAR", "FINISH")
+                          : UI_TEXT("SIGUIENTE", "NEXT"),
+        UI_TEXT("CERRAR", "CLOSE"));
+}
+
 static void draw_bottom_controls(const char *statusMessage) {
     ui_draw_bottom_base();
     memset(bottomUiCache, 0, sizeof(bottomUiCache));
@@ -1690,6 +1775,11 @@ static void draw_bottom_controls(const char *statusMessage) {
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
     drawingUiRow = 4;
+
+    if (tutorialMode) {
+        draw_tutorial_page();
+        return;
+    }
 
     if (comboCaptureMode != CAPTURE_NONE) {
         draw_screen_power_icon();
@@ -1784,6 +1874,9 @@ static void draw_bottom_controls(const char *statusMessage) {
         drawingUiRow = TOUCH_ROW_THEME;
         draw_touch_button_pair(themeLabel,
                                UI_TEXT("RESTABLECER", "RESET"));
+        drawingUiRow = TOUCH_ROW_TUTORIAL;
+        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+        draw_touch_button_full(UI_TEXT("TUTORIAL", "TUTORIAL"));
     }
 
 }
@@ -2433,6 +2526,9 @@ int main(int argc, char **argv) {
     ensure_config_dir();
     log_network_event("Inicio de WAWIctrl", 0, "network.log startup/write check");
     load_saved_language();
+    load_tutorial_seen();
+    tutorialMode = !tutorialSeen;
+    tutorialPage = 0;
     load_saved_theme();
     load_saved_brightness();
     update_battery_status(true);
@@ -2555,6 +2651,21 @@ int main(int argc, char **argv) {
             if (touch_on_screen_power(&pressedTouch)) {
                 toggle_screen_power(statusMessage);
                 forceUiRefresh = true;
+            } else if (tutorialMode) {
+                if (touch_in_rows(touchY, TOUCH_ROW_TUTORIAL, 4)) {
+                    if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_TUTORIAL, false)) {
+                        if (tutorialPage < 3) {
+                            tutorialPage++;
+                        } else {
+                            tutorialMode = false;
+                            (void)save_tutorial_seen();
+                        }
+                    } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_TUTORIAL, true)) {
+                        tutorialMode = false;
+                        (void)save_tutorial_seen();
+                    }
+                    forceUiRefresh = true;
+                }
             } else if (controllerMode) {
                 /* La flecha superior derecha sale del modo mando hacia las secciones. */
                 if (touch_on_game_config(&pressedTouch)) {
@@ -2877,7 +2988,9 @@ int main(int argc, char **argv) {
             }
             bool bottomWasDrawn = false;
             if (!bottomScreenOff && bottomUiNeedsRedraw && regularUiRefresh) {
-                if (controllerMode) {
+                if (tutorialMode) {
+                    draw_tutorial_page();
+                } else if (controllerMode) {
                     draw_touch_gamepad();
                 } else if (layoutEditorMode) {
                     if (!layoutEditorDetail) {
