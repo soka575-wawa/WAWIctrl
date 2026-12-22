@@ -48,7 +48,7 @@ Android accepts both v1 and v2 input packets for backward compatibility. The cur
 
 When a configured macro is active, its configured button mask is also ORed into the corresponding standard button bits (0–11). The macro-active bits (14–17) identify which macro region is pressed.
 
-The Circle Pad and right-stick ranges are nominally `-156..156`. The right-stick values are zero when no active right-stick touch is present. Android clamps axes and applies the configured deadzone/sensitivity during HID conversion. The Y axes are inverted when converted to the Android HID convention.
+The Guide/Home bit (18) represents the HOME/Guide button on the virtual controller; it is not the physical 3DS HOME system button. The Circle Pad and right-stick ranges are nominally `-156..156`. The right-stick values are zero when no active right-stick touch is present. Android clamps axes and applies the configured deadzone/sensitivity during HID conversion. The Y axes are inverted when converted to the Android HID convention.
 
 For L2/R2, analog mode uses the pressure bytes. Digital mode uses the corresponding mode and pressed flags. A digital-mode flag can remain set while its pressed flag is clear, indicating that the trigger is configured as digital but is currently released.
 
@@ -64,7 +64,7 @@ Android continues to accept the earlier v1 format:
 | 4 | 1 | Version | `1` |
 | 5 | 1 | Flags | Bit 0: touchscreen active; other bits reserved |
 | 6 | 2 | Sequence | Unsigned 16-bit sequence number |
-| 8 | 4 | Buttons | Unsigned 32-bit bit field; bits 12–31 are reserved |
+| 8 | 4 | Buttons | Unsigned 32-bit bit field; bits 12–31 are reserved in v1 |
 | 12 | 2 | Circle Pad X | Signed 16-bit value |
 | 14 | 2 | Circle Pad Y | Signed 16-bit value |
 | 16 | 2 | Touch X | Unsigned 16-bit coordinate |
