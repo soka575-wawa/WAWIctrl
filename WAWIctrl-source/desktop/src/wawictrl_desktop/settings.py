@@ -59,6 +59,8 @@ def defaults() -> dict[str, Any]:
         "autostart": True,
         "deadzone": 8,
         "sensitivity": 100,
+        "right_deadzone": 8,
+        "right_sensitivity": 100,
         "keyboard_mapping": dict(DEFAULT_KEY_MAP),
         "macro_mapping": dict(DEFAULT_MACRO_MAP),
         "profiles": {"1": None, "2": None, "3": None},
@@ -109,6 +111,8 @@ class SettingsStore:
                 base["port"] = min(65535, max(1024, int(base["port"])))
                 base["deadzone"] = min(50, max(0, int(base["deadzone"])))
                 base["sensitivity"] = min(150, max(50, int(base["sensitivity"])))
+                base["right_deadzone"] = min(50, max(0, int(base["right_deadzone"])))
+                base["right_sensitivity"] = min(150, max(50, int(base["right_sensitivity"])))
                 if base["mode"] not in ("gamepad", "keyboard"):
                     base["mode"] = "gamepad"
                 self.data = base
@@ -136,6 +140,8 @@ class SettingsStore:
             "macro_mapping": dict(self.data["macro_mapping"]),
             "deadzone": self.data["deadzone"],
             "sensitivity": self.data["sensitivity"],
+            "right_deadzone": self.data["right_deadzone"],
+            "right_sensitivity": self.data["right_sensitivity"],
         }
         self.save()
 
@@ -162,9 +168,13 @@ class SettingsStore:
         try:
             deadzone = int(profile.get("deadzone", 8))
             sensitivity = int(profile.get("sensitivity", 100))
+            right_deadzone = int(profile.get("right_deadzone", 8))
+            right_sensitivity = int(profile.get("right_sensitivity", 100))
         except (TypeError, ValueError):
-            deadzone, sensitivity = 8, 100
+            deadzone, sensitivity, right_deadzone, right_sensitivity = 8, 100, 8, 100
         self.data["deadzone"] = min(50, max(0, deadzone))
         self.data["sensitivity"] = min(150, max(50, sensitivity))
+        self.data["right_deadzone"] = min(50, max(0, right_deadzone))
+        self.data["right_sensitivity"] = min(150, max(50, right_sensitivity))
         self.save()
         return True
