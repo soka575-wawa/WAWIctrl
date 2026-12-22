@@ -39,7 +39,7 @@ def fake_ecodes():
         "BTN_SOUTH": 304, "BTN_EAST": 305, "BTN_WEST": 306, "BTN_NORTH": 307,
         "BTN_TL": 310, "BTN_TR": 311, "BTN_START": 315, "BTN_SELECT": 314,
         "BTN_DPAD_UP": 544, "BTN_DPAD_DOWN": 545, "BTN_DPAD_LEFT": 546, "BTN_DPAD_RIGHT": 547,
-        "BTN_THUMBL": 317, "BTN_THUMBR": 318, "BTN_TL2": 312, "BTN_TR2": 313,
+        "BTN_THUMBL": 317, "BTN_THUMBR": 318, "BTN_TL2": 312, "BTN_TR2": 313, "BTN_MODE": 316,
         "ABS_X": 0, "ABS_Y": 1, "ABS_Z": 2, "ABS_RX": 3, "ABS_RY": 4, "ABS_RZ": 5,
         "ABS_HAT2X": 10, "ABS_HAT2Y": 11,
     }
@@ -67,6 +67,10 @@ class LinuxGamepadBackendTests(unittest.TestCase):
         self.assertNotIn(self.ec.ABS_Z, axes)
         self.assertNotIn(self.ec.ABS_RZ, axes)
         self.assertEqual((0, 255), (axes[self.ec.ABS_HAT2Y].min, axes[self.ec.ABS_HAT2Y].max))
+
+    def test_home_button_is_exposed_as_guide(self):
+        self.backend.apply(packet(buttons=(1 << 18)))
+        self.assertIn((self.ec.EV_KEY, self.ec.BTN_MODE, 1), self.device.writes)
 
     def test_right_stick_and_analog_triggers_are_separate(self):
         self.backend.apply(packet(right_stick_x=78, right_stick_y=-156,
@@ -108,24 +112,25 @@ class FakeXboxPad:
 class WindowsGamepadBackendTests(unittest.TestCase):
     def test_windows_mapping_arguments_with_mocked_vgamepad(self):
         names = ("A B X Y LEFT_SHOULDER RIGHT_SHOULDER START BACK DPAD_UP DPAD_DOWN "
-                 "DPAD_LEFT DPAD_RIGHT LEFT_THUMB RIGHT_THUMB").split()
+                 "DPAD_LEFT DPAD_RIGHT LEFT_THUMB RIGHT_THUMB GUIDE").split()
         buttons = types.SimpleNamespace(**{
             "XUSB_GAMEPAD_" + name: i for i, name in enumerate(names)
         })
         fake = types.SimpleNamespace(XUSB_BUTTON=buttons, VX360Gamepad=FakeXboxPad)
         with patch.dict(sys.modules, {"vgamepad": fake}):
-            backend = WindowsGamepadBackend(deadzone=0, sensitivity=100)
+            backend = WindowsGamepadBackend(deadzone=0, sensitivity=100, right_deadzone=25, right_sensitivity=150)
             backend.apply(packet(circle_x=-156, circle_y=78,
                                   right_stick_x=156, right_stick_y=-78,
                                   left_trigger_digital=True, left_trigger_pressed=True,
-                                  right_trigger=124))
+                                  right_trigger=124, buttons=(1 << 18)))
             calls = backend.pad.calls
             left = next(call[1] for call in calls if call[0] == "left_joystick_float")
             right = next(call[1] for call in calls if call[0] == "right_joystick_float")
             self.assertEqual(-1.0, left["x_value_float"])
             self.assertAlmostEqual(normalize_axis(78, 0, 100), left["y_value_float"])
-            self.assertEqual(1.0, right["x_value_float"])
-            self.assertAlmostEqual(-normalize_axis(78, 0, 100), right["y_value_float"])
+            self.assertAlmostEqual(0.75, right["x_value_float"], places=5)
+            self.assertAlmostEqual(-normalize_axis(-78, 25, 150), right["y_value_float"])
+            self.assertIn(("press_button", {"button": buttons.XUSB_GAMEPAD_GUIDE}), calls)
             self.assertIn(("left_trigger", {"value": 255}), calls)
             self.assertIn(("right_trigger", {"value": 124}), calls)
             backend.apply(packet(
