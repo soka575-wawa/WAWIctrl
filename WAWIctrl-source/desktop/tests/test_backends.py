@@ -53,7 +53,7 @@ class LinuxGamepadBackendTests(unittest.TestCase):
             AbsInfo=FakeAbsInfo, UInput=FakeUInput, ecodes=self.ec)})
         self.patch.start()
         self.addCleanup(self.patch.stop)
-        self.backend = LinuxGamepadBackend(deadzone=0, sensitivity=100)
+        self.backend = LinuxGamepadBackend(deadzone=0, sensitivity=100, right_deadzone=0, right_sensitivity=100)
         self.device = FakeUInput.instance
 
     def tearDown(self):
