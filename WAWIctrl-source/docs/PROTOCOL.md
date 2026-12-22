@@ -44,7 +44,8 @@ Android accepts both v1 and v2 input packets for backward compatibility. The cur
 | 15 | Macro M2 active |
 | 16 | Macro M3 active |
 | 17 | Macro M4 active |
-| 18–31 | Reserved |
+| 18 | Guide/Home button |
+| 19–31 | Reserved |
 
 When a configured macro is active, its configured button mask is also ORed into the corresponding standard button bits (0–11). The macro-active bits (14–17) identify which macro region is pressed.
 
