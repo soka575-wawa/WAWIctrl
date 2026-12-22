@@ -45,6 +45,8 @@
 #define TUTORIAL_CONFIG_FILE CONFIG_DIR "/tutorial.txt"
 #define EDITOR_MODE_CONFIG_FILE CONFIG_DIR "/editor_mode.txt"
 #define PHYSICAL_REMAP_CONFIG_FILE CONFIG_DIR "/physical_remap.txt"
+#define PHYSICAL_REMAP_COUNT 12
+#define REMAP_TARGET_COUNT 21
 #define NETWORK_LOG_FILE CONFIG_DIR "/network.log"
 #define COMBO_KEY_MASK (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_START | KEY_SELECT | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT)
 
@@ -219,8 +221,6 @@ static void apply_ui_theme(void) {
 #define TOUCH_ROW_THEME 18
 #define TOUCH_ROW_CONFIRM 12
 #define TOUCH_ROW_TUTORIAL 22
-#define PHYSICAL_REMAP_COUNT 12
-#define REMAP_TARGET_COUNT 21
 #define TOUCH_ROW_CAPTURE 9
 static char topUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static char bottomUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
