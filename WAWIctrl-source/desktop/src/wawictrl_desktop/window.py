@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSlider,
     QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
     QHeaderView, QAbstractItemView, QSizePolicy, QSpacerItem, QGroupBox,
-    QFormLayout,
+    QFormLayout, QMessageBox,
 )
 
 from . import __version__
@@ -51,6 +51,7 @@ TEXT = {
         "network_ip": "IP DEL PC PARA LA 3DS", "ip_hint": "Selecciona la interfaz y escribe esta IP en la configuración de red de la 3DS.",
         "no_ip": "No se detectó una IPv4 LAN activa.", "ack_sent": "ACK enviados", "ack_errors": "Errores de ACK",
         "reset_settings": "RESTABLECER CONFIGURACIÓN", "reset_title": "Restablecer configuración",
+        "tutorial": "TUTORIAL",
         "reset_confirm": "Se restaurarán los ajustes predeterminados y se borrarán los tres perfiles guardados. ¿Continuar?",
         "reset_done": "Configuración restablecida.", "github": "GITHUB", "instagram": "INSTAGRAM",
         "language": "Idioma", "theme": "Paleta de colores",
@@ -135,6 +136,7 @@ TEXT = {
         "network_ip": "PC IP FOR THE 3DS", "ip_hint": "Select the network interface and enter this IP in the 3DS network settings.",
         "no_ip": "No active LAN IPv4 address was found.", "ack_sent": "ACK packets sent", "ack_errors": "ACK errors",
         "reset_settings": "RESET CONFIGURATION", "reset_title": "Reset configuration",
+        "tutorial": "TUTORIAL",
         "reset_confirm": "Default settings will be restored and all three saved profiles will be deleted. Continue?",
         "reset_done": "Configuration restored.", "github": "GITHUB", "instagram": "INSTAGRAM",
         "language": "Language", "theme": "Color palette",
@@ -255,6 +257,8 @@ class MainWindow(QMainWindow):
         self._refresh_timer = QTimer(self)
         self._refresh_timer.timeout.connect(self._refresh_live_status)
         self._refresh_timer.start(250)
+        if not self.data.get("tutorial_completed", False):
+            QTimer.singleShot(700, lambda: self._show_tutorial(first_run=True))
         self._network_timer = QTimer(self)
         self._network_timer.timeout.connect(self._refresh_network_interfaces)
         self._network_timer.start(5000)
@@ -581,6 +585,10 @@ class MainWindow(QMainWindow):
         self.mode_form_label = QLabel(tr(self.data["language"], "mode"))
         form.addRow(self.mode_form_label, self.mode_combo)
 
+        self.tutorial_button = QPushButton(tr(self.data["language"], "tutorial"))
+        self.tutorial_button.clicked.connect(lambda: self._show_tutorial(first_run=False))
+        form.addRow(self.tutorial_button)
+
         self.deadzone_slider = QSlider(Qt.Horizontal)
         self.deadzone_slider.setRange(0, 50)
         self.deadzone_slider.setValue(self.data["deadzone"])
@@ -889,6 +897,7 @@ class MainWindow(QMainWindow):
         self.language_form_label.setText(tr(language, "language"))
         self.theme_form_label.setText(tr(language, "theme"))
         self.mode_form_label.setText(tr(language, "mode"))
+        self.tutorial_button.setText(tr(language, "tutorial"))
         self.deadzone_form_label.setText(tr(language, "deadzone"))
         self.sensitivity_form_label.setText(tr(language, "sensitivity"))
         self.right_deadzone_form_label.setText(tr(language, "right_deadzone"))
@@ -913,6 +922,66 @@ class MainWindow(QMainWindow):
         self._rebuild_mapping_table()
         self._apply_theme()
         self._refresh_live_status()
+
+    def _show_tutorial(self, first_run: bool = False) -> None:
+        language = self.data.get("language", "es")
+        windows = sys.platform == "win32"
+        platform_requirement = (
+            "En Windows, el modo Mando virtual necesita ViGEmBus. Instálalo desde el botón de la página Conexión; acepta UAC y reinicia WAWIctrl. El modo Teclado no necesita ese controlador."
+            if language == "es" and windows else
+            "En Linux, el modo Mando virtual y el modo Teclado necesitan permisos de acceso a /dev/uinput. Configura el grupo uinput y vuelve a iniciar sesión. No ejecutes el programa como root."
+            if language == "es" else
+            "On Windows, virtual gamepad mode requires ViGEmBus. Install it from the Connection page; approve UAC and restart WAWIctrl. Keyboard mode does not need this driver."
+            if windows else
+            "On Linux, virtual gamepad and keyboard modes need access to /dev/uinput. Configure the uinput group and log in again. Do not run the app as root."
+        )
+        pages = [
+            (
+                "Conexión" if language == "es" else "Connection",
+                "El PC ejecuta el receptor UDP. Conecta PC y 3DS a la misma red, selecciona la interfaz LAN, permite UDP 4950 en el firewall y escribe la IP mostrada en la 3DS. El puerto predeterminado es 4950."
+                if language == "es" else
+                "The PC runs the UDP receiver. Connect the PC and 3DS to the same network, select the LAN interface, allow UDP 4950 through the firewall and enter the displayed IP on the 3DS. The default port is 4950."
+            ),
+            (
+                "Entradas y modos" if language == "es" else "Inputs and modes",
+                "La página Entradas muestra botones, Circle Pad, stick derecho, gatillos y telemetría táctil. Gamepad crea un mando virtual; Teclado envía pulsaciones globales según las asignaciones y macros. L2/R2 analógico transmite presión y digital transmite pulsado/liberado."
+                if language == "es" else
+                "The Inputs page displays buttons, Circle Pad, right stick, triggers and touch telemetry. Gamepad creates a virtual controller; Keyboard sends global key presses using mappings and macros. Analog L2/R2 send pressure; digital mode sends pressed/released state."
+            ),
+            (
+                "Perfiles" if language == "es" else "Profiles",
+                "Guarda o carga perfiles para distintos juegos. Cada perfil conserva asignaciones de teclado, macros y ajuste de sticks. Los cambios se guardan en la carpeta de configuración del usuario."
+                if language == "es" else
+                "Save or load profiles for different games. Each profile stores keyboard mappings, macros and stick tuning. Settings are saved in the current user's configuration folder."
+            ),
+            (
+                "Ajustes y diagnóstico" if language == "es" else "Settings and diagnostics",
+                "En Ajustes puedes cambiar idioma, tema, puerto, asignaciones y zona muerta/sensibilidad de ambos sticks de forma independiente. Diagnóstico muestra el estado UDP, paquetes, secuencias, ACK, jitter y backend; el informe copiado omite IP y MAC."
+                if language == "es" else
+                "Settings lets you change language, theme, port, mappings and independent dead-zone/sensitivity for both sticks. Diagnostics shows UDP state, packets, sequences, ACKs, jitter and backend status; copied reports omit IP and MAC."
+            ),
+            ("Requisitos de plataforma" if language == "es" else "Platform requirements", platform_requirement),
+        ]
+        completed = True
+        for index, (title, body) in enumerate(pages):
+            box = QMessageBox(self)
+            box.setWindowTitle("WAWIctrl Desktop · " + ("Tutorial" if language == "es" else "Tutorial"))
+            box.setText(f"{index + 1}/{len(pages)} · {title}")
+            box.setInformativeText(body)
+            box.setIcon(QMessageBox.Information)
+            box.setStandardButtons(QMessageBox.Ok | QMessageBox.Cancel)
+            box.button(QMessageBox.Ok).setText(
+                ("Finalizar" if language == "es" else "Finish")
+                if index == len(pages) - 1 else
+                ("Siguiente" if language == "es" else "Next")
+            )
+            box.button(QMessageBox.Cancel).setText("Cerrar" if language == "es" else "Close")
+            if box.exec() != QMessageBox.Ok:
+                completed = False
+                break
+        if first_run and completed:
+            self.data["tutorial_completed"] = True
+            self.store.save()
 
     def _theme_changed(self, theme: str) -> None:
         chosen = self.theme_combo.currentText()
