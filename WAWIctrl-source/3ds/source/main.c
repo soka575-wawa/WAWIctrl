@@ -346,9 +346,9 @@ static bool save_physical_remap(void) {
     ensure_config_dir();
     FILE *file = fopen(PHYSICAL_REMAP_CONFIG_FILE, "w");
     if (!file) return false;
-    bool ok = fprintf(file, "WAWICTRL_REMAP 1\\n") > 0;
+    bool ok = fprintf(file, "WAWICTRL_REMAP 1\n") > 0;
     for (unsigned int i = 0; ok && i < PHYSICAL_REMAP_COUNT; ++i) {
-        ok = fprintf(file, "%u\\n", (unsigned int)physicalRemap[i]) > 0;
+        ok = fprintf(file, "%u\n", (unsigned int)physicalRemap[i]) > 0;
     }
     if (fclose(file) != 0) ok = false;
     return ok;
