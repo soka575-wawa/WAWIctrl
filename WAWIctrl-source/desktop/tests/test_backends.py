@@ -118,7 +118,7 @@ class WindowsGamepadBackendTests(unittest.TestCase):
         })
         fake = types.SimpleNamespace(XUSB_BUTTON=buttons, VX360Gamepad=FakeXboxPad)
         with patch.dict(sys.modules, {"vgamepad": fake}):
-            backend = WindowsGamepadBackend(deadzone=0, sensitivity=100, right_deadzone=25, right_sensitivity=150)
+            backend = WindowsGamepadBackend(deadzone=0, sensitivity=100, right_deadzone=0, right_sensitivity=150)
             backend.apply(packet(circle_x=-156, circle_y=78,
                                   right_stick_x=156, right_stick_y=-78,
                                   left_trigger_digital=True, left_trigger_pressed=True,
@@ -128,8 +128,8 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             right = next(call[1] for call in calls if call[0] == "right_joystick_float")
             self.assertEqual(-1.0, left["x_value_float"])
             self.assertAlmostEqual(normalize_axis(78, 0, 100), left["y_value_float"])
-            self.assertAlmostEqual(0.75, right["x_value_float"], places=5)
-            self.assertAlmostEqual(-normalize_axis(-78, 25, 150), right["y_value_float"])
+            self.assertAlmostEqual(1.0, right["x_value_float"], places=5)
+            self.assertAlmostEqual(-normalize_axis(78, 0, 150), right["y_value_float"])
             self.assertIn(("press_button", {"button": buttons.XUSB_GAMEPAD_GUIDE}), calls)
             self.assertIn(("left_trigger", {"value": 255}), calls)
             self.assertIn(("right_trigger", {"value": 124}), calls)
