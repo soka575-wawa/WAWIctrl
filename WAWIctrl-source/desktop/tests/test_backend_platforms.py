@@ -71,7 +71,7 @@ class WindowsGamepadBackendTests(unittest.TestCase):
         button_names = (
             "A", "B", "X", "Y", "LEFT_SHOULDER", "RIGHT_SHOULDER",
             "START", "BACK", "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT",
-            "DPAD_RIGHT", "LEFT_THUMB", "RIGHT_THUMB",
+            "DPAD_RIGHT", "LEFT_THUMB", "RIGHT_THUMB", "GUIDE",
         )
         buttons = SimpleNamespace(**{
             f"XUSB_GAMEPAD_{name}": index + 1
@@ -82,14 +82,15 @@ class WindowsGamepadBackendTests(unittest.TestCase):
         fake_module.VX360Gamepad = FakeXboxPad
 
         with patch.dict(sys.modules, {"vgamepad": fake_module}):
-            backend = WindowsGamepadBackend(deadzone=0, sensitivity=100)
+            backend = WindowsGamepadBackend(deadzone=0, sensitivity=100, right_deadzone=0, right_sensitivity=100)
             try:
-                backend.apply(make_packet(buttons=1))
+                backend.apply(make_packet(buttons=1 | (1 << 18)))
                 self.assertAlmostEqual(backend.pad.right_stick["x_value_float"], 0.5)
                 self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], -1.0)
                 self.assertEqual(backend.pad.left_trigger_value, 128)
                 self.assertEqual(backend.pad.right_trigger_value, 255)
                 self.assertIn(buttons.XUSB_GAMEPAD_A, backend.pad.pressed)
+                self.assertIn(buttons.XUSB_GAMEPAD_GUIDE, backend.pad.pressed)
             finally:
                 backend.close()
 
@@ -130,7 +131,7 @@ class LinuxGamepadBackendTests(unittest.TestCase):
             "EV_KEY", "EV_ABS", "BTN_SOUTH", "BTN_EAST", "BTN_WEST",
             "BTN_NORTH", "BTN_TL", "BTN_TR", "BTN_START", "BTN_SELECT",
             "BTN_DPAD_UP", "BTN_DPAD_DOWN", "BTN_DPAD_LEFT", "BTN_DPAD_RIGHT",
-            "BTN_THUMBL", "BTN_THUMBR", "BTN_TL2", "BTN_TR2",
+            "BTN_THUMBL", "BTN_THUMBR", "BTN_TL2", "BTN_TR2", "BTN_MODE",
             "ABS_X", "ABS_Y", "ABS_RX", "ABS_RY", "ABS_HAT2Y", "ABS_HAT2X",
         )
         values = {name: index + 1 for index, name in enumerate(names)}
@@ -144,9 +145,9 @@ class LinuxGamepadBackendTests(unittest.TestCase):
         self.addCleanup(self.patch.stop)
 
     def test_axes_and_analog_digital_triggers_use_separate_linux_events(self):
-        backend = LinuxGamepadBackend(deadzone=0, sensitivity=100)
+        backend = LinuxGamepadBackend(deadzone=0, sensitivity=100, right_deadzone=0, right_sensitivity=100)
         try:
-            backend.apply(make_packet(buttons=1))
+            backend.apply(make_packet(buttons=1 | (1 << 18)))
             written = {
                 (event_type, code): value
                 for event_type, code, value in backend.device.writes
@@ -157,6 +158,7 @@ class LinuxGamepadBackendTests(unittest.TestCase):
             self.assertEqual(written[(self.ecodes.EV_ABS, self.ecodes.ABS_HAT2X)], 0)
             self.assertEqual(written[(self.ecodes.EV_KEY, self.ecodes.BTN_TR2)], 1)
             self.assertEqual(written[(self.ecodes.EV_KEY, self.ecodes.BTN_SOUTH)], 1)
+            self.assertEqual(written[(self.ecodes.EV_KEY, self.ecodes.BTN_MODE)], 1)
         finally:
             backend.close()
 
