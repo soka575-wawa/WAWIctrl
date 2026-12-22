@@ -6,7 +6,7 @@ Nintendo 3DS homebrew that samples the console's physical controls and sends the
 
 - Sends `3DCP` v2 packets immediately when controller state changes (up to about 60 packets per second during analog movement) and a 250 ms keepalive while unchanged.
 - Receives `3DCA` v1 acknowledgements from Android or Desktop receivers and displays receiver connectivity. Android remains backward-compatible with v1 input packets.
-- Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, analog/digital L2/R2, L3/R3, macro buttons and touchscreen coordinates.
+- Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, analog/digital L2/R2, L3/R3, virtual HOME/Guide, macro buttons and touchscreen coordinates.
 - Saves receiver IP, UDP port, language, brightness preference and shortcut combinations on the SD card.
 - Shows the battery percentage in the upper-screen status header and lets the user adjust both LCD brightness levels together (1–5) from Settings.
 - Migrates old settings from `sdmc:/3ds/3DSController` to `sdmc:/3ds/WAWIctrl`.
@@ -21,7 +21,11 @@ The lower-screen controller supplements the physical 3DS controls with:
 - L2 and R2 triggers, each independently configurable for analog pressure or digital on/off operation.
 - L3 and R3 stick-click buttons, plus virtual L and R buttons.
 - Four macro buttons (M1–M4), each configurable to emit a combination of standard controller buttons.
-- A layout editor to move, resize, hide, restore and save virtual controls.
+- A layout editor to move, resize, hide, restore and save virtual controls, including per-button Hold mode.
+- Four layout slots stored together in `layout.txt`: Default, Compact and two user templates; user templates can be saved, selected and renamed.
+- Physical 3DS button remapping to standard buttons, D-pad, L3/R3, M1–M4, HOME/Guide and digital L2/R2.
+- A tap-to-edit / drag-to-move interaction toggle in the layout editor.
+- First-run tutorial, available again from Settings.
 
 The right stick provides dynamic touch feedback. Five themes are available, and the language, theme, brightness preference, shortcuts and custom layout are saved on the SD card. The upper display can be turned off while the lower touchscreen remains active. Brightness changes do not switch either display on or off; WAWIctrl restores the system brightness on exit when the original setting can be read.
 
