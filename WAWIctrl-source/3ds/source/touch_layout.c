@@ -161,7 +161,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
     const bool repairedOverlaps = repair_overlapping_layout(&loaded);
     *layout = loaded;
 
-    /* Guarda tambien las correcciones de solapamientos en layouts v3. */
+    /* Guarda tambien las correcciones de solapamientos en layouts v4. */
     if (version != 4 || repairedOverlaps) {
         (void)touch_layout_save(layout, path);
     }
@@ -178,7 +178,7 @@ bool touch_layout_save(const TouchLayout *layout, const char *path) {
     FILE *file = fopen(path, "w");
     if (!file) return false;
 
-    bool ok = fprintf(file, "WAWICTRL_LAYOUT 3\n") > 0;
+    bool ok = fprintf(file, "WAWICTRL_LAYOUT 4\n") > 0;
 
     for (unsigned int i = 0; ok && i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         const TouchLayoutControl *control = &layout->controls[i];
