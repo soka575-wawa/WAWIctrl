@@ -33,7 +33,7 @@ def _digital_trigger(packet: ControllerPacket, left: bool) -> int:
 class WindowsGamepadBackend:
     """Xbox 360/XInput virtual pad using vgamepad and the ViGEmBus driver."""
 
-    def __init__(self, deadzone: int = 8, sensitivity: int = 100) -> None:
+    def __init__(self, deadzone: int = 8, sensitivity: int = 100, right_deadzone: int = 8, right_sensitivity: int = 100) -> None:
         try:
             import vgamepad as vg
         except ImportError as error:
@@ -49,6 +49,8 @@ class WindowsGamepadBackend:
             ) from error
         self.deadzone = deadzone
         self.sensitivity = sensitivity
+        self.right_deadzone = right_deadzone
+        self.right_sensitivity = right_sensitivity
         self._buttons = {
             0: vg.XUSB_BUTTON.XUSB_GAMEPAD_A,
             1: vg.XUSB_BUTTON.XUSB_GAMEPAD_B,
@@ -64,6 +66,7 @@ class WindowsGamepadBackend:
             11: vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_RIGHT,
             12: vg.XUSB_BUTTON.XUSB_GAMEPAD_LEFT_THUMB,
             13: vg.XUSB_BUTTON.XUSB_GAMEPAD_RIGHT_THUMB,
+            18: vg.XUSB_BUTTON.XUSB_GAMEPAD_GUIDE,
         }
         self._pressed: set[int] = set()
         self._closed = False
@@ -73,7 +76,7 @@ class WindowsGamepadBackend:
     def apply(self, packet: ControllerPacket) -> None:
         if self._closed:
             return
-        pressed = {bit for bit in range(14) if packet.pressed(bit)}
+        pressed = {bit for bit in self._buttons if packet.pressed(bit)}
         for bit, button in self._buttons.items():
             if bit in pressed and bit not in self._pressed:
                 self.pad.press_button(button=button)
@@ -88,8 +91,8 @@ class WindowsGamepadBackend:
             y_value_float=normalize_axis(packet.circle_y, self.deadzone, self.sensitivity),
         )
         self.pad.right_joystick_float(
-            x_value_float=normalize_axis(packet.right_stick_x, self.deadzone, self.sensitivity),
-            y_value_float=normalize_axis(packet.right_stick_y, self.deadzone, self.sensitivity),
+            x_value_float=normalize_axis(packet.right_stick_x, self.right_deadzone, self.right_sensitivity),
+            y_value_float=normalize_axis(packet.right_stick_y, self.right_deadzone, self.right_sensitivity),
         )
         self.pad.left_trigger(value=_digital_trigger(packet, left=True))
         self.pad.right_trigger(value=_digital_trigger(packet, left=False))
@@ -120,6 +123,8 @@ class LinuxGamepadBackend:
         self.ec = ecodes
         self.deadzone = deadzone
         self.sensitivity = sensitivity
+        self.right_deadzone = right_deadzone
+        self.right_sensitivity = right_sensitivity
         self._closed = False
         self._pressed: set[int] = set()
         self._axes: dict[int, int] = {}
@@ -139,6 +144,7 @@ class LinuxGamepadBackend:
             11: ecodes.BTN_DPAD_RIGHT,
             12: ecodes.BTN_THUMBL,
             13: ecodes.BTN_THUMBR,
+            18: ecodes.BTN_MODE,
         }
         self._trigger_buttons = {
             "left": ecodes.BTN_TL2,
@@ -186,7 +192,7 @@ class LinuxGamepadBackend:
     def apply(self, packet: ControllerPacket) -> None:
         if self._closed:
             return
-        pressed = {self._buttons[bit] for bit in range(14) if packet.pressed(bit)}
+        pressed = {code for bit, code in self._buttons.items() if packet.pressed(bit)}
         # In digital mode publish only BTN_TL2/TR2; keep analog trigger axes neutral.
         left_trigger = 0 if packet.left_trigger_digital else packet.left_trigger
         right_trigger = 0 if packet.right_trigger_digital else packet.right_trigger
@@ -203,8 +209,8 @@ class LinuxGamepadBackend:
 
         left_x = round(normalize_axis(packet.circle_x, self.deadzone, self.sensitivity) * 32767)
         left_y = round(-normalize_axis(packet.circle_y, self.deadzone, self.sensitivity) * 32767)
-        right_x = round(normalize_axis(packet.right_stick_x, self.deadzone, self.sensitivity) * 32767)
-        right_y = round(-normalize_axis(packet.right_stick_y, self.deadzone, self.sensitivity) * 32767)
+        right_x = round(normalize_axis(packet.right_stick_x, self.right_deadzone, self.right_sensitivity) * 32767)
+        right_y = round(-normalize_axis(packet.right_stick_y, self.right_deadzone, self.right_sensitivity) * 32767)
         self._write_axis(self.ec.ABS_X, left_x)
         self._write_axis(self.ec.ABS_Y, left_y)
         self._write_axis(self.ec.ABS_RX, right_x)
