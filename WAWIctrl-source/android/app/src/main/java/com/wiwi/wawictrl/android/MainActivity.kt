@@ -167,6 +167,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "Ajustes del Circle Pad" to "Circle Pad settings",
         "Se aplican al mando virtual y al umbral del modo teclado." to "These apply to the virtual gamepad and keyboard-mode threshold.",
         "Ajustes del Circle Pad guardados." to "Circle Pad settings saved.",
+        "Ajustes de los joysticks guardados." to "Stick settings saved.",
         "Zona muerta" to "Dead zone",
         "Sensibilidad" to "Sensitivity",
         "Mando HID real para Android. Requiere Shizuku activo y conectar el mando virtual." to "Native Android HID gamepad. Shizuku must be active and the virtual gamepad connected.",
@@ -910,13 +911,13 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             setPadding(0, dp(2), 0, dp(7))
         })
         tuneCirclePadButton = Button(this).apply {
-            text = tr("AJUSTAR CIRCLE PAD")
+            text = tr("AJUSTAR JOYSTICKS")
             setTextColor(Color.WHITE)
             setBackground(tintBackground(cardColor, 14))
             setOnClickListener { showControllerTuningDialog() }
         }
         controllerSettingsCard.addView(tuneCirclePadButton, verticalParams(top = 4))
-        controllerSettingsCard.addView(label("Ajusta la zona muerta y sensibilidad del Circle Pad.", 11f, mutedColor, false).apply {
+        controllerSettingsCard.addView(label("Ajusta la zona muerta y sensibilidad de ambos joysticks por separado.", 11f, mutedColor, false).apply {
             setPadding(0, dp(2), 0, dp(5))
         })
         settingsPage.addView(controllerSettingsCard, verticalParams(bottom = 12))
