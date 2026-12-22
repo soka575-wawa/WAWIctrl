@@ -1802,6 +1802,7 @@ static const char *touch_control_label(const TouchLayoutControl *control) {
         case TOUCH_CONTROL_MACRO2: return "M2";
         case TOUCH_CONTROL_MACRO3: return "M3";
         case TOUCH_CONTROL_MACRO4: return "M4";
+        case TOUCH_CONTROL_HOME: return "HOME";
         default: return "?";
     }
 }
