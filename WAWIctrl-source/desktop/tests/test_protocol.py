@@ -50,7 +50,7 @@ class ProtocolTests(unittest.TestCase):
     def test_decodes_v2_extended_inputs_and_macro_bits(self):
         packet = decode_packet(make_v2(
             sequence=65535,
-            buttons=(1 << 12) | (1 << 14) | (1 << 17),
+            buttons=(1 << 12) | (1 << 14) | (1 << 17) | (1 << 18),
             x=156, y=-156, rx=-77, ry=88, lt=204, rt=255,
             flags=(1 << 1) | (1 << 2) | (1 << 4),
         ))
@@ -64,6 +64,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertTrue(packet.right_trigger_pressed)
         self.assertTrue(packet.macro_pressed(0))
         self.assertTrue(packet.macro_pressed(3))
+        self.assertTrue(packet.pressed(18))
 
     def test_rejects_bad_magic_version_and_size(self):
         self.assertIsNone(decode_packet(b"BAD!" + bytes(22)))
