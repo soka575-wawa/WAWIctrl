@@ -35,6 +35,8 @@ internal data class ControllerInputState(
             if (bit(rawButtons, 13) || extended.rightStickClick) {
                 buttons = buttons or (1 shl 9)
             }
+            // Protocol bit 18 is the controller's Guide/Home button.
+            if (bit(rawButtons, 18)) buttons = buttons or (1 shl 12)
 
             val leftDigitalMode = if (isV2) {
                 packet.leftTriggerDigitalMode
