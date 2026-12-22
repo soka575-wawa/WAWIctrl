@@ -13,8 +13,8 @@ from PySide6.QtWidgets import (
     QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSlider,
     QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
     QHeaderView, QAbstractItemView, QSizePolicy, QSpacerItem, QGroupBox,
-    QFormLayout, QMessageBox,
-)
+    QFormLayout,
+
 
 from . import __version__
 from .backends import KeyboardBackend, create_gamepad_backend
