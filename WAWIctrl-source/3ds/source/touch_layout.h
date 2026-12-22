@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define TOUCH_LAYOUT_CONTROL_COUNT 11
+#define TOUCH_LAYOUT_CONTROL_COUNT 12
 #define TOUCH_LAYOUT_COLUMNS 40
 #define TOUCH_LAYOUT_ROWS 30
 #define TOUCH_LAYOUT_CELL_SIZE 8
@@ -20,7 +20,8 @@ typedef enum {
     TOUCH_CONTROL_MACRO1,
     TOUCH_CONTROL_MACRO2,
     TOUCH_CONTROL_MACRO3,
-    TOUCH_CONTROL_MACRO4
+    TOUCH_CONTROL_MACRO4,
+    TOUCH_CONTROL_HOME
 } TouchControlId;
 
 typedef enum {
