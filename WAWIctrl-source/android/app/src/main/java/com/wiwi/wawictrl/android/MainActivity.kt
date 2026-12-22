@@ -51,6 +51,18 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "MAPEAR TECLAS · PERFILES" to "KEY MAPPING · PROFILES",
         "AJUSTAR CIRCLE PAD" to "TUNE CIRCLE PAD",
         "AJUSTAR JOYSTICKS" to "TUNE STICKS",
+        "TUTORIAL" to "TUTORIAL",
+        "Siguiente" to "Next",
+        "Finalizar" to "Finish",
+        "Cerrar" to "Close",
+        "CONEXIÓN" to "CONNECTION",
+        "Conecta la 3DS y el dispositivo Android a la misma red Wi-Fi o al mismo hotspot. El receptor UDP se inicia al abrir la app; usa la IP local que aparece aquí y el mismo puerto (4950 por defecto) en la 3DS." to "Connect the 3DS and Android device to the same Wi-Fi network or hotspot. The UDP receiver starts when the app opens; use the local IP shown here and the same port (4950 by default) on the 3DS.",
+        "MODOS DE CONTROL" to "CONTROL MODES",
+        "Gamepad requiere Shizuku activo y autorizado, además de que la ROM permita /system/bin/hid. Teclado requiere habilitar y seleccionar WAWIctrl Keyboard en los ajustes de métodos de entrada. Key Mapper es una integración opcional." to "Gamepad requires Shizuku to be running and authorized, plus a ROM that supports /system/bin/hid. Keyboard requires enabling and selecting WAWIctrl Keyboard in Android input-method settings. Key Mapper integration is optional.",
+        "ENTRADAS" to "INPUTS",
+        "La sección Entradas muestra el Circle Pad, joystick derecho, botones, gatillos y estado táctil recibido. L2/R2 pueden ser analógicos (presión gradual) o digitales (pulsado/liberado). Las coordenadas táctiles son telemetría: Android no convierte esa pantalla táctil de 3DS en toques de pantalla." to "The Inputs section shows the Circle Pad, right stick, buttons, triggers and received touch state. L2/R2 can be analog (gradual pressure) or digital (pressed/released). Touch coordinates are telemetry: Android does not convert the 3DS touchscreen into Android screen taps.",
+        "AJUSTES Y DIAGNÓSTICO" to "SETTINGS AND DIAGNOSTICS",
+        "En Ajustes puedes cambiar idioma y tema, configurar el inicio automático, batería y notificaciones, editar teclas, perfiles por juego y sensibilidad/zona muerta independiente para cada joystick. Diagnóstico muestra paquetes, pérdidas, tiempos, Shizuku/HID y permite copiar un informe sin IP ni MAC." to "Settings lets you change language and theme, auto-start, battery and notifications, keyboard mappings, per-game profiles, and independent dead zone/sensitivity for each stick. Diagnostics shows packets, losses, timing, Shizuku/HID state and lets you copy a report without IP or MAC addresses.",
         "CIRCLE PAD" to "CIRCLE PAD",
         "JOYSTICK DERECHO" to "RIGHT STICK",
         "Ajusta la zona muerta y sensibilidad de cada joystick por separado." to "Adjust the dead zone and sensitivity of each stick independently.",
@@ -536,8 +548,12 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         ControllerDiagnostics.setControlMode(controlMode.name)
         buildScreen()
         mainHandler.postDelayed({
-            if (!isFinishing && !isDestroyed) showBatteryOptimizationWarningIfNeeded()
-        }, 1000L)
+            if (!isFinishing && !isDestroyed) {
+                val completed = getPreferences(MODE_PRIVATE).getBoolean("tutorial_completed", false)
+                if (completed) showBatteryOptimizationWarningIfNeeded()
+                else showTutorialStep(0, firstRun = true)
+            }
+        }, 700L)
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
         refreshLocalAddresses()
         ControllerPacketRouter.register(this)
@@ -696,6 +712,13 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
         val maintenanceCard = card()
         maintenanceCard.addView(label("MANTENIMIENTO", 11f, mutedColor, true))
+        val tutorialButton = Button(this).apply {
+            text = tr("TUTORIAL")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showTutorialStep(0, firstRun = false) }
+        }
+        maintenanceCard.addView(tutorialButton, verticalParams(top = 7, bottom = 5))
         val resetButton = Button(this).apply {
             text = "RESTABLECER CONFIGURACIÓN"
             setTextColor(Color.WHITE)
@@ -2064,6 +2087,45 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3402)
         }
+    }
+
+    private fun showTutorialStep(index: Int, firstRun: Boolean) {
+        val pages = listOf(
+            tr("CONEXIÓN") to tr("Conecta la 3DS y el dispositivo Android a la misma red Wi-Fi o al mismo hotspot. El receptor UDP se inicia al abrir la app; usa la IP local que aparece aquí y el mismo puerto (4950 por defecto) en la 3DS."),
+            tr("MODOS DE CONTROL") to tr("Gamepad requiere Shizuku activo y autorizado, además de que la ROM permita /system/bin/hid. Teclado requiere habilitar y seleccionar WAWIctrl Keyboard en los ajustes de métodos de entrada. Key Mapper es una integración opcional."),
+            tr("ENTRADAS") to tr("La sección Entradas muestra el Circle Pad, joystick derecho, botones, gatillos y estado táctil recibido. L2/R2 pueden ser analógicos (presión gradual) o digitales (pulsado/liberado). Las coordenadas táctiles son telemetría: Android no convierte esa pantalla táctil de 3DS en toques de pantalla."),
+            tr("AJUSTES Y DIAGNÓSTICO") to tr("En Ajustes puedes cambiar idioma y tema, configurar el inicio automático, batería y notificaciones, editar teclas, perfiles por juego y sensibilidad/zona muerta independiente para cada joystick. Diagnóstico muestra paquetes, pérdidas, tiempos, Shizuku/HID y permite copiar un informe sin IP ni MAC.")
+        )
+        if (index !in pages.indices) {
+            if (firstRun) {
+                getPreferences(MODE_PRIVATE).edit().putBoolean("tutorial_completed", true).apply()
+                showBatteryOptimizationWarningIfNeeded()
+            }
+            return
+        }
+        val (title, body) = pages[index]
+        val last = index == pages.lastIndex
+        val dialog = AlertDialog.Builder(this)
+            .setTitle((index + 1).toString() + "/" + pages.size + " · " + title)
+            .setMessage(body)
+            .setNegativeButton(tr("Cerrar")) { _, _ ->
+                if (firstRun) showBatteryOptimizationWarningIfNeeded()
+            }
+            .setPositiveButton(tr(if (last) "Finalizar" else "Siguiente")) { _, _ ->
+                if (last) {
+                    if (firstRun) {
+                        getPreferences(MODE_PRIVATE).edit().putBoolean("tutorial_completed", true).apply()
+                        showBatteryOptimizationWarningIfNeeded()
+                    }
+                } else {
+                    showTutorialStep(index + 1, firstRun)
+                }
+            }
+            .create()
+        dialog.setOnCancelListener {
+            if (firstRun) showBatteryOptimizationWarningIfNeeded()
+        }
+        dialog.show()
     }
 
     private fun showBatteryOptimizationWarningIfNeeded() {
