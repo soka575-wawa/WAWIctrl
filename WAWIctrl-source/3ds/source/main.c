@@ -918,22 +918,7 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
         snprintf(statusMessage, 96, "%s", UI_TEXT("Valores restaurados; hubo un error al guardar en SD.", "Settings restored; there was an error saving to SD."));
 }
 
-static uint32_t map_buttons(u32 held) {
-    uint32_t result = 0;
-    if (held & KEY_A)      result |= BTN_A;
-    if (held & KEY_B)      result |= BTN_B;
-    if (held & KEY_X)      result |= BTN_X;
-    if (held & KEY_Y)      result |= BTN_Y;
-    if (held & KEY_L)      result |= BTN_L;
-    if (held & KEY_R)      result |= BTN_R;
-    if (held & KEY_START)  result |= BTN_START;
-    if (held & KEY_SELECT) result |= BTN_SELECT;
-    if (held & KEY_DUP)    result |= BTN_UP;
-    if (held & KEY_DDOWN)  result |= BTN_DOWN;
-    if (held & KEY_DLEFT)  result |= BTN_LEFT;
-    if (held & KEY_DRIGHT) result |= BTN_RIGHT;
-    return result;
-}
+
 
 /* Formato exacto de 26 bytes 3DCP v2 (big-endian):
  * 0..3  "3DCP" (identificador)
@@ -3245,25 +3230,38 @@ int main(int argc, char **argv) {
         renderedRightStickX = renderedRightStickActive ? touchInput.rightStickX : 0;
         renderedRightStickY = renderedRightStickActive ? touchInput.rightStickY : 0;
 
-        uint32_t buttons = map_buttons(held);
-        /* Durante la captura y al ejecutar atajos configurados, no se filtran botones normales. */
+        u32 physicalHeldForMapping = held;
         if (captureModeAtFrameStart || comboCaptureMode != CAPTURE_NONE) {
-            buttons = 0;
+            physicalHeldForMapping = 0;
         } else {
-            if (ipCombo) buttons &= ~ipComboMask;
-            if (screenCombo) buttons &= ~screenComboMask;
-            if (comboConflict) buttons &= ~(ipComboMask | screenComboMask);
+            if (ipCombo) physicalHeldForMapping &= ~ipComboMask;
+            if (screenCombo) physicalHeldForMapping &= ~screenComboMask;
+            if (comboConflict) physicalHeldForMapping &= ~(ipComboMask | screenComboMask);
         }
 
+        uint8_t physicalMacroMask = 0;
+        bool physicalL2DigitalMode = false;
+        bool physicalL2Pressed = false;
+        bool physicalR2DigitalMode = false;
+        bool physicalR2Pressed = false;
+        uint32_t buttons = map_physical_buttons(
+            physicalHeldForMapping,
+            &physicalMacroMask,
+            &physicalL2DigitalMode,
+            &physicalL2Pressed,
+            &physicalR2DigitalMode,
+            &physicalR2Pressed
+        );
+
         buttons |= touchInput.buttons;
-        buttons |= ((uint32_t)(touchInput.macroMask & 0x0Fu) << 14);
+        buttons |= ((uint32_t)((touchInput.macroMask | physicalMacroMask) & 0x0Fu) << 14);
 
         ControllerFrameState currentState = {
             .flags = (uint8_t)((touchActive ? 1u : 0u) |
-                (touchInput.leftTriggerDigitalMode ? (1u << 1) : 0u) |
-                (touchInput.rightTriggerDigitalMode ? (1u << 2) : 0u) |
-                (touchInput.leftTriggerPressed ? (1u << 3) : 0u) |
-                (touchInput.rightTriggerPressed ? (1u << 4) : 0u)),
+                (touchInput.leftTriggerDigitalMode || physicalL2DigitalMode ? (1u << 1) : 0u) |
+                (touchInput.rightTriggerDigitalMode || physicalR2DigitalMode ? (1u << 2) : 0u) |
+                (touchInput.leftTriggerPressed || physicalL2Pressed ? (1u << 3) : 0u) |
+                (touchInput.rightTriggerPressed || physicalR2Pressed ? (1u << 4) : 0u)),
             .buttons = buttons,
             .circleX = (int16_t)circle.dx,
             .circleY = (int16_t)circle.dy,
