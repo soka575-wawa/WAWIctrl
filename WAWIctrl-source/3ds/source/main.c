@@ -1751,6 +1751,7 @@ static void draw_tutorial_page(void) {
     memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
+    drawingUiRow = 4;
     draw_screen_power_icon();
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
@@ -2294,16 +2295,17 @@ static void draw_layout_template_menu(void) {
     }
 
     ui_draw_button(&bottomConsole, 8, 154, 148, 34,
-                   touchLayout.templateOccupied[selectedTemplateSlot]
-                       ? UI_TEXT("CARGAR", "LOAD")
-                       : UI_TEXT("GUARDAR AQUI", "SAVE HERE"),
+                   UI_TEXT("CARGAR", "LOAD"),
                    UI_PANEL_ALT, false);
     ui_draw_button(&bottomConsole, 164, 154, 148, 34,
+                   UI_TEXT("GUARDAR", "SAVE"),
+                   UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 8, 194, 304, 32,
                    UI_TEXT("RENOMBRAR", "RENAME"),
                    UI_PANEL_ALT, false);
-    ui_print_label(&bottomConsole, 8, 196, 300,
-                   UI_TEXT("Las plantillas se guardan juntas en layout.txt.",
-                           "All templates are stored together in layout.txt."),
+    ui_print_label(&bottomConsole, 8, 228, 304,
+                   UI_TEXT("Todo se guarda en layout.txt.",
+                           "Everything is saved in layout.txt."),
                    UI_MUTED, UI_BACKGROUND);
 }
 
@@ -2342,7 +2344,7 @@ static void handle_template_menu_touch(
         return;
     }
 
-    if (touch->py >= 154 && touch->py < 190) {
+    if (touch->py >= 154 && touch->py < 188) {
         if (touch->px < 160) {
             if (touchLayout.templateOccupied[selectedTemplateSlot]) {
                 (void)touch_layout_select_template(&touchLayout, selectedTemplateSlot);
@@ -2350,26 +2352,36 @@ static void handle_template_menu_touch(
                 editor_save_layout();
                 snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
                          UI_TEXT("Plantilla cargada.", "Template loaded."));
-            } else {
-                char name[TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH] = "";
-                snprintf(name, sizeof(name), UI_TEXT("Mi plantilla", "My template"));
-                if (prompt_template_name(name, sizeof(name)) &&
-                    touch_layout_save_template(&touchLayout, selectedTemplateSlot, name)) {
-                    editor_save_layout();
-                    snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
-                             UI_TEXT("Plantilla guardada.", "Template saved."));
-                    layoutTemplateMenuMode = false;
-                }
             }
-        } else if (touchLayout.templateOccupied[selectedTemplateSlot]) {
+        } else {
             char name[TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH];
-            snprintf(name, sizeof(name), "%s", touchLayout.templateNames[selectedTemplateSlot]);
+            if (touchLayout.templateOccupied[selectedTemplateSlot]) {
+                snprintf(name, sizeof(name), "%s", touchLayout.templateNames[selectedTemplateSlot]);
+            } else {
+                snprintf(name, sizeof(name), UI_TEXT("Mi plantilla", "My template"));
+            }
             if (prompt_template_name(name, sizeof(name)) &&
-                touch_layout_rename_template(&touchLayout, selectedTemplateSlot, name)) {
+                touch_layout_save_template(&touchLayout, selectedTemplateSlot, name)) {
                 editor_save_layout();
                 snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
-                         UI_TEXT("Plantilla renombrada.", "Template renamed."));
+                         UI_TEXT("Plantilla guardada.", "Template saved."));
+                layoutTemplateMenuMode = false;
             }
+        }
+        *forceUiRefresh = true;
+        *modeChanged = true;
+        return;
+    }
+
+    if (touch->py >= 194 && touch->py < 228 &&
+        touchLayout.templateOccupied[selectedTemplateSlot]) {
+        char name[TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH];
+        snprintf(name, sizeof(name), "%s", touchLayout.templateNames[selectedTemplateSlot]);
+        if (prompt_template_name(name, sizeof(name)) &&
+            touch_layout_rename_template(&touchLayout, selectedTemplateSlot, name)) {
+            editor_save_layout();
+            snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
+                     UI_TEXT("Plantilla renombrada.", "Template renamed."));
         }
         *forceUiRefresh = true;
         *modeChanged = true;
