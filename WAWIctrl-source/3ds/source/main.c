@@ -912,8 +912,14 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     bool brightnessOk = set_display_brightness(3, statusMessage);
     touch_layout_init_defaults(&touchLayout);
     bool layoutOk = touch_layout_save(&touchLayout, TOUCH_LAYOUT_FILE);
-    if (portOk && comboOk && langOk && themeOk && brightnessOk && layoutOk)
-        snprintf(statusMessage, 96, "%s", UI_TEXT("Configuracion, brillo y mando restaurados. IP conservada.", "Settings, brightness and controller restored. IP kept."));
+    reset_physical_remap();
+    bool remapOk = save_physical_remap();
+    layoutTapOpensEditor = true;
+    save_editor_mode();
+    layoutTemplateMenuMode = false;
+    physicalRemapMenuMode = false;
+    if (portOk && comboOk && langOk && themeOk && brightnessOk && layoutOk && remapOk)
+        snprintf(statusMessage, 96, "%s", UI_TEXT("Configuracion, brillo, mando y remapeos restaurados. IP conservada.", "Settings, brightness, controller and remaps restored. IP kept."));
     else
         snprintf(statusMessage, 96, "%s", UI_TEXT("Valores restaurados; hubo un error al guardar en SD.", "Settings restored; there was an error saving to SD."));
 }
@@ -939,8 +945,9 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
 static void build_packet(uint8_t packet[PACKET_SIZE], uint16_t sequence,
                          uint32_t buttons, int16_t circleX, int16_t circleY,
                          bool touchActive, uint16_t touchX, uint16_t touchY,
+                         uint8_t extraFlags,
                          const TouchLayoutInput *touchInput) {
-    uint8_t flags = touchActive ? 1u : 0u;
+    uint8_t flags = (touchActive ? 1u : 0u) | (extraFlags & 0x1Eu);
 
     if (touchInput && touchInput->leftTriggerDigitalMode) flags |= (1u << 1);
     if (touchInput && touchInput->rightTriggerDigitalMode) flags |= (1u << 2);
@@ -3317,7 +3324,8 @@ int main(int argc, char **argv) {
             uint8_t packet[PACKET_SIZE];
             build_packet(packet, sequence, currentState.buttons,
                          currentState.circleX, currentState.circleY,
-                         touchActive, currentState.touchX, currentState.touchY, &touchInput);
+                         touchActive, currentState.touchX, currentState.touchY,
+                         currentState.flags, &touchInput);
             lastAttemptedState = currentState;
             hasLastAttemptedState = true;
             lastSendAttemptMs = nowMs;
