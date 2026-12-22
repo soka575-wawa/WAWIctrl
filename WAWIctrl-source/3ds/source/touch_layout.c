@@ -295,35 +295,35 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
     return true;
 }
 
-bool touch_layout_save(const TouchLayout *layout, const char *path) {
+bool touch_layout_save(TouchLayout *layout, const char *path) {
     if (!layout || !path || layout->activeTemplate >= TOUCH_LAYOUT_TEMPLATE_COUNT ||
         !layout->templateOccupied[layout->activeTemplate]) return false;
 
-    TouchLayout snapshot = *layout;
-    memcpy(snapshot.templates[snapshot.activeTemplate],
-           snapshot.controls, sizeof(snapshot.controls));
+    /* Keep the in-memory template in sync with the active edited controls. */
+    memcpy(layout->templates[layout->activeTemplate],
+           layout->controls, sizeof(layout->controls));
 
     for (unsigned int slot = 0; slot < TOUCH_LAYOUT_TEMPLATE_COUNT; ++slot) {
-        if (!snapshot.templateOccupied[slot]) continue;
+        if (!layout->templateOccupied[slot]) continue;
         for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
-            if (!valid_control(&snapshot.templates[slot][i], i)) return false;
+            if (!valid_control(&layout->templates[slot][i], i)) return false;
         }
     }
 
     FILE *file = fopen(path, "w");
     if (!file) return false;
     bool ok = fprintf(file, "WAWICTRL_LAYOUT 6\\nACTIVE %u\\n",
-                      (unsigned int)snapshot.activeTemplate) > 0;
+                      (unsigned int)layout->activeTemplate) > 0;
 
     for (unsigned int slot = 0; ok && slot < TOUCH_LAYOUT_TEMPLATE_COUNT; ++slot) {
-        const char *name = snapshot.templateNames[slot][0]
-            ? snapshot.templateNames[slot] : "Custom";
+        const char *name = layout->templateNames[slot][0]
+            ? layout->templateNames[slot] : "Custom";
         ok = fprintf(file, "SLOT %u %u %s\\n", slot,
-                     (unsigned int)snapshot.templateOccupied[slot], name) > 0;
-        if (!snapshot.templateOccupied[slot]) continue;
+                     (unsigned int)layout->templateOccupied[slot], name) > 0;
+        if (!layout->templateOccupied[slot]) continue;
 
         for (unsigned int i = 0; ok && i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
-            const TouchLayoutControl *control = &snapshot.templates[slot][i];
+            const TouchLayoutControl *control = &layout->templates[slot][i];
             ok = fprintf(file, "%u %u %u %u %u %u %u %u %u\\n",
                          (unsigned int)control->id,
                          (unsigned int)control->visible,
