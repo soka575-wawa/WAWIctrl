@@ -5,6 +5,8 @@
 #include <stdint.h>
 
 #define TOUCH_LAYOUT_CONTROL_COUNT 12
+#define TOUCH_LAYOUT_TEMPLATE_COUNT 4
+#define TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH 24
 #define TOUCH_LAYOUT_COLUMNS 40
 #define TOUCH_LAYOUT_ROWS 30
 #define TOUCH_LAYOUT_CELL_SIZE 8
@@ -43,6 +45,10 @@ typedef struct {
 
 typedef struct {
     TouchLayoutControl controls[TOUCH_LAYOUT_CONTROL_COUNT];
+    TouchLayoutControl templates[TOUCH_LAYOUT_TEMPLATE_COUNT][TOUCH_LAYOUT_CONTROL_COUNT];
+    uint8_t templateOccupied[TOUCH_LAYOUT_TEMPLATE_COUNT];
+    uint8_t activeTemplate;
+    char templateNames[TOUCH_LAYOUT_TEMPLATE_COUNT][TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH];
     uint16_t holdMask;
     int8_t previousTouchControl;
 } TouchLayout;
@@ -64,6 +70,9 @@ typedef struct {
 void touch_layout_init_defaults(TouchLayout *layout);
 bool touch_layout_load(TouchLayout *layout, const char *path);
 bool touch_layout_save(const TouchLayout *layout, const char *path);
+bool touch_layout_select_template(TouchLayout *layout, unsigned int slot);
+bool touch_layout_save_template(TouchLayout *layout, unsigned int slot, const char *name);
+bool touch_layout_rename_template(TouchLayout *layout, unsigned int slot, const char *name);
 
 void touch_layout_apply(
     TouchLayout *layout,
