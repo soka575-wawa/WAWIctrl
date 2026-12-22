@@ -28,10 +28,10 @@ object HidReportEncoder {
             buttons.toByte(),
             (buttons ushr 8).toByte(),
             hat.toByte(),
-            axis(input.leftStickX, invert = false, tuning = tuning),
-            axis(input.leftStickY, invert = true, tuning = tuning),
-            axis(input.rightStickX, invert = false, tuning = tuning),
-            axis(input.rightStickY, invert = true, tuning = tuning),
+            axis(input.leftStickX, invert = false, tuning.deadzonePercent, tuning.sensitivityPercent),
+            axis(input.leftStickY, invert = true, tuning.deadzonePercent, tuning.sensitivityPercent),
+            axis(input.rightStickX, invert = false, tuning.rightDeadzonePercent, tuning.rightSensitivityPercent),
+            axis(input.rightStickY, invert = true, tuning.rightDeadzonePercent, tuning.rightSensitivityPercent),
             input.leftTrigger.coerceIn(0, 255).toByte(),
             input.rightTrigger.coerceIn(0, 255).toByte()
         )
@@ -39,16 +39,16 @@ object HidReportEncoder {
 
     fun neutral(): ByteArray = encodeState(ControllerInputState())
 
-    private fun axis(value: Int, invert: Boolean, tuning: ControllerTuningStore.Settings): Byte {
+    private fun axis(value: Int, invert: Boolean, deadzonePercent: Int, sensitivityPercent: Int): Byte {
         val normalized = value.coerceIn(-156, 156) / 156f
-        val deadzone = tuning.deadzonePercent.coerceIn(0, 50) / 100f
+        val deadzone = deadzonePercent.coerceIn(0, 50) / 100f
         val magnitude = abs(normalized)
         val adjusted = if (magnitude <= deadzone) {
             0f
         } else {
             sign(normalized) * ((magnitude - deadzone) / (1f - deadzone))
         }
-        val sensitivity = tuning.sensitivityPercent.coerceIn(50, 150) / 100f
+        val sensitivity = sensitivityPercent.coerceIn(50, 150) / 100f
         var scaled = (adjusted * sensitivity).coerceIn(-1f, 1f)
         if (invert) scaled = -scaled
         return (scaled * 127f).roundToInt().toByte()
