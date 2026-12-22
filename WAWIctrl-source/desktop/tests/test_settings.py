@@ -54,6 +54,24 @@ class SettingsStoreTests(unittest.TestCase):
             self.assertEqual(store.data["macro_mapping"], DEFAULT_MACRO_MAP)
             self.assertEqual(store.data["deadzone"], 8)
             self.assertEqual(store.data["sensitivity"], 100)
+            self.assertEqual(store.data["right_deadzone"], 8)
+            self.assertEqual(store.data["right_sensitivity"], 100)
+
+    def test_profiles_persist_independent_right_stick_tuning(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = self._store_in(directory)
+            store.data["deadzone"] = 4
+            store.data["sensitivity"] = 115
+            store.data["right_deadzone"] = 22
+            store.data["right_sensitivity"] = 145
+            store.save_profile(1)
+            store.data["right_deadzone"] = 0
+            store.data["right_sensitivity"] = 50
+            self.assertTrue(store.load_profile(1))
+            self.assertEqual(store.data["deadzone"], 4)
+            self.assertEqual(store.data["sensitivity"], 115)
+            self.assertEqual(store.data["right_deadzone"], 22)
+            self.assertEqual(store.data["right_sensitivity"], 145)
 
     def test_reset_persists_defaults_and_clears_profiles(self):
         with tempfile.TemporaryDirectory() as directory:
