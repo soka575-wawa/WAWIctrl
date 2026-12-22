@@ -383,8 +383,13 @@ static uint32_t map_physical_buttons(
             if (target <= 11) result |= (1u << target);
             else if (target == 12) result |= (1u << 12);
             else if (target == 13) result |= (1u << 13);
-            else if (target >= 14 && target <= 17 && macroMask) {
-                *macroMask |= (uint8_t)(1u << (target - 14u));
+            else if (target >= 14 && target <= 17) {
+                const unsigned int macroIndex = target - 14u;
+                if (macroMask) *macroMask |= (uint8_t)(1u << macroIndex);
+                const unsigned int controlIndex = TOUCH_CONTROL_MACRO1 + macroIndex;
+                if (controlIndex < TOUCH_LAYOUT_CONTROL_COUNT) {
+                    result |= touchLayout.controls[controlIndex].buttonMask & 0x0FFFu;
+                }
             } else if (target == 18) result |= (1u << 18);
         }
     }
