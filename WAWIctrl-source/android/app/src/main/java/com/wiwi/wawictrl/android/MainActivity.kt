@@ -50,6 +50,13 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "SELECCIONAR" to "SELECT",
         "MAPEAR TECLAS · PERFILES" to "KEY MAPPING · PROFILES",
         "AJUSTAR CIRCLE PAD" to "TUNE CIRCLE PAD",
+        "AJUSTAR JOYSTICKS" to "TUNE STICKS",
+        "CIRCLE PAD" to "CIRCLE PAD",
+        "JOYSTICK DERECHO" to "RIGHT STICK",
+        "Ajusta la zona muerta y sensibilidad de cada joystick por separado." to "Adjust the dead zone and sensitivity of each stick independently.",
+        "AVISO DE OPTIMIZACIÓN DE BATERÍA" to "BATTERY OPTIMIZATION NOTICE",
+        "Para mantener la conexión mientras WAWIctrl está en segundo plano, excluye la app de la optimización de batería de Android y revisa también las restricciones de batería, suspensión y autoinicio del fabricante de tu teléfono. La opción Configurar abre el ajuste de Android; las restricciones del fabricante pueden requerir cambios manuales." to "To keep the connection alive while WAWIctrl is in the background, exempt the app from Android battery optimization and also review your phone manufacturer's battery, sleep, and auto-start restrictions. Configure opens the Android setting; manufacturer restrictions may need to be changed manually.",
+        "No volver a mostrar este aviso" to "Do not show this notice again",
         "MANDO VIRTUAL ANDROID" to "ANDROID VIRTUAL GAMEPAD",
         "CONECTAR MANDO VIRTUAL" to "CONNECT VIRTUAL GAMEPAD",
         "DETENER MANDO VIRTUAL" to "STOP VIRTUAL GAMEPAD",
@@ -528,6 +535,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         requestNotificationPermissionIfNeeded()
         ControllerDiagnostics.setControlMode(controlMode.name)
         buildScreen()
+        mainHandler.postDelayed({
+            if (!isFinishing && !isDestroyed) showBatteryOptimizationWarningIfNeeded()
+        }, 1000L)
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
         refreshLocalAddresses()
         ControllerPacketRouter.register(this)
@@ -1938,45 +1948,65 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(10), dp(20), dp(4))
         }
-        val deadzoneLabel = label("Zona muerta: ${current.deadzonePercent}%", 14f, Color.WHITE, true)
-        val deadzone = SeekBar(this).apply {
-            max = 50
-            progress = current.deadzonePercent
-        }
-        val sensitivityLabel = label("Sensibilidad: ${current.sensitivityPercent}%", 14f, Color.WHITE, true)
-        val sensitivity = SeekBar(this).apply {
-            max = 100
-            progress = current.sensitivityPercent - 50
-        }
-        container.addView(deadzoneLabel)
-        container.addView(deadzone, verticalParams(bottom = 15))
-        container.addView(sensitivityLabel)
-        container.addView(sensitivity)
-        deadzone.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
-                deadzoneLabel.text = tr("Zona muerta: $value%")
+
+        fun addStickControls(
+            title: String,
+            deadzoneValue: Int,
+            sensitivityValue: Int
+        ): Pair<SeekBar, SeekBar> {
+            container.addView(label(title, 13f, accentColor, true), verticalParams(top = 8, bottom = 6))
+
+            val deadzoneLabel = label(tr("Zona muerta: $deadzoneValue%"), 14f, Color.WHITE, true)
+            val deadzone = SeekBar(this).apply {
+                max = 50
+                progress = deadzoneValue
             }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-        })
-        sensitivity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
-                sensitivityLabel.text = tr("Sensibilidad: ${value + 50}%")
+            container.addView(deadzoneLabel)
+            container.addView(deadzone, verticalParams(bottom = 8))
+            deadzone.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    deadzoneLabel.text = tr("Zona muerta: $value%")
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+
+            val sensitivityLabel = label(tr("Sensibilidad: $sensitivityValue%"), 14f, Color.WHITE, true)
+            val sensitivity = SeekBar(this).apply {
+                max = 100
+                progress = sensitivityValue - 50
             }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-        })
+            container.addView(sensitivityLabel)
+            container.addView(sensitivity, verticalParams(bottom = 8))
+            sensitivity.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    sensitivityLabel.text = tr("Sensibilidad: ${value + 50}%")
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+            return deadzone to sensitivity
+        }
+
+        val left = addStickControls(tr("CIRCLE PAD"), current.deadzonePercent, current.sensitivityPercent)
+        val right = addStickControls(tr("JOYSTICK DERECHO"), current.rightDeadzonePercent, current.rightSensitivityPercent)
+
         AlertDialog.Builder(this)
-            .setTitle(tr("Ajustes del Circle Pad"))
-            .setMessage(tr("Se aplican al mando virtual y al umbral del modo teclado."))
+            .setTitle(tr("AJUSTAR JOYSTICKS"))
+            .setMessage(tr("Ajusta la zona muerta y sensibilidad de cada joystick por separado."))
             .setView(container)
             .setNegativeButton(tr("Cancelar"), null)
             .setPositiveButton(tr("Guardar")) { _, _ ->
                 ControllerTuningStore.save(
                     this,
-                    ControllerTuningStore.Settings(deadzone.progress, sensitivity.progress + 50)
+                    ControllerTuningStore.Settings(
+                        deadzonePercent = left.first.progress,
+                        sensitivityPercent = left.second.progress + 50,
+                        rightDeadzonePercent = right.first.progress,
+                        rightSensitivityPercent = right.second.progress + 50
+                    )
                 )
-                Toast.makeText(this, tr("Ajustes del Circle Pad guardados."), Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, tr("Ajustes de los joysticks guardados."), Toast.LENGTH_SHORT).show()
             }
             .show()
     }
@@ -2034,6 +2064,27 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3402)
         }
+    }
+
+    private fun showBatteryOptimizationWarningIfNeeded() {
+        val preferences = getPreferences(MODE_PRIVATE)
+        if (preferences.getBoolean("battery_optimization_notice_dismissed", false)) return
+
+        val powerManager = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        if (powerManager.isIgnoringBatteryOptimizations(packageName)) return
+
+        AlertDialog.Builder(this)
+            .setTitle(tr("AVISO DE OPTIMIZACIÓN DE BATERÍA"))
+            .setMessage(tr("Para mantener la conexión mientras WAWIctrl está en segundo plano, excluye la app de la optimización de batería de Android y revisa también las restricciones de batería, suspensión y autoinicio del fabricante de tu teléfono. La opción Configurar abre el ajuste de Android; las restricciones del fabricante pueden requerir cambios manuales."))
+            .setNegativeButton(tr("No volver a mostrar este aviso")) { _, _ ->
+                preferences.edit()
+                    .putBoolean("battery_optimization_notice_dismissed", true)
+                    .apply()
+            }
+            .setPositiveButton(tr("CONFIGURAR")) { _, _ ->
+                openBatteryOptimizationSettings()
+            }
+            .show()
     }
 
     private fun openBatteryOptimizationSettings() {
