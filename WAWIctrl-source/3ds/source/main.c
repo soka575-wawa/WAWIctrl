@@ -43,6 +43,7 @@
 #define THEME_CONFIG_FILE CONFIG_DIR "/theme.txt"
 #define BRIGHTNESS_CONFIG_FILE CONFIG_DIR "/brightness.txt"
 #define TUTORIAL_CONFIG_FILE CONFIG_DIR "/tutorial.txt"
+#define EDITOR_MODE_CONFIG_FILE CONFIG_DIR "/editor_mode.txt"
 #define NETWORK_LOG_FILE CONFIG_DIR "/network.log"
 #define COMBO_KEY_MASK (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_START | KEY_SELECT | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT)
 
@@ -85,6 +86,7 @@ static bool layoutHiddenListMode = false;
 static bool tutorialMode = false;
 static bool layoutTemplateMenuMode = false;
 static unsigned int selectedTemplateSlot = 0;
+static bool layoutTapOpensEditor = true;
 static bool tutorialSeen = false;
 static unsigned int tutorialPage = 0;
 static unsigned int selectedLayoutControl = 0;
@@ -288,6 +290,26 @@ static void ensure_config_dir(void) {
         migrate_config_file(legacyPath, newPaths[i]);
     }
     configMigrationDone = true;
+}
+
+static void load_editor_mode(void) {
+    FILE *file = fopen(EDITOR_MODE_CONFIG_FILE, "r");
+    unsigned int value = 1;
+    layoutTapOpensEditor = true;
+    if (file) {
+        if (fscanf(file, "%u", &value) == 1 && value <= 1u) {
+            layoutTapOpensEditor = value != 0;
+        }
+        fclose(file);
+    }
+}
+
+static void save_editor_mode(void) {
+    ensure_config_dir();
+    FILE *file = fopen(EDITOR_MODE_CONFIG_FILE, "w");
+    if (!file) return;
+    (void)fprintf(file, "%u\\n", layoutTapOpensEditor ? 1u : 0u);
+    (void)fclose(file);
 }
 
 static void load_tutorial_seen(void) {
@@ -2362,8 +2384,13 @@ static void draw_layout_editor_list(void) {
     draw_screen_power_icon();
     draw_restore_icon();
     draw_back_arrow_icon();
-    ui_draw_button(&bottomConsole, 78, 0, 98, 22,
+    ui_draw_button(&bottomConsole, 74, 0, 100, 22,
                    UI_TEXT("PLANTILLAS", "TEMPLATES"), UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 178, 0, 102, 22,
+                   layoutTapOpensEditor
+                       ? UI_TEXT("TOCAR: EDITAR", "TAP: EDIT")
+                       : UI_TEXT("TOCAR: MOVER", "TAP: MOVE"),
+                   UI_PANEL_ALT, false);
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         draw_layout_control(&touchLayout.controls[i],
                             layoutEditorDragActive && i == selectedLayoutControl);
@@ -2526,7 +2553,14 @@ static void handle_layout_editor_touch(
             return;
         }
 
-        if (touch->py < 24 && touch->px >= 78 && touch->px < 176) {
+        if (touch->py < 24 && touch->px >= 178 && touch->px < 280) {
+            layoutTapOpensEditor = !layoutTapOpensEditor;
+            save_editor_mode();
+            *forceUiRefresh = true;
+            return;
+        }
+
+        if (touch->py < 24 && touch->px >= 74 && touch->px < 176) {
             layoutTemplateMenuMode = true;
             selectedTemplateSlot = touchLayout.activeTemplate;
             *modeChanged = true;
@@ -2684,6 +2718,7 @@ int main(int argc, char **argv) {
     ensure_config_dir();
     log_network_event("Inicio de WAWIctrl", 0, "network.log startup/write check");
     load_saved_language();
+    load_editor_mode();
     load_tutorial_seen();
     tutorialMode = !tutorialSeen;
     tutorialPage = 0;
@@ -2957,7 +2992,7 @@ int main(int argc, char **argv) {
                 layoutEditorDragActive = false;
                 if (layoutEditorDragMoved) {
                     editor_save_layout();
-                } else {
+                } else if (layoutTapOpensEditor) {
                     layoutEditorDetail = true;
                     modeChanged = true;
                 }
