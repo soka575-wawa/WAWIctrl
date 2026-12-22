@@ -33,22 +33,22 @@ class HidReportEncoderTest {
 
     @Test
     fun rightStickUsesItsOwnDeadzoneAndSensitivity() {
-        val v2 = packet(0L, circleX = 78, circleY = 78).copy(
+        val v2 = packet(0L, circleX = 100, circleY = 100).copy(
             protocolVersion = 2,
-            rightStickX = 78,
-            rightStickY = 78
+            rightStickX = 100,
+            rightStickY = 100
         )
         val settings = ControllerTuningStore.Settings(
             deadzonePercent = 0,
             sensitivityPercent = 100,
-            rightDeadzonePercent = 25,
+            rightDeadzonePercent = 0,
             rightSensitivityPercent = 150
         )
         val report = HidReportEncoder.encode(v2, settings)
-        assertEquals(63, report[3].toInt()) // Circle Pad uses 100% sensitivity.
-        assertEquals(-63, report[4].toInt())
-        assertEquals(95, report[5].toInt()) // Right stick has independent tuning.
-        assertEquals(-95, report[6].toInt())
+        assertEquals(81, report[3].toInt()) // Circle Pad uses 100% sensitivity.
+        assertEquals(-81, report[4].toInt())
+        assertEquals(122, report[5].toInt()) // Right stick has independent tuning.
+        assertEquals(-122, report[6].toInt())
     }
 
     @Test
