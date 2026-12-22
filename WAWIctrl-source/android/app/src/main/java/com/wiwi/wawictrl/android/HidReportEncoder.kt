@@ -54,6 +54,6 @@ object HidReportEncoder {
         return (scaled * 127f).roundToInt().toByte()
     }
 
-    // Existing ten buttons plus the new digital L2/R2 bits (bits 10 and 11).
-    private const val BUTTON_MASK = 0x0FFF
+    // Existing controls, digital L2/R2, and the Guide/Home button in bit 12.
+    private const val BUTTON_MASK = 0x1FFF
 }
