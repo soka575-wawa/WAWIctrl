@@ -47,6 +47,7 @@ static bool repair_overlapping_layout(TouchLayout *layout) {
         repaired.controls[i].visible = layout->controls[i].visible;
         repaired.controls[i].mode = layout->controls[i].mode;
         repaired.controls[i].buttonMask = layout->controls[i].buttonMask;
+        repaired.controls[i].hold = layout->controls[i].hold;
     }
     *layout = repaired;
     return true;
@@ -54,7 +55,7 @@ static bool repair_overlapping_layout(TouchLayout *layout) {
 
 static bool valid_control(const TouchLayoutControl *control, unsigned int expectedId) {
     if (!control) return false;
-    if (control->id != expectedId || control->visible > 1) return false;
+    if (control->id != expectedId || control->visible > 1 || control->hold > 1) return false;
     if (control->x >= TOUCH_LAYOUT_COLUMNS || control->y >= TOUCH_LAYOUT_ROWS) return false;
     if (control->w < 2 || control->h < 2) return false;
     if ((unsigned int)control->x + control->w > TOUCH_LAYOUT_COLUMNS) return false;
@@ -86,6 +87,8 @@ void touch_layout_init_defaults(TouchLayout *layout) {
     };
 
     memcpy(layout->controls, defaults, sizeof(defaults));
+    layout->holdMask = 0;
+    layout->previousTouchControl = -1;
 }
 
 bool touch_layout_load(TouchLayout *layout, const char *path) {
@@ -95,7 +98,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
     if (!file) return false;
 
     unsigned int version = 0;
-    if (fscanf(file, "WAWICTRL_LAYOUT %u", &version) != 1 || version < 1 || version > 4) {
+    if (fscanf(file, "WAWICTRL_LAYOUT %u", &version) != 1 || version < 1 || version > 5) {
         fclose(file);
         return false;
     }
@@ -110,10 +113,13 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
         version < 4 ? TOUCH_LAYOUT_CONTROL_COUNT - 1u : TOUCH_LAYOUT_CONTROL_COUNT;
 
     for (unsigned int i = 0; i < storedControlCount; ++i) {
-        unsigned int id, visible, x, y, w, h, mode, mask;
-
-        if (fscanf(file, "%u %u %u %u %u %u %u %u",
-                   &id, &visible, &x, &y, &w, &h, &mode, &mask) != 8) {
+        unsigned int id, visible, x, y, w, h, mode, mask, hold = 0;
+        int fields = version >= 5
+            ? fscanf(file, "%u %u %u %u %u %u %u %u %u",
+                     &id, &visible, &x, &y, &w, &h, &mode, &mask, &hold)
+            : fscanf(file, "%u %u %u %u %u %u %u %u",
+                     &id, &visible, &x, &y, &w, &h, &mode, &mask);
+        if (fields != (version >= 5 ? 9 : 8)) {
             valid = false;
             break;
         }
@@ -124,6 +130,8 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
             break;
         }
 
+        if (hold > 1) { valid = false; break; }
+
         loaded.controls[i] = (TouchLayoutControl) {
             .id = (uint8_t)id,
             .visible = (uint8_t)visible,
@@ -132,7 +140,8 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
             .w = (uint8_t)w,
             .h = (uint8_t)h,
             .mode = (uint8_t)mode,
-            .buttonMask = (uint32_t)mask
+            .buttonMask = (uint32_t)mask,
+            .hold = (uint8_t)hold
         };
 
         if (!valid_control(&loaded.controls[i], i)) {
@@ -162,7 +171,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
     *layout = loaded;
 
     /* Guarda tambien las correcciones de solapamientos en layouts v4. */
-    if (version != 4 || repairedOverlaps) {
+    if (version != 5 || repairedOverlaps) {
         (void)touch_layout_save(layout, path);
     }
     return true;
@@ -178,12 +187,12 @@ bool touch_layout_save(const TouchLayout *layout, const char *path) {
     FILE *file = fopen(path, "w");
     if (!file) return false;
 
-    bool ok = fprintf(file, "WAWICTRL_LAYOUT 4\n") > 0;
+    bool ok = fprintf(file, "WAWICTRL_LAYOUT 5\n") > 0;
 
     for (unsigned int i = 0; ok && i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         const TouchLayoutControl *control = &layout->controls[i];
 
-        ok = fprintf(file, "%u %u %u %u %u %u %u %u\n",
+        ok = fprintf(file, "%u %u %u %u %u %u %u %u %u\n",
                      (unsigned int)control->id,
                      (unsigned int)control->visible,
                      (unsigned int)control->x,
@@ -191,7 +200,8 @@ bool touch_layout_save(const TouchLayout *layout, const char *path) {
                      (unsigned int)control->w,
                      (unsigned int)control->h,
                      (unsigned int)control->mode,
-                     (unsigned int)control->buttonMask) > 0;
+                     (unsigned int)control->buttonMask,
+                     (unsigned int)control->hold) > 0;
     }
 
     if (fclose(file) != 0) ok = false;
@@ -252,7 +262,7 @@ static uint8_t trigger_pressure(
 }
 
 void touch_layout_apply(
-    const TouchLayout *layout,
+    TouchLayout *layout,
     bool active,
     uint16_t touchX,
     uint16_t touchY,
@@ -260,33 +270,62 @@ void touch_layout_apply(
 ) {
     if (!output) return;
     memset(output, 0, sizeof(*output));
-
     if (!layout) return;
 
     const TouchLayoutControl *l2 = find_control(layout, TOUCH_CONTROL_L2);
     const TouchLayoutControl *r2 = find_control(layout, TOUCH_CONTROL_R2);
+    output->leftTriggerDigitalMode = l2 && l2->mode == TOUCH_TRIGGER_DIGITAL;
+    output->rightTriggerDigitalMode = r2 && r2->mode == TOUCH_TRIGGER_DIGITAL;
 
-    output->leftTriggerDigitalMode =
-        l2 && l2->mode == TOUCH_TRIGGER_DIGITAL;
-    output->rightTriggerDigitalMode =
-        r2 && r2->mode == TOUCH_TRIGGER_DIGITAL;
+    int touchedControl = -1;
+    if (active) {
+        /* Keep the existing deterministic priority for the single 3DS touch point. */
+        for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+            const TouchLayoutControl *control = &layout->controls[i];
+            if (control->visible && contains_touch(control, touchX, touchY)) {
+                touchedControl = (int)i;
+                break;
+            }
+        }
+    }
 
-    if (!active) return;
+    if (touchedControl != layout->previousTouchControl && touchedControl >= 0) {
+        const TouchLayoutControl *pressed = &layout->controls[touchedControl];
+        const bool digitalTrigger =
+            (pressed->id == TOUCH_CONTROL_L2 || pressed->id == TOUCH_CONTROL_R2) &&
+            pressed->mode == TOUCH_TRIGGER_DIGITAL;
+        const bool canLatch = pressed->id != TOUCH_CONTROL_RIGHT_STICK &&
+            (pressed->id != TOUCH_CONTROL_L2 && pressed->id != TOUCH_CONTROL_R2
+                ? true : digitalTrigger);
+        if (pressed->hold && canLatch) {
+            layout->holdMask ^= (uint16_t)(1u << touchedControl);
+        }
+    }
+    layout->previousTouchControl = (int8_t)touchedControl;
 
-    /*
-     * A single 3DS touch point activates at most one virtual control.
-     * Array order defines deterministic priority if user-created areas overlap.
-     */
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         const TouchLayoutControl *control = &layout->controls[i];
+        const uint16_t bit = (uint16_t)(1u << i);
+        const bool digitalTrigger =
+            (control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2) &&
+            control->mode == TOUCH_TRIGGER_DIGITAL;
+        const bool canLatch = control->id != TOUCH_CONTROL_RIGHT_STICK &&
+            (control->id != TOUCH_CONTROL_L2 && control->id != TOUCH_CONTROL_R2
+                ? true : digitalTrigger);
+        const bool latchEnabled = control->hold && canLatch;
 
-        if (!control->visible ||
-            !contains_touch(control, touchX, touchY)) {
-            continue;
+        if (!control->visible || !latchEnabled) {
+            layout->holdMask &= (uint16_t)~bit;
         }
+
+        const bool pressed = latchEnabled
+            ? (layout->holdMask & bit) != 0
+            : ((int)i == touchedControl);
+        if (!control->visible || !pressed) continue;
 
         switch (control->id) {
             case TOUCH_CONTROL_RIGHT_STICK: {
+                if (!active || (int)i != touchedControl) break;
                 float centerX, centerY, radius;
                 right_stick_geometry(control, &centerX, &centerY, &radius);
                 if (radius <= 0.0f) break;
@@ -307,7 +346,7 @@ void touch_layout_apply(
             case TOUCH_CONTROL_L2:
                 if (control->mode == TOUCH_TRIGGER_DIGITAL) {
                     output->leftTriggerPressed = true;
-                } else {
+                } else if (active && (int)i == touchedControl) {
                     output->leftTrigger = trigger_pressure(control, touchY);
                 }
                 break;
@@ -315,7 +354,7 @@ void touch_layout_apply(
             case TOUCH_CONTROL_R2:
                 if (control->mode == TOUCH_TRIGGER_DIGITAL) {
                     output->rightTriggerPressed = true;
-                } else {
+                } else if (active && (int)i == touchedControl) {
                     output->rightTrigger = trigger_pressure(control, touchY);
                 }
                 break;
@@ -323,24 +362,18 @@ void touch_layout_apply(
             case TOUCH_CONTROL_L3:
                 output->buttons |= (1u << 12);
                 break;
-
             case TOUCH_CONTROL_R3:
                 output->buttons |= (1u << 13);
                 break;
-
             case TOUCH_CONTROL_HOME:
-                /* Protocol bit 18 is mapped to Guide/Home by each receiver. */
                 output->buttons |= (1u << 18);
                 break;
-
             case TOUCH_CONTROL_L:
                 output->buttons |= (1u << 4);
                 break;
-
             case TOUCH_CONTROL_R:
                 output->buttons |= (1u << 5);
                 break;
-
             case TOUCH_CONTROL_MACRO1:
             case TOUCH_CONTROL_MACRO2:
             case TOUCH_CONTROL_MACRO3:
@@ -348,11 +381,8 @@ void touch_layout_apply(
                 output->buttons |= control->buttonMask & PROTOCOL_BUTTON_MASK;
                 output->macroMask |= (uint8_t)(1u << (control->id - TOUCH_CONTROL_MACRO1));
                 break;
-
             default:
                 break;
         }
-
-        break;
     }
 }
