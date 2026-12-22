@@ -2027,6 +2027,7 @@ static void draw_screen_power_icon(void) {
 #define LAYOUT_EDITOR_W_ROW 8
 #define LAYOUT_EDITOR_H_ROW 12
 #define LAYOUT_EDITOR_ACTION_ROW 16
+#define LAYOUT_EDITOR_HOLD_ROW 20
 #define MACRO_EDITOR_FIRST_ROW 6
 
 static const uint32_t macroButtonBits[12] = {
@@ -2290,6 +2291,13 @@ static void draw_layout_hidden_list(void) {
     }
 }
 
+static bool editor_control_supports_hold(const TouchLayoutControl *control) {
+    if (!control || control->id == TOUCH_CONTROL_RIGHT_STICK) return false;
+    if ((control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2) &&
+        control->mode != TOUCH_TRIGGER_DIGITAL) return false;
+    return true;
+}
+
 static void draw_layout_editor_detail(void) {
     if (selectedLayoutControl >= TOUCH_LAYOUT_CONTROL_COUNT) return;
     TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
@@ -2337,6 +2345,15 @@ static void draw_layout_editor_detail(void) {
     } else {
         drawingUiRow = LAYOUT_EDITOR_ACTION_ROW;
         draw_touch_button_full(visibilityLabel);
+    }
+
+    if (editor_control_supports_hold(control)) {
+        char holdLabel[32];
+        snprintf(holdLabel, sizeof(holdLabel), "%s: %s",
+                 UI_TEXT("MANTENER", "HOLD"),
+                 control->hold ? "ON" : "OFF");
+        drawingUiRow = LAYOUT_EDITOR_HOLD_ROW;
+        draw_touch_button_full(holdLabel);
     }
 }
 
@@ -2445,6 +2462,17 @@ static void handle_layout_editor_touch(
     }
 
     TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
+    if (editor_control_supports_hold(control) &&
+        touch_on_full_width_row(touch, LAYOUT_EDITOR_HOLD_ROW, 4)) {
+        control->hold = control->hold ? 0u : 1u;
+        if (!control->hold) {
+            touchLayout.holdMask &= (uint16_t)~(1u << selectedLayoutControl);
+        }
+        editor_save_layout();
+        *forceUiRefresh = true;
+        return;
+    }
+
     if (control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2 ||
         (control->id >= TOUCH_CONTROL_MACRO1 && control->id <= TOUCH_CONTROL_MACRO4)) {
         if (touch_on_pair_button(touch, LAYOUT_EDITOR_ACTION_ROW, false)) {
