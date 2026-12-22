@@ -114,7 +114,7 @@ class WindowsGamepadBackend:
 class LinuxGamepadBackend:
     """Xbox-style evdev gamepad exposed through /dev/uinput."""
 
-    def __init__(self, deadzone: int = 8, sensitivity: int = 100) -> None:
+    def __init__(self, deadzone: int = 8, sensitivity: int = 100, right_deadzone: int = 8, right_sensitivity: int = 100) -> None:
         try:
             from evdev import AbsInfo, UInput, ecodes
         except ImportError as error:
@@ -238,11 +238,11 @@ class LinuxGamepadBackend:
             self._closed = True
 
 
-def create_gamepad_backend(deadzone: int = 8, sensitivity: int = 100):
+def create_gamepad_backend(deadzone: int = 8, sensitivity: int = 100, right_deadzone: int = 8, right_sensitivity: int = 100):
     if sys.platform == "win32":
-        return WindowsGamepadBackend(deadzone, sensitivity)
+        return WindowsGamepadBackend(deadzone, sensitivity, right_deadzone, right_sensitivity)
     if sys.platform.startswith("linux"):
-        return LinuxGamepadBackend(deadzone, sensitivity)
+        return LinuxGamepadBackend(deadzone, sensitivity, right_deadzone, right_sensitivity)
     raise RuntimeError("WAWIctrl Desktop solo admite Windows y Linux en esta versión.")
 
 
