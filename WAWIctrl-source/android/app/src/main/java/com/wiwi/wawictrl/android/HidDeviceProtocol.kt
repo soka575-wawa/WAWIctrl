@@ -24,6 +24,8 @@ internal object HidDeviceProtocol {
         0x09, 0x0C,       // Usage (Button 12: Start)
         0x09, 0x0E,       // Usage (Button 14: L3 / left stick click)
         0x09, 0x0F,       // Usage (Button 15: R3 / right stick click)
+        // Guide/Home is Button 13 and occupies report bit 12.
+        0x09, 0x0D,       // Usage (Button 13: Guide / Home)
         // Append lower-trigger button usages in the two previously unused bits.
         // Linux HID gamepad mapping resolves Button 9/10 to BTN_TL2/BTN_TR2;
         // Android exposes these as KEYCODE_BUTTON_L2 / KEYCODE_BUTTON_R2.
@@ -32,10 +34,10 @@ internal object HidDeviceProtocol {
         0x15, 0x00,       // Logical Minimum (0)
         0x25, 0x01,       // Logical Maximum (1)
         0x75, 0x01,       // Report Size (1)
-        0x95, 0x0C,       // Report Count (12 buttons)
+        0x95, 0x0D,       // Report Count (13 buttons)
         0x81, 0x02,       // Input (Data, Variable, Absolute)
         0x75, 0x01,       // Report Size (1)
-        0x95, 0x04,       // Report Count (4 padding bits)
+        0x95, 0x03,       // Report Count (3 padding bits)
         0x81, 0x03,       // Input (Constant)
 
         // Eight-way hat switch, with 8 as the centered/null state.
