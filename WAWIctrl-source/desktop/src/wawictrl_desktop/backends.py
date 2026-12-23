@@ -20,6 +20,14 @@ def normalize_axis(raw: int, deadzone_percent: int = 8, sensitivity_percent: int
     return max(-1.0, min(1.0, adjusted * max(50, min(150, int(sensitivity_percent))) / 100.0))
 
 
+def _scale_relative_axis(value: int, sensitivity: int, remainder: int) -> tuple[int, int]:
+    """Scale one relative mouse axis and retain fractional movement."""
+    factor = max(25, min(300, int(sensitivity)))
+    total = int(value) * factor + int(remainder)
+    scaled = total // 100 if total >= 0 else -((-total) // 100)
+    return scaled, total - scaled * 100
+
+
 def _digital_trigger(packet: ControllerPacket, left: bool) -> int:
     if left:
         if packet.left_trigger_digital:
@@ -271,8 +279,11 @@ class LinuxGamepadBackend:
 class DesktopMouseBackend:
     """Relative OS mouse output, independent of the virtual gamepad."""
 
-    def __init__(self) -> None:
+    def __init__(self, sensitivity: int = 100) -> None:
         self._closed = False
+        self.sensitivity = max(25, min(300, int(sensitivity)))
+        self._motion_remainder_x = 0
+        self._motion_remainder_y = 0
         if sys.platform == "win32":
             self._user32 = ctypes.WinDLL("user32", use_last_error=True)
             self._user32.mouse_event.argtypes = (ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_size_t)
@@ -295,9 +306,21 @@ class DesktopMouseBackend:
         else:
             raise RuntimeError("La salida de ratón solo está implementada para Windows y Linux.")
 
+    def set_sensitivity(self, sensitivity: int) -> None:
+        value = max(25, min(300, int(sensitivity)))
+        if value != self.sensitivity:
+            self.sensitivity = value
+            self._motion_remainder_x = 0
+            self._motion_remainder_y = 0
+
     def apply(self, packet: ControllerPacket) -> None:
         if self._closed: return
-        dx, dy = int(packet.mouse_dx), int(packet.mouse_dy)
+        dx, self._motion_remainder_x = _scale_relative_axis(
+            packet.mouse_dx, self.sensitivity, self._motion_remainder_x
+        )
+        dy, self._motion_remainder_y = _scale_relative_axis(
+            packet.mouse_dy, self.sensitivity, self._motion_remainder_y
+        )
         if sys.platform == "win32":
             if dx or dy: self._user32.mouse_event(0x0001, dx, dy, 0, 0)
             if packet.mouse_left_click:
@@ -330,8 +353,8 @@ class DesktopMouseBackend:
             self._closed = True
 
 
-def create_mouse_backend():
-    return DesktopMouseBackend()
+def create_mouse_backend(sensitivity: int = 100):
+    return DesktopMouseBackend(sensitivity=sensitivity)
 
 def create_gamepad_backend(deadzone: int = 8, sensitivity: int = 100, right_deadzone: int = 8, right_sensitivity: int = 100):
     if sys.platform == "win32":
