@@ -197,11 +197,17 @@ class HidReportEncoderTest {
         assertEquals(0xFE, accel[4].toInt() and 0xFF)
         assertEquals(0xF4, accel[5].toInt() and 0xFF) // 500
         assertEquals(0x01, accel[6].toInt() and 0xFF)
+        assertEquals(0xA8, accel[7].toInt() and 0xFF) // -600
+        assertEquals(0xFD, accel[8].toInt() and 0xFF)
         assertEquals(2, gyro[0].toInt() and 0xFF) // Gyrometer report ID.
+        assertEquals(1, gyro[1].toInt() and 0xFF)
+        assertEquals(3, gyro[2].toInt() and 0xFF)
         assertEquals(0x34, gyro[3].toInt() and 0xFF) // 0x1234
         assertEquals(0x12, gyro[4].toInt() and 0xFF)
         assertEquals(0xFE, gyro[5].toInt() and 0xFF) // -2
         assertEquals(0xFF, gyro[6].toInt() and 0xFF)
+        assertEquals(0x2C, gyro[7].toInt() and 0xFF) // 300
+        assertEquals(0x01, gyro[8].toInt() and 0xFF)
     }
 
     @Test
@@ -213,6 +219,25 @@ class HidReportEncoderTest {
         assertEquals(2, actual.size)
         assertArrayEquals(neutral[0], actual[0])
         assertArrayEquals(neutral[1], actual[1])
+    }
+
+    @Test
+    fun accelerometerAndGyrometerEnableFlagsAreIndependent() {
+        val accelOnly = packet(0L).copy(
+            protocolVersion = 3, accelActive = true, gyroActive = false,
+            accelX = 120, gyroX = 900
+        )
+        val gyroOnly = packet(0L).copy(
+            protocolVersion = 3, accelActive = false, gyroActive = true,
+            accelX = 120, gyroX = 900
+        )
+
+        val accelReport = HidReportEncoder.encodeSensors(accelOnly)
+        val gyroReport = HidReportEncoder.encodeSensors(gyroOnly)
+        assertEquals(120, (accelReport[0][3].toInt() or (accelReport[0][4].toInt() shl 8)).toShort().toInt())
+        assertEquals(0, (accelReport[1][3].toInt() or (accelReport[1][4].toInt() shl 8)).toShort().toInt())
+        assertEquals(0, (gyroReport[0][3].toInt() or (gyroReport[0][4].toInt() shl 8)).toShort().toInt())
+        assertEquals(900, (gyroReport[1][3].toInt() or (gyroReport[1][4].toInt() shl 8)).toShort().toInt())
     }
 
     @Test
