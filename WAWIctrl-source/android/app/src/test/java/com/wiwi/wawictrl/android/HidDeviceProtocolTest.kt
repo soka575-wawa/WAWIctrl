@@ -6,6 +6,69 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HidDeviceProtocolTest {
+    /**
+     * Parses the short HID items used by our descriptor and returns report bit
+     * counts keyed by (report ID, main item type): Input=1, Output=2, Feature=3.
+     */
+    private fun sensorDescriptorReportBits(registration: String): Map<Pair<Int, Int>, Int> {
+        val descriptorText = Regex("\\\"descriptor\\\"\\s*:\\s*\\[([^]]+)]")
+            .find(registration)?.groupValues?.get(1)
+            ?: error("Sensor descriptor array is missing from the registration command.")
+        val bytes = descriptorText.split(',')
+            .map { it.trim().removePrefix("0x").toInt(16) }
+
+        val reportBits = mutableMapOf<Pair<Int, Int>, Int>()
+        val globalStack = mutableListOf<Triple<Int, Int, Int>>()
+        var reportSize = 0
+        var reportCount = 0
+        var reportId = 0
+        var cursor = 0
+
+        while (cursor < bytes.size) {
+            val prefix = bytes[cursor++]
+            if (prefix == 0xFE) {
+                error("Long HID items are not expected in the sensor descriptor.")
+            }
+            val encodedSize = prefix and 0x03
+            val itemSize = if (encodedSize == 3) 4 else encodedSize
+            val itemType = (prefix ushr 2) and 0x03
+            val itemTag = (prefix ushr 4) and 0x0F
+            require(cursor + itemSize <= bytes.size) { "Truncated HID descriptor item." }
+
+            var value = 0
+            repeat(itemSize) { index ->
+                value = value or (bytes[cursor++ ] shl (index * 8))
+            }
+
+            if (itemType == 1) {
+                when (itemTag) {
+                    7 -> reportSize = value
+                    8 -> reportId = value
+                    9 -> reportCount = value
+                    10 -> globalStack.add(Triple(reportSize, reportCount, reportId))
+                    11 -> {
+                        val previous = globalStack.removeAt(globalStack.lastIndex)
+                        reportSize = previous.first
+                        reportCount = previous.second
+                        reportId = previous.third
+                    }
+                }
+            } else if (itemType == 0) {
+                val reportType = when (itemTag) {
+                    8 -> 1 // Input
+                    9 -> 2 // Output
+                    11 -> 3 // Feature
+                    else -> 0
+                }
+                if (reportType != 0) {
+                    val key = reportId to reportType
+                    reportBits[key] = (reportBits[key] ?: 0) + reportSize * reportCount
+                }
+            }
+        }
+        return reportBits
+    }
+
     @Test
     fun registrationSeparatesGamepadAndStandardMotionSensorHub() {
         val gamepad = HidDeviceProtocol.registrationCommand()
@@ -56,6 +119,24 @@ class HidDeviceProtocolTest {
         val mouse = HidDeviceProtocol.mouseRegistrationCommand()
         assertTrue(mouse.contains("WAWIctrl Mouse"))
         assertTrue(mouse.contains("\"id\":2"))
+    }
+
+    @Test
+    fun sensorDescriptorReportSizesMatchTheEncodedReports() {
+        val registration = HidDeviceProtocol.sensorRegistrationCommand()
+        val reportBits = sensorDescriptorReportBits(registration)
+
+        // The Report ID is added as one byte to each of these payload bit counts.
+        assertEquals(64, reportBits[1 to 1])   // Accelerometer: 8 data bytes.
+        assertEquals(120, reportBits[1 to 3])  // Accelerometer: 15 feature bytes.
+        assertEquals(64, reportBits[2 to 1])   // Gyrometer: 8 data bytes.
+        assertEquals(120, reportBits[2 to 3])  // Gyrometer: 15 feature bytes.
+        assertEquals(setOf(1 to 1, 1 to 3, 2 to 1, 2 to 3), reportBits.keys)
+
+        assertEquals(9, HidDeviceProtocol.SENSOR_REPORT_SIZE)
+        assertEquals(16, HidDeviceProtocol.SENSOR_FEATURE_REPORT_SIZE)
+        assertEquals(HidDeviceProtocol.SENSOR_REPORT_SIZE, 1 + reportBits[1 to 1]!! / 8)
+        assertEquals(HidDeviceProtocol.SENSOR_FEATURE_REPORT_SIZE, 1 + reportBits[1 to 3]!! / 8)
     }
 
     @Test
