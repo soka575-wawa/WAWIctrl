@@ -55,22 +55,27 @@ object HidReportEncoder {
             intArrayOf(packet.gyroX, packet.gyroY, packet.gyroZ)
         } else intArrayOf(0, 0, 0)
         return listOf(
-            encodeSensorReport(reportId = 1, values = accel),
-            encodeSensorReport(reportId = 2, values = gyro)
+            encodeSensorReport(reportId = 1, values = accel, available = packet.accelActive),
+            encodeSensorReport(reportId = 2, values = gyro, available = packet.gyroActive)
         )
     }
 
+    /** Mark both sources unavailable when the virtual sensor hub is stopping. */
     fun neutralSensors(): List<ByteArray> = listOf(
-        encodeSensorReport(reportId = 1, values = intArrayOf(0, 0, 0)),
-        encodeSensorReport(reportId = 2, values = intArrayOf(0, 0, 0))
+        encodeSensorReport(reportId = 1, values = intArrayOf(0, 0, 0), available = false),
+        encodeSensorReport(reportId = 2, values = intArrayOf(0, 0, 0), available = false)
     )
 
-    private fun encodeSensorReport(reportId: Int, values: IntArray): ByteArray {
+    private fun encodeSensorReport(
+        reportId: Int,
+        values: IntArray,
+        available: Boolean
+    ): ByteArray {
         val report = ByteBuffer.allocate(HidDeviceProtocol.SENSOR_REPORT_SIZE)
             .order(ByteOrder.LITTLE_ENDIAN)
         report.put(reportId.toByte())
-        report.put(1.toByte()) // HID Sensor State: Ready.
-        report.put(3.toByte()) // HID Sensor Event: Data Updated.
+        report.put(if (available) 1.toByte() else 2.toByte())
+        report.put(if (available) 3.toByte() else 1.toByte())
         values.forEach { report.putShort(it.coerceIn(-32768, 32767).toShort()) }
         return report.array()
     }
