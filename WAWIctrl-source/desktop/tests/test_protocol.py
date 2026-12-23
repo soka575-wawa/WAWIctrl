@@ -48,8 +48,10 @@ def make_v4(sequence=7, *, source_flags=0x1C, touchpad_flags=0x07,
 
 
 def make_v5(sequence=8, *, cstick_x=-31, cstick_y=42, new3ds_buttons=0x03):
-    return make_v4(sequence=sequence) + (
-        cstick_x.to_bytes(2, "big", signed=True)
+    base = make_v4(sequence=sequence)
+    return (
+        base[:4] + bytes([5]) + base[5:]
+        + cstick_x.to_bytes(2, "big", signed=True)
         + cstick_y.to_bytes(2, "big", signed=True)
         + bytes([new3ds_buttons])
     )
