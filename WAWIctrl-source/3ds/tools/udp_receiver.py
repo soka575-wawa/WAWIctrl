@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Diagnostic UDP receiver for WAWIctrl for 3DS (3DCP v1 and v2)."""
+"""Diagnostic UDP receiver for WAWIctrl for 3DS (3DCP v1, v2 and v3)."""
 
 import argparse
 import socket
@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 PACKET_V1 = struct.Struct(">4sBBHIhhHH")
 PACKET_V2 = struct.Struct(">4sBBHIhhHHhhBB")
+PACKET_V3 = struct.Struct(">4sBBHIhhHHhhBBBBhhhhhhhh")
 ACK = struct.Struct(">4sBBH")
 PORT_DEFAULT = 4950
 
@@ -39,6 +40,21 @@ class DecodedPacket(NamedTuple):
     right_trigger_digital: bool
     left_trigger_pressed: bool
     right_trigger_pressed: bool
+    gyro_active: bool
+    accel_active: bool
+    physical_enabled: bool
+    touchscreen_enabled: bool
+    touchpad_contact: bool
+    mouse_dx: int
+    mouse_dy: int
+    mouse_left_click: bool
+    mouse_right_click: bool
+    gyro_x: int
+    gyro_y: int
+    gyro_z: int
+    accel_x: int
+    accel_y: int
+    accel_z: int
 
 
 def encode_ack(sequence: int) -> bytes:
@@ -66,8 +82,32 @@ def decode(data: bytes) -> DecodedPacket | None:
         right_digital = bool(flags & (1 << 2))
         left_pressed = bool(flags & (1 << 3))
         right_pressed = bool(flags & (1 << 4))
+    elif len(data) == PACKET_V3.size:
+        values = PACKET_V3.unpack(data)
+        (magic, version, flags, sequence, buttons, cx, cy, tx, ty,
+         right_x, right_y, left_trigger, right_trigger, source_flags, touchpad_flags,
+         mouse_dx, mouse_dy, gyro_x, gyro_y, gyro_z, accel_x, accel_y, accel_z) = values
+        if magic != b"3DCP" or version != 3:
+            return None
+        left_digital = bool(flags & (1 << 1))
+        right_digital = bool(flags & (1 << 2))
+        left_pressed = bool(flags & (1 << 3))
+        right_pressed = bool(flags & (1 << 4))
+        gyro_active = bool(source_flags & 1)
+        accel_active = bool(source_flags & 2)
+        physical_enabled = bool(source_flags & 4)
+        touchscreen_enabled = bool(source_flags & 8)
+        touchpad_contact = bool(touchpad_flags & 1)
+        mouse_left_click = bool(touchpad_flags & 2)
+        mouse_right_click = bool(touchpad_flags & 4)
     else:
         return None
+
+    if version != 3:
+        gyro_active = accel_active = False
+        physical_enabled = touchscreen_enabled = True
+        touchpad_contact = mouse_left_click = mouse_right_click = False
+        mouse_dx = mouse_dy = gyro_x = gyro_y = gyro_z = accel_x = accel_y = accel_z = 0
 
     pressed = [name for bit, name in BUTTONS if buttons & (1 << bit)]
     return DecodedPacket(
@@ -87,6 +127,9 @@ def decode(data: bytes) -> DecodedPacket | None:
         right_digital,
         left_pressed,
         right_pressed,
+        gyro_active, accel_active, physical_enabled, touchscreen_enabled,
+        touchpad_contact, mouse_dx, mouse_dy, mouse_left_click, mouse_right_click,
+        gyro_x, gyro_y, gyro_z, accel_x, accel_y, accel_z,
     )
 
 
@@ -147,7 +190,7 @@ def main():
                         f"botones:[{keys}] | pad:{decoded.circle_x:4d},{decoded.circle_y:4d} "
                         f"| touch:{touch_text}"
                     )
-                    if decoded.protocol_version == 2:
+                    if decoded.protocol_version >= 2:
                         left = describe_trigger(
                             decoded.left_trigger,
                             decoded.left_trigger_digital,
@@ -161,6 +204,12 @@ def main():
                         current_line += (
                             f" | RS:{decoded.right_stick_x:4d},{decoded.right_stick_y:4d}"
                             f" L2:{left} R2:{right}"
+                        )                    if decoded.protocol_version == 3:
+                        current_line += (
+                            f" | GYR:{decoded.gyro_x},{decoded.gyro_y},{decoded.gyro_z}"
+                            f" ACC:{decoded.accel_x},{decoded.accel_y},{decoded.accel_z}"
+                            f" MOUSE:{decoded.mouse_dx},{decoded.mouse_dy}"
+                            f" CLICK:{int(decoded.mouse_left_click)}/{int(decoded.mouse_right_click)}"
                         )
             except socket.timeout:
                 if last_datagram and (now - last_datagram) > 1.0:

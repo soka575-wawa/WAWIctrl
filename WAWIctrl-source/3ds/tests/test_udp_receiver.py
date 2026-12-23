@@ -1,5 +1,6 @@
 import sys
 import unittest
+import struct
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -59,6 +60,29 @@ class UdpReceiverTests(unittest.TestCase):
         self.assertTrue(decoded.left_trigger_pressed)
         self.assertFalse(decoded.right_trigger_pressed)
 
+    def test_decodes_v3_motion_touchpad_and_source_flags(self):
+        base = udp_receiver.PACKET_V2.pack(b"3DCP", 2, 0x1F, 5, 0x1234, -20, 35, 100, 200, -50, 60, 123, 234)
+        packet = base[:26] + bytes((0x0F, 0x07)) + struct.pack(">hhhhhhhh", -11, 22, 100, -200, 300, -400, 500, -600)
+        decoded = udp_receiver.decode(packet)
+        self.assertIsNotNone(decoded)
+        self.assertEqual(3, decoded.protocol_version)
+        self.assertTrue(decoded.gyro_active)
+        self.assertTrue(decoded.accel_active)
+        self.assertTrue(decoded.physical_enabled)
+        self.assertTrue(decoded.touchscreen_enabled)
+        self.assertTrue(decoded.touchpad_contact)
+        self.assertTrue(decoded.mouse_left_click)
+        self.assertTrue(decoded.mouse_right_click)
+        self.assertEqual((-11, 22), (decoded.mouse_dx, decoded.mouse_dy))
+        self.assertEqual((100, -200, 300), (decoded.gyro_x, decoded.gyro_y, decoded.gyro_z))
+        self.assertEqual((-400, 500, -600), (decoded.accel_x, decoded.accel_y, decoded.accel_z))
+
+    def test_rejects_v3_wrong_size_and_version(self):
+        base = udp_receiver.PACKET_V2.pack(b"3DCP", 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+        packet = base[:26] + bytes((0x0F, 0)) + bytes(16)
+        self.assertEqual(44, len(packet))
+        self.assertIsNone(udp_receiver.decode(packet[:-1]))
+        self.assertIsNone(udp_receiver.decode(packet[:4] + bytes((2,)) + packet[5:]))
     def test_rejects_wrong_size_magic_and_version(self):
         v1 = udp_receiver.PACKET_V1.pack(b"3DCP", 1, 0, 1, 0, 0, 0, 0, 0)
         v2 = udp_receiver.PACKET_V2.pack(
