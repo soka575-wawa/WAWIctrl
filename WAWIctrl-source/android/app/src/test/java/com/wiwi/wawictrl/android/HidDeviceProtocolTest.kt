@@ -29,7 +29,7 @@ class HidDeviceProtocolTest {
     }
 
     @Test
-    fun reportCommandSerializesNineByteReportsAsUnsignedValues() {
+    fun reportCommandSerializesExtendedReportsAsUnsignedValues() {
         assertEquals(
             """{"id":1,"command":"report","report":[0,255,128,127,254,1,2,3,255,0,0,0,0,0,0,0,0,0,0,0,0]}""",
             HidDeviceProtocol.reportCommand(ByteArray(21).also {

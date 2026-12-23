@@ -1167,7 +1167,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         }
         inputCard.addView(touchValueView)
         inputCard.addView(sectionTitle("SENSORES DE MOVIMIENTO"))
-        motionValueView = label("GYRO  X: 0  Y: 0  Z: 0\\nACCEL X: 0  Y: 0  Z: 0", 11f, mutedColor, false).apply {
+        motionValueView = label("GYRO  X: 0  Y: 0  Z: 0\nACCEL X: 0  Y: 0  Z: 0", 11f, mutedColor, false).apply {
             typeface = Typeface.MONOSPACE
             setPadding(0, dp(6), 0, dp(4))
         }
@@ -1530,7 +1530,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         motionValueView.text = buildString {
             append("GYRO  X: " + packet.gyroX + "  Y: " + packet.gyroY + "  Z: " + packet.gyroZ)
             append(if (packet.gyroActive) "  ON" else "  OFF")
-            append("\\nACCEL X: " + packet.accelX + "  Y: " + packet.accelY + "  Z: " + packet.accelZ)
+            append("\nACCEL X: " + packet.accelX + "  Y: " + packet.accelY + "  Z: " + packet.accelZ)
             append(if (packet.accelActive) "  ON" else "  OFF")
         }
     }

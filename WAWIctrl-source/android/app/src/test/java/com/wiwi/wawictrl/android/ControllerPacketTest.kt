@@ -186,6 +186,7 @@ class ControllerPacketTest {
         .putShort(0).putShort(0).put(0).put(0).put(0x0F.toByte()).put(0.toByte())
         .putShort(0).putShort(0)
         .putShort(0).putShort(0).putShort(0).putShort(0).putShort(0).putShort(0).array()
+
     private fun validV2Packet(): ByteArray = ByteBuffer.allocate(ControllerPacket.SIZE_V2)
         .order(ByteOrder.BIG_ENDIAN)
         .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
