@@ -1405,6 +1405,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             ControlMode.GAMEPAD -> sendHidReport(HidReportEncoder.encode(packet))
             ControlMode.KEYBOARD -> KeyboardInputBridge.dispatch(packet)
         }
+        sendTouchpadMouse(packet)
         // Keep forwarding every packet while limiting UI redraws to 20 Hz.
         if (now - lastUiPacketRefreshAt >= 50L) {
             lastUiPacketRefreshAt = now
@@ -1521,6 +1522,12 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         } else {
             "Sin tocar"
         })
+        motionValueView.text = buildString {
+            append("GYRO  X: " + packet.gyroX + "  Y: " + packet.gyroY + "  Z: " + packet.gyroZ)
+            append(if (packet.gyroActive) "  ON" else "  OFF")
+            append("\\nACCEL X: " + packet.accelX + "  Y: " + packet.accelY + "  Z: " + packet.accelZ)
+            append(if (packet.accelActive) "  ON" else "  OFF")
+        }
     }
 
     @Synchronized
@@ -1640,15 +1647,15 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     }
 
     @Synchronized
-    private fun sendHidReport(report: ByteArray) {
+    private fun sendHidReport(report: ByteArray, deduplicate: Boolean = true) {
         if (!hidActive) return
-        if (lastSentHidReport?.contentEquals(report) == true) return
+        if (deduplicate && lastSentHidReport?.contentEquals(report) == true) return
 
         val remoteProcess = hidRemoteProcessController
         if (remoteProcess != null) {
             try {
                 remoteProcess.sendReport(report)
-                lastSentHidReport = report.copyOf()
+                lastSentHidReport = if (deduplicate) report.copyOf() else null
             } catch (e: Exception) {
                 lastSentHidReport = null
                 runOnUiThread {
@@ -1661,7 +1668,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         val remote = hidService ?: return
         try {
             remote.sendReport(report)
-            lastSentHidReport = report.copyOf()
+            lastSentHidReport = if (deduplicate) report.copyOf() else null
         } catch (_: RemoteException) {
             lastSentHidReport = null
             hidActive = false
