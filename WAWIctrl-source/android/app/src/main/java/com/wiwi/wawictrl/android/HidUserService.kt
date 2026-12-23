@@ -6,6 +6,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 
 /**
  * This class is instantiated by Shizuku as a shell-identity UserService.
@@ -34,12 +35,16 @@ class HidUserService : IHidUserService.Stub() {
         hidProcess = process
         lastOutput = ""
 
+        val writer = BufferedWriter(OutputStreamWriter(process.outputStream, StandardCharsets.UTF_8))
+        hidWriter = writer
+
         Thread({
             try {
                 InputStreamReader(process.inputStream, StandardCharsets.UTF_8).buffered().use { reader ->
                     while (true) {
                         val line = reader.readLine() ?: break
                         lastOutput = line.take(300)
+                        handleHidOutputLine(line, writer)
                     }
                 }
             } catch (_: Exception) {
@@ -49,16 +54,15 @@ class HidUserService : IHidUserService.Stub() {
             start()
         }
 
-        val writer = BufferedWriter(OutputStreamWriter(process.outputStream, StandardCharsets.UTF_8))
-        hidWriter = writer
-
-        writer.write(HidDeviceProtocol.registrationCommand())
-        writer.newLine()
-        writer.write(HidDeviceProtocol.mouseRegistrationCommand())
-        writer.newLine()
-        writer.write(HidDeviceProtocol.sensorRegistrationCommand())
-        writer.newLine()
-        writer.flush()
+        synchronized(writer) {
+            writer.write(HidDeviceProtocol.registrationCommand())
+            writer.newLine()
+            writer.write(HidDeviceProtocol.mouseRegistrationCommand())
+            writer.newLine()
+            writer.write(HidDeviceProtocol.sensorRegistrationCommand())
+            writer.newLine()
+            writer.flush()
+        }
 
         // This only confirms that /system/bin/hid accepted the command. The app
         // waits for InputManager.onInputDeviceAdded before sending any gamepad report.
@@ -83,9 +87,28 @@ class HidUserService : IHidUserService.Stub() {
         if (process == null || !process.isAlive || writer == null) {
             throw IllegalStateException("El dispositivo HID no está activo.")
         }
-        writer.write(HidDeviceProtocol.reportCommand(report))
-        writer.newLine()
-        writer.flush()
+        synchronized(writer) {
+            writer.write(HidDeviceProtocol.reportCommand(report))
+            writer.newLine()
+            writer.flush()
+        }
+    }
+
+    private fun handleHidOutputLine(line: String, writer: BufferedWriter) {
+        try {
+            val event = JSONObject(line)
+            // HID Sensor Hub drivers send SET_REPORT when powering sensors or
+            // changing their reporting interval. Acknowledge the sensor device.
+            if (event.optInt("eventId") == 13 && event.optInt("deviceId") == 3) {
+                synchronized(writer) {
+                    writer.write("""{"id":3,"command":"send_set_report_reply","success":"true"}""")
+                    writer.newLine()
+                    writer.flush()
+                }
+            }
+        } catch (_: Exception) {
+            // Ordinary hid diagnostics are not JSON device events.
+        }
     }
 
     @Synchronized
