@@ -1812,9 +1812,6 @@ static void draw_status(const char *targetIp, int targetPort,
                               : UI_TEXT("SIN TOQUE", "NOT TOUCHING"),
                   (unsigned int)touchX, (unsigned int)touchY);
 
-
-    }
-
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
     print_ui_line(48, "");
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
