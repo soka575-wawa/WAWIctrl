@@ -52,6 +52,23 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "AJUSTAR CIRCLE PAD" to "TUNE CIRCLE PAD",
         "AJUSTAR JOYSTICKS" to "TUNE STICKS",
         "TUTORIAL" to "TUTORIAL",
+        "GUIAS" to "MORE GUIDES",
+        "TUTORIALES ADICIONALES" to "ADDITIONAL GUIDES",
+        "Modo Gamepad y Shizuku" to "Gamepad mode and Shizuku",
+        "Modo Teclado y asignación de teclas" to "Keyboard mode and key mapping",
+        "Integración con Key Mapper" to "Key Mapper integration",
+        "Perfiles y ajuste de joysticks" to "Profiles and stick tuning",
+        "Macros y gatillos" to "Macros and triggers",
+        "Conexión y diagnóstico" to "Connection and diagnostics",
+        "El modo Gamepad registra un mando HID virtual. Inicia Shizuku, concede el permiso a WAWIctrl y conecta el mando virtual desde esta aplicación. Shizuku no convierte automáticamente la app en root: los privilegios dependen de cómo se inicie el servicio y de lo que permita tu ROM. Si /system/bin/hid no está disponible, el modo puede no funcionar en ese dispositivo." to "Gamepad mode registers a virtual HID controller. Start Shizuku, grant WAWIctrl permission and connect the virtual gamepad in this app. Shizuku does not automatically make the app root: privileges depend on how the service is started and what your ROM permits. If /system/bin/hid is unavailable, this mode may not work on that device.",
+        "Shizuku Next es una alternativa mantenida con métodos de inicio y recuperación adicionales. Conserva la API compatible con Shizuku, pero usa una firma distinta: para instalarlo sobre Shizuku oficial tendrás que desinstalar primero la versión anterior. Comprueba siempre la información del proyecto antes de cambiar." to "Shizuku Next is an enhanced alternative with additional start and recovery methods. It keeps the Shizuku-compatible API but uses a different signing key: to install it over official Shizuku, you must uninstall the previous version first. Review the project information before switching.",
+        "El modo Teclado no requiere Shizuku. Habilita WAWIctrl Keyboard en los ajustes de métodos de entrada y selecciónalo como teclado activo. Después entra en Mapear teclas y asigna una tecla a cada control; usa NONE para dejarlo sin asignación. Prueba primero con un campo de texto para confirmar que Android recibe las pulsaciones." to "Keyboard mode does not require Shizuku. Enable WAWIctrl Keyboard in Android input-method settings and select it as the active keyboard. Then open Map Keys and assign a key to each control; use NONE to leave a control unassigned. Test in a text field first to confirm Android receives the key events.",
+        "Cada macro de WAWIctrl puede activar una acción configurada en Key Mapper. En Key Mapper habilita «Allow other apps to trigger this key map» en la macro correspondiente. Copia su UUID en la configuración de WAWIctrl y prueba cada M1-M4 por separado." to "Each WAWIctrl macro can trigger an action configured in Key Mapper. In Key Mapper, enable “Allow other apps to trigger this key map” for the relevant macro. Copy its UUID into WAWIctrl settings and test M1-M4 separately.",
+        "Los perfiles conservan asignaciones y ajustes para distintos juegos. Guarda el estado actual antes de cambiar de juego y carga el perfil correspondiente. La zona muerta elimina pequeños movimientos involuntarios; la sensibilidad modifica cuánto responde cada stick. Circle Pad y stick derecho se ajustan por separado." to "Profiles preserve mappings and tuning for different games. Save the current state before switching games and load the relevant profile. Dead zone removes small unintended movements; sensitivity changes how strongly each stick responds. Circle Pad and right stick are tuned independently.",
+        "Las macros M1-M4 envían combinaciones de botones configuradas en la 3DS. Los gatillos analógicos envían presión gradual; los digitales solo envían pulsado/liberado. Un juego puede interpretar cada tipo de forma distinta, así que prueba el modo que espere ese juego." to "Macros M1-M4 send button combinations configured on the 3DS. Analog triggers send gradual pressure; digital triggers send only pressed/released. Games may interpret each mode differently, so choose the mode expected by the game.",
+        "Ambos dispositivos deben estar en la misma red local y usar el mismo puerto UDP. Diagnóstico permite comprobar paquetes recibidos, pérdidas, secuencias, latencia estimada y estado HID/Shizuku. Si no llegan paquetes, revisa aislamiento del hotspot, firewall y la IP del receptor." to "Both devices must be on the same local network and use the same UDP port. Diagnostics lets you inspect received packets, losses, sequences, estimated latency and HID/Shizuku state. If packets do not arrive, check hotspot isolation, firewall and receiver IP.",
+        "ABRIR SHIZUKU NEXT" to "OPEN SHIZUKU NEXT",
+        "Toca una guía para ver sus instrucciones." to "Choose a guide to view its instructions.",
         "Siguiente" to "Next",
         "Finalizar" to "Finish",
         "Cerrar" to "Close",
@@ -713,13 +730,29 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
         val maintenanceCard = card()
         maintenanceCard.addView(label("MANTENIMIENTO", 11f, mutedColor, true))
+        val tutorialRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 2f
+        }
         val tutorialButton = Button(this).apply {
             text = tr("TUTORIAL")
             setTextColor(Color.WHITE)
             setBackground(tintBackground(cardColor, 14))
             setOnClickListener { showTutorialStep(0, firstRun = false) }
         }
-        maintenanceCard.addView(tutorialButton, verticalParams(top = 7, bottom = 5))
+        val extraTutorialButton = Button(this).apply {
+            text = tr("GUIAS")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showAdditionalTutorialMenu() }
+        }
+        tutorialRow.addView(tutorialButton, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+            marginEnd = dp(4)
+        })
+        tutorialRow.addView(extraTutorialButton, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+            marginStart = dp(4)
+        })
+        maintenanceCard.addView(tutorialRow, verticalParams(top = 7, bottom = 5))
         val resetButton = Button(this).apply {
             text = "RESTABLECER CONFIGURACIÓN"
             setTextColor(Color.WHITE)
@@ -2088,6 +2121,53 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 3402)
         }
+    }
+
+    private fun showAdditionalTutorialMenu() {
+        val topics = arrayOf(
+            tr("Modo Gamepad y Shizuku"),
+            tr("Modo Teclado y asignación de teclas"),
+            tr("Integración con Key Mapper"),
+            tr("Perfiles y ajuste de joysticks"),
+            tr("Macros y gatillos"),
+            tr("Conexión y diagnóstico")
+        )
+        AlertDialog.Builder(this)
+            .setTitle(tr("TUTORIALES ADICIONALES"))
+            .setMessage(tr("Toca una guía para ver sus instrucciones."))
+            .setItems(topics) { _, index -> showAdditionalTutorial(index) }
+            .setNegativeButton(tr("Cerrar"), null)
+            .show()
+    }
+
+    private fun showAdditionalTutorial(index: Int) {
+        val topics = listOf(
+            tr("Modo Gamepad y Shizuku") to tr("El modo Gamepad registra un mando HID virtual. Inicia Shizuku, concede el permiso a WAWIctrl y conecta el mando virtual desde esta aplicación. Shizuku no convierte automáticamente la app en root: los privilegios dependen de cómo se inicie el servicio y de lo que permita tu ROM. Si /system/bin/hid no está disponible, el modo puede no funcionar en ese dispositivo."),
+            tr("Modo Teclado y asignación de teclas") to tr("El modo Teclado no requiere Shizuku. Habilita WAWIctrl Keyboard en los ajustes de métodos de entrada y selecciónalo como teclado activo. Después entra en Mapear teclas y asigna una tecla a cada control; usa NONE para dejarlo sin asignación. Prueba primero con un campo de texto para confirmar que Android recibe las pulsaciones."),
+            tr("Integración con Key Mapper") to tr("Cada macro de WAWIctrl puede activar una acción configurada en Key Mapper. En Key Mapper habilita «Allow other apps to trigger this key map» en la macro correspondiente. Copia su UUID en la configuración de WAWIctrl y prueba cada M1-M4 por separado."),
+            tr("Perfiles y ajuste de joysticks") to tr("Los perfiles conservan asignaciones y ajustes para distintos juegos. Guarda el estado actual antes de cambiar de juego y carga el perfil correspondiente. La zona muerta elimina pequeños movimientos involuntarios; la sensibilidad modifica cuánto responde cada stick. Circle Pad y stick derecho se ajustan por separado."),
+            tr("Macros y gatillos") to tr("Las macros M1-M4 envían combinaciones de botones configuradas en la 3DS. Los gatillos analógicos envían presión gradual; los digitales solo envían pulsado/liberado. Un juego puede interpretar cada tipo de forma distinta, así que prueba el modo que espere ese juego."),
+            tr("Conexión y diagnóstico") to tr("Ambos dispositivos deben estar en la misma red local y usar el mismo puerto UDP. Diagnóstico permite comprobar paquetes recibidos, pérdidas, secuencias, latencia estimada y estado HID/Shizuku. Si no llegan paquetes, revisa aislamiento del hotspot, firewall y la IP del receptor.")
+        )
+        if (index !in topics.indices) return
+        val (title, body) = topics[index]
+        val builder = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(body)
+            .setPositiveButton(tr("Cerrar"), null)
+        if (index == 0) {
+            builder.setNeutralButton(tr("ABRIR SHIZUKU NEXT")) { _, _ ->
+                try {
+                    startActivity(Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://github.com/rushiranpise/Shizuku-Next")
+                    ))
+                } catch (_: Exception) {
+                    Toast.makeText(this, tr("No se pudo abrir el repositorio."), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        builder.show()
     }
 
     private fun showTutorialStep(index: Int, firstRun: Boolean) {
