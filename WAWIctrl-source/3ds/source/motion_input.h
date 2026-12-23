@@ -7,8 +7,8 @@
 
 /*
  * Read the most recently written sensor sample from libctru's HID shared-memory
- * ring. Each ring entry occupies two 32-bit words (8 bytes), although only
- * three signed 16-bit components are used.
+ * ring. Entries are packed consecutively as three signed 16-bit components
+ * (6 bytes per sample); the next sample may be only 2-byte aligned.
  *
  * HID shared-memory offsets are expressed in bytes in the system documentation:
  * accelerometer 0x108 (8 entries), gyroscope 0x158 (32 entries).
