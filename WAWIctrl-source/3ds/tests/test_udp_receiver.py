@@ -166,8 +166,9 @@ class UdpReceiverTests(unittest.TestCase):
 
         report = diagnostics.report(now=start + 0.06)
         self.assertIn("Datagrams received: 5", report)
-        self.assertIn("Valid 3DCP packets: 4", report)
+        self.assertIn("Valid 3DCP packets: 2", report)
         self.assertIn("Invalid datagrams: 1", report)
+        self.assertIn("Stale packets (duplicate/out-of-order): 2", report)
         self.assertIn("wrong_size_v5=1", report)
         self.assertIn("ACK packets sent: 2", report)
         self.assertIn("ACK send errors: 1", report)
