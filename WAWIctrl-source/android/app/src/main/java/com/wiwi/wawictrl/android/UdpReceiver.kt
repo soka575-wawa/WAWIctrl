@@ -57,7 +57,7 @@ class UdpReceiver(
                     onListening()
                     retryAttempt = 0
 
-                    val buffer = ByteArray(64)
+                    val buffer = ByteArray(65_535)
                     while (running && !localSocket.isClosed) {
                         val datagram = DatagramPacket(buffer, buffer.size)
                         try {
