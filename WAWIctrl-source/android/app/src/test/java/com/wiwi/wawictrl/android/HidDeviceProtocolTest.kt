@@ -48,7 +48,7 @@ class HidDeviceProtocolTest {
             """{"id":1,"command":"report","report":[1,0,255,128,127,254,1,2,3,255]}""",
             HidDeviceProtocol.reportCommand(gamepadReport)
         )
-        assertTrue(HidDeviceProtocol.reportCommand(ByteArray(9)).startsWith("{\"id\":3,\"command\":\"report\""))
+        assertTrue(HidDeviceProtocol.reportCommand(byteArrayOf(1, 0, 0, 0, 0, 0, 0, 0, 0)).startsWith("{\"id\":3,\"command\":\"report\""))
         assertTrue(HidDeviceProtocol.reportCommand(ByteArray(3)).startsWith("{\"id\":2,\"command\":\"report\""))
     }
 
