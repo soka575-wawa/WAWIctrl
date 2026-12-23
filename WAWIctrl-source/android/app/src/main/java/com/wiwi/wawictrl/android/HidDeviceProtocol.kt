@@ -118,13 +118,13 @@ internal object HidDeviceProtocol {
         0x0A, 0x09, 0x03, 0x15, 0x00, 0x25, 0x02, 0x75, 0x08, 0x95, 0x01,
         0xA1, 0x02, 0x0A, 0x30, 0x08, 0x0A, 0x31, 0x08, 0x0A, 0x32, 0x08,
         0xB1, 0x00, 0xC0,
-        // Feature: reporting state (all events = selector 2 after Linux's min=1).
+        // Feature: reporting state (all events = selector 1 with logical minimum 0).
         0x0A, 0x16, 0x03, 0x15, 0x00, 0x25, 0x05, 0x75, 0x08, 0x95, 0x01,
         0xA1, 0x02,
         0x0A, 0x40, 0x08, 0x0A, 0x41, 0x08, 0x0A, 0x42, 0x08,
         0x0A, 0x43, 0x08, 0x0A, 0x44, 0x08, 0x0A, 0x45, 0x08,
         0xB1, 0x00, 0xC0,
-        // Feature: power state (D0 full power = selector 2 after Linux's min=1).
+        // Feature: power state (D0 full power = selector 1 with logical minimum 0).
         0x0A, 0x19, 0x03, 0x15, 0x00, 0x25, 0x05, 0x75, 0x08, 0x95, 0x01,
         0xA1, 0x02,
         0x0A, 0x50, 0x08, 0x0A, 0x51, 0x08, 0x0A, 0x52, 0x08,
@@ -206,11 +206,26 @@ internal object HidDeviceProtocol {
         0xC0
     )
 
-    fun sensorRegistrationCommand(): String {
-        val descriptorJson = sensorDescriptor.joinToString(",") { "0x${it.toString(16)}" }
-        return """{"id":3,"command":"register","name":"WAWIctrl Motion Sensors","vid":0x18d1,"pid":0x3d03,"bus":"bluetooth","descriptor":[${descriptorJson}],"feature_reports":[{"id":1,"data":[1,2,2,1,16,0,0,0]},{"id":2,"data":[1,2,2,1,16,0,0,0]}]}"""
+    /*
+     * UHID feature data includes the report ID byte. The eight payload bytes
+     * describe PC-attached, report-all, D0/full-power, Ready and a 16 ms interval.
+     * Each physical sensor collection must return its own matching report ID.
+     */
+    internal fun sensorFeatureReport(reportId: Int): ByteArray {
+        require(reportId in 1..2) { "ID de informe de sensor no reconocido: $reportId." }
+        return byteArrayOf(reportId.toByte(), 1, 1, 1, 1, 16, 0, 0, 0)
     }
 
+    fun sensorRegistrationCommand(): String {
+        val descriptorJson = sensorDescriptor.joinToString(",") { "0x${it.toString(16)}" }
+        val featureReports = (1..2).joinToString(",") { reportId ->
+            val data = sensorFeatureReport(reportId).joinToString(",") {
+                (it.toInt() and 0xFF).toString()
+            }
+            """{"id":$reportId,"data":[$data]}"""
+        }
+        return """{"id":3,"command":"register","name":"WAWIctrl Motion Sensors","vid":0x18d1,"pid":0x3d03,"bus":"bluetooth","descriptor":[${descriptorJson}],"feature_reports":[${featureReports}]}"""
+    }
     fun setReportReplyCommand(success: Boolean = true): String =
         """{"id":3,"command":"send_set_report_reply","success":"$success"}"""
 
