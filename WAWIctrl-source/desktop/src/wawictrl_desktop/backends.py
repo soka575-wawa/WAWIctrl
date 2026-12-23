@@ -29,52 +29,83 @@ def _scale_relative_axis(value: int, sensitivity: int, remainder: int) -> tuple[
 
 
 def _digital_trigger(packet: ControllerPacket, left: bool) -> int:
+    """Return an analog pressure only when the trigger is configured as analog."""
     if left:
-        if packet.left_trigger_digital:
-            return 255 if packet.left_trigger_pressed else 0
-        return packet.left_trigger
-    if packet.right_trigger_digital:
-        return 255 if packet.right_trigger_pressed else 0
-    return packet.right_trigger
+        return 0 if packet.left_trigger_digital else packet.left_trigger
+    return 0 if packet.right_trigger_digital else packet.right_trigger
+
+
+def _xbox_trigger(packet: ControllerPacket, left: bool) -> int:
+    """XInput exposes triggers only as byte axes, so digital mode is binary."""
+    if left:
+        return (255 if packet.left_trigger_pressed else 0) if packet.left_trigger_digital else packet.left_trigger
+    return (255 if packet.right_trigger_pressed else 0) if packet.right_trigger_digital else packet.right_trigger
 
 
 class WindowsGamepadBackend:
-    """DualShock 4 virtual gamepad controller."""
+    """Virtual DualShock 4 or Xbox 360 gamepad controller."""
 
-    def __init__(self, deadzone: int = 8, sensitivity: int = 100, right_deadzone: int = 8, right_sensitivity: int = 100) -> None:
+    def __init__(
+        self,
+        deadzone: int = 8,
+        sensitivity: int = 100,
+        right_deadzone: int = 8,
+        right_sensitivity: int = 100,
+        gamepad_type: str = "playstation",
+    ) -> None:
+        if gamepad_type not in ("playstation", "xbox360"):
+            raise ValueError("Tipo de mando no compatible. Usa 'playstation' o 'xbox360'.")
+        self.gamepad_type = gamepad_type
         try:
             import vgamepad as vg
         except ImportError as error:
             if sys.platform.startswith("linux"):
-                message = "Falta vgamepad>=0.2 para crear el mando DS4."
+                message = "Falta vgamepad>=0.2 para crear el mando virtual."
             else:
-                message = "Falta vgamepad 0.2 o posterior para el mando DS4 virtual."
+                message = "Falta vgamepad 0.2 o posterior para el mando virtual."
             raise RuntimeError(message) from error
         self.vg = vg
         try:
-            self.pad = vg.VDS4Gamepad()
+            self.pad = vg.VX360Gamepad() if gamepad_type == "xbox360" else vg.VDS4Gamepad()
         except Exception as error:
             detail = ("Revisa /dev/uinput y los permisos del dispositivo de entrada. " if sys.platform.startswith("linux")
                       else "Comprueba ViGEmBus. ")
-            raise RuntimeError("No se pudo crear el mando DS4 virtual. " + detail + "Detalle: " + str(error)) from error
+            identity = "Xbox 360" if gamepad_type == "xbox360" else "DualShock 4"
+            raise RuntimeError(f"No se pudo crear el mando {identity} virtual. " + detail + "Detalle: " + str(error)) from error
+
         self.deadzone, self.sensitivity = deadzone, sensitivity
         self.right_deadzone, self.right_sensitivity = right_deadzone, right_sensitivity
-        self._buttons = {
-            0: vg.DS4_BUTTONS.DS4_BUTTON_CROSS, 1: vg.DS4_BUTTONS.DS4_BUTTON_CIRCLE,
-            2: vg.DS4_BUTTONS.DS4_BUTTON_SQUARE, 3: vg.DS4_BUTTONS.DS4_BUTTON_TRIANGLE,
-            4: vg.DS4_BUTTONS.DS4_BUTTON_SHOULDER_LEFT, 5: vg.DS4_BUTTONS.DS4_BUTTON_SHOULDER_RIGHT,
-            6: vg.DS4_BUTTONS.DS4_BUTTON_OPTIONS, 7: vg.DS4_BUTTONS.DS4_BUTTON_SHARE,
-            12: vg.DS4_BUTTONS.DS4_BUTTON_THUMB_LEFT, 13: vg.DS4_BUTTONS.DS4_BUTTON_THUMB_RIGHT,
-        }
+        if gamepad_type == "xbox360":
+            xb = vg.XUSB_BUTTON
+            self._buttons = {
+                0: xb.XUSB_GAMEPAD_A, 1: xb.XUSB_GAMEPAD_B,
+                2: xb.XUSB_GAMEPAD_X, 3: xb.XUSB_GAMEPAD_Y,
+                4: xb.XUSB_GAMEPAD_LEFT_SHOULDER, 5: xb.XUSB_GAMEPAD_RIGHT_SHOULDER,
+                6: xb.XUSB_GAMEPAD_START, 7: xb.XUSB_GAMEPAD_BACK,
+                8: xb.XUSB_GAMEPAD_DPAD_UP, 9: xb.XUSB_GAMEPAD_DPAD_DOWN,
+                10: xb.XUSB_GAMEPAD_DPAD_LEFT, 11: xb.XUSB_GAMEPAD_DPAD_RIGHT,
+                12: xb.XUSB_GAMEPAD_LEFT_THUMB, 13: xb.XUSB_GAMEPAD_RIGHT_THUMB,
+                18: xb.XUSB_GAMEPAD_GUIDE,
+            }
+            self._trigger_buttons = {}
+        else:
+            self._buttons = {
+                0: vg.DS4_BUTTONS.DS4_BUTTON_CROSS, 1: vg.DS4_BUTTONS.DS4_BUTTON_CIRCLE,
+                2: vg.DS4_BUTTONS.DS4_BUTTON_SQUARE, 3: vg.DS4_BUTTONS.DS4_BUTTON_TRIANGLE,
+                4: vg.DS4_BUTTONS.DS4_BUTTON_SHOULDER_LEFT, 5: vg.DS4_BUTTONS.DS4_BUTTON_SHOULDER_RIGHT,
+                6: vg.DS4_BUTTONS.DS4_BUTTON_OPTIONS, 7: vg.DS4_BUTTONS.DS4_BUTTON_SHARE,
+                12: vg.DS4_BUTTONS.DS4_BUTTON_THUMB_LEFT, 13: vg.DS4_BUTTONS.DS4_BUTTON_THUMB_RIGHT,
+            }
+            self._trigger_buttons = {
+                "left": vg.DS4_BUTTONS.DS4_BUTTON_TRIGGER_LEFT,
+                "right": vg.DS4_BUTTONS.DS4_BUTTON_TRIGGER_RIGHT,
+            }
         self._pressed: set[int] = set()
-        self._trigger_buttons = {
-            "left": vg.DS4_BUTTONS.DS4_BUTTON_TRIGGER_LEFT,
-            "right": vg.DS4_BUTTONS.DS4_BUTTON_TRIGGER_RIGHT,
-        }
         self._trigger_pressed = {"left": False, "right": False}
         self._guide_pressed = False
         self._closed = False
-        self.pad.reset(); self.pad.update()
+        self.pad.reset()
+        self.pad.update()
 
     def _dpad_direction(self, packet: ControllerPacket):
         up, down = packet.pressed(8), packet.pressed(9)
@@ -91,55 +122,79 @@ class WindowsGamepadBackend:
         return getattr(self.vg.DS4_DPAD_DIRECTIONS, name)
 
     def apply(self, packet: ControllerPacket) -> None:
-        if self._closed: return
+        if self._closed:
+            return
         pressed = {bit for bit in self._buttons if packet.pressed(bit)}
         for bit, button in self._buttons.items():
-            if bit in pressed and bit not in self._pressed: self.pad.press_button(button=button)
-            elif bit not in pressed and bit in self._pressed: self.pad.release_button(button=button)
-        self._pressed = pressed
-        guide = packet.pressed(18)
-        special = self.vg.DS4_SPECIAL_BUTTONS.DS4_SPECIAL_BUTTON_PS
-        if guide and not self._guide_pressed: self.pad.press_special_button(special_button=special)
-        elif not guide and self._guide_pressed: self.pad.release_special_button(special_button=special)
-        self._guide_pressed = guide
-        self.pad.directional_pad(direction=self._dpad_direction(packet))
-        self.pad.left_joystick_float(x_value_float=normalize_axis(packet.circle_x, self.deadzone, self.sensitivity),
-                                     y_value_float=-normalize_axis(packet.circle_y, self.deadzone, self.sensitivity))
-        self.pad.right_joystick_float(x_value_float=normalize_axis(packet.right_stick_x, self.right_deadzone, self.right_sensitivity),
-                                      y_value_float=-normalize_axis(packet.right_stick_y, self.right_deadzone, self.right_sensitivity))
-        trigger_states = {
-            "left": packet.left_trigger_digital and packet.left_trigger_pressed,
-            "right": packet.right_trigger_digital and packet.right_trigger_pressed,
-        }
-        for side, pressed_trigger in trigger_states.items():
-            button = self._trigger_buttons[side]
-            was_pressed = self._trigger_pressed[side]
-            if pressed_trigger and not was_pressed:
+            if bit in pressed and bit not in self._pressed:
                 self.pad.press_button(button=button)
-            elif was_pressed and not pressed_trigger:
+            elif bit not in pressed and bit in self._pressed:
                 self.pad.release_button(button=button)
-            self._trigger_pressed[side] = pressed_trigger
-        self.pad.left_trigger(value=_digital_trigger(packet, left=True))
-        self.pad.right_trigger(value=_digital_trigger(packet, left=False))
+        self._pressed = pressed
+
+        if self.gamepad_type == "playstation":
+            guide = packet.pressed(18)
+            special = self.vg.DS4_SPECIAL_BUTTONS.DS4_SPECIAL_BUTTON_PS
+            if guide and not self._guide_pressed:
+                self.pad.press_special_button(special_button=special)
+            elif not guide and self._guide_pressed:
+                self.pad.release_special_button(special_button=special)
+            self._guide_pressed = guide
+            self.pad.directional_pad(direction=self._dpad_direction(packet))
+
+            trigger_states = {
+                "left": packet.left_trigger_digital and packet.left_trigger_pressed,
+                "right": packet.right_trigger_digital and packet.right_trigger_pressed,
+            }
+            for side, pressed_trigger in trigger_states.items():
+                button = self._trigger_buttons[side]
+                was_pressed = self._trigger_pressed[side]
+                if pressed_trigger and not was_pressed:
+                    self.pad.press_button(button=button)
+                elif was_pressed and not pressed_trigger:
+                    self.pad.release_button(button=button)
+                self._trigger_pressed[side] = pressed_trigger
+            left_trigger = _digital_trigger(packet, left=True)
+            right_trigger = _digital_trigger(packet, left=False)
+        else:
+            self._guide_pressed = packet.pressed(18)
+            left_trigger = _xbox_trigger(packet, left=True)
+            right_trigger = _xbox_trigger(packet, left=False)
+
+        self.pad.left_joystick_float(
+            x_value_float=normalize_axis(packet.circle_x, self.deadzone, self.sensitivity),
+            y_value_float=-normalize_axis(packet.circle_y, self.deadzone, self.sensitivity),
+        )
+        self.pad.right_joystick_float(
+            x_value_float=normalize_axis(packet.right_stick_x, self.right_deadzone, self.right_sensitivity),
+            y_value_float=-normalize_axis(packet.right_stick_y, self.right_deadzone, self.right_sensitivity),
+        )
+        self.pad.left_trigger(value=left_trigger)
+        self.pad.right_trigger(value=right_trigger)
         self.pad.update()
 
     def release_all(self) -> None:
-        if self._closed: return
-        self.pad.reset(); self.pad.update()
-        self._pressed.clear(); self._guide_pressed = False
+        if self._closed:
+            return
+        self.pad.reset()
+        self.pad.update()
+        self._pressed.clear()
+        self._guide_pressed = False
         self._trigger_pressed = {"left": False, "right": False}
 
     def close(self) -> None:
         if not self._closed:
-            self.release_all(); self._closed = True
+            self.release_all()
+            self._closed = True
+
 
 class LinuxGamepadBackend(WindowsGamepadBackend):
     """Linux uinput virtual gamepad backend."""
 
     def __init__(self, deadzone: int = 8, sensitivity: int = 100,
-                 right_deadzone: int = 8, right_sensitivity: int = 100) -> None:
-        super().__init__(deadzone, sensitivity, right_deadzone, right_sensitivity)
-
+                 right_deadzone: int = 8, right_sensitivity: int = 100,
+                 gamepad_type: str = "playstation") -> None:
+        super().__init__(deadzone, sensitivity, right_deadzone, right_sensitivity, gamepad_type)
 
 class DesktopMouseBackend:
     """Relative OS mouse output, independent of the virtual gamepad."""
@@ -221,11 +276,17 @@ class DesktopMouseBackend:
 def create_mouse_backend(sensitivity: int = 100):
     return DesktopMouseBackend(sensitivity=sensitivity)
 
-def create_gamepad_backend(deadzone: int = 8, sensitivity: int = 100, right_deadzone: int = 8, right_sensitivity: int = 100):
+def create_gamepad_backend(
+    deadzone: int = 8,
+    sensitivity: int = 100,
+    right_deadzone: int = 8,
+    right_sensitivity: int = 100,
+    gamepad_type: str = "playstation",
+):
     if sys.platform == "win32":
-        return WindowsGamepadBackend(deadzone, sensitivity, right_deadzone, right_sensitivity)
+        return WindowsGamepadBackend(deadzone, sensitivity, right_deadzone, right_sensitivity, gamepad_type)
     if sys.platform.startswith("linux"):
-        return LinuxGamepadBackend(deadzone, sensitivity, right_deadzone, right_sensitivity)
+        return LinuxGamepadBackend(deadzone, sensitivity, right_deadzone, right_sensitivity, gamepad_type)
     raise RuntimeError("WAWIctrl Desktop solo admite Windows y Linux en esta versión.")
 
 

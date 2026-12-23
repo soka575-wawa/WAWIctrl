@@ -81,6 +81,11 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Wno-missing-field-initializers -Isource tests/test_touch_layout.c source/touch_layout.c -lm -o /tmp/test_touch_layout
           /tmp/test_touch_layout
+      - name: Test independent joystick threshold actions
+        working-directory: WAWIctrl-source/3ds
+        run: |
+          cc -std=c11 -Wall -Wextra -Isource tests/test_stick_actions.c source/stick_actions.c -lm -o /tmp/test_stick_actions
+          /tmp/test_stick_actions
       - name: Check Python diagnostic tools
         working-directory: WAWIctrl-source/3ds
         run: python3 -m py_compile tools/udp_receiver.py tests/test_udp_receiver.py

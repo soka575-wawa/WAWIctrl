@@ -36,7 +36,9 @@ TEXT = {
         "connected": "3DS CONECTADA · DATOS ENTRANTES",
         "stopped": "RECEPTOR DETENIDO", "recovering": "RECUPERANDO SOCKET UDP",
         "port": "Puerto UDP", "mode": "Modo de salida", "gamepad": "Mando virtual",
-        "keyboard": "Teclado", "status": "Estado de conexión",
+        "keyboard": "Teclado", "controller_type": "Tipo de mando",
+        "controller_playstation": "PlayStation (DualShock 4)", "controller_xbox": "Xbox 360",
+        "status": "Estado de conexión",
         "packets": "Paquetes válidos", "rate": "Paquetes/s", "interval": "Intervalo medio",
         "loss": "Pérdida estimada", "sender": "Origen de entrada",
         "not_received": "Ningún paquete recibido", "latest": "Último estado recibido",
@@ -130,7 +132,9 @@ TEXT = {
         "connected": "3DS CONNECTED · INPUT RECEIVING",
         "stopped": "RECEIVER STOPPED", "recovering": "RECOVERING UDP SOCKET",
         "port": "UDP port", "mode": "Output mode", "gamepad": "Virtual gamepad",
-        "keyboard": "Keyboard", "status": "Connection status",
+        "keyboard": "Keyboard", "controller_type": "Controller type",
+        "controller_playstation": "PlayStation (DualShock 4)", "controller_xbox": "Xbox 360",
+        "status": "Connection status",
         "packets": "Valid packets", "rate": "Packets/s", "interval": "Average interval",
         "loss": "Estimated loss", "sender": "Input source",
         "not_received": "No packet received", "latest": "Latest received state",
@@ -624,6 +628,21 @@ class MainWindow(QMainWindow):
         self.mode_form_label = QLabel(tr(self.data["language"], "mode"))
         form.addRow(self.mode_form_label, self.mode_combo)
 
+        self.gamepad_type_combo = QComboBox()
+        self.gamepad_type_combo.addItem(
+            tr(self.data["language"], "controller_playstation"), "playstation"
+        )
+        self.gamepad_type_combo.addItem(
+            tr(self.data["language"], "controller_xbox"), "xbox360"
+        )
+        self.gamepad_type_combo.setCurrentIndex(
+            0 if self.data["gamepad_type"] == "playstation" else 1
+        )
+        self.gamepad_type_combo.setEnabled(self.data["mode"] == "gamepad")
+        self.gamepad_type_combo.currentIndexChanged.connect(self._controller_type_changed)
+        self.gamepad_type_form_label = QLabel(tr(self.data["language"], "controller_type"))
+        form.addRow(self.gamepad_type_form_label, self.gamepad_type_combo)
+
         self.tutorial_button = QPushButton(tr(self.data["language"], "tutorial"))
         self.tutorial_button.clicked.connect(lambda: self._show_tutorial(first_run=False))
         self.additional_tutorial_button = QPushButton(tr(self.data["language"], "more_guides"))
@@ -969,6 +988,7 @@ class MainWindow(QMainWindow):
         self.language_form_label.setText(tr(language, "language"))
         self.theme_form_label.setText(tr(language, "theme"))
         self.mode_form_label.setText(tr(language, "mode"))
+        self.gamepad_type_form_label.setText(tr(language, "controller_type"))
         self.tutorial_button.setText(tr(language, "tutorial"))
         self.additional_tutorial_button.setText(tr(language, "more_guides"))
         self.deadzone_form_label.setText(tr(language, "deadzone"))
@@ -981,6 +1001,14 @@ class MainWindow(QMainWindow):
         self.mode_combo.setItemText(0, tr(language, "gamepad"))
         self.mode_combo.setItemText(1, tr(language, "keyboard"))
         self.mode_combo.blockSignals(False)
+        self.gamepad_type_combo.blockSignals(True)
+        self.gamepad_type_combo.setItemText(0, tr(language, "controller_playstation"))
+        self.gamepad_type_combo.setItemText(1, tr(language, "controller_xbox"))
+        self.gamepad_type_combo.setCurrentIndex(
+            0 if self.data["gamepad_type"] == "playstation" else 1
+        )
+        self.gamepad_type_combo.setEnabled(self.data["mode"] == "gamepad")
+        self.gamepad_type_combo.blockSignals(False)
         for index, (es_name, en_name) in enumerate(self._palette_names.values()):
             self.theme_combo.setItemText(index, es_name if language == "es" else en_name)
         self.theme_combo.blockSignals(True)
@@ -1153,8 +1181,15 @@ class MainWindow(QMainWindow):
 
     def _mode_changed(self) -> None:
         self.data["mode"] = self.mode_combo.currentData()
+        self.gamepad_type_combo.setEnabled(self.data["mode"] == "gamepad")
         self.store.save()
         self.diagnostics.set_mode(self.data["mode"])
+        self._refresh_backend()
+        self.backend_status.setText(self.diagnostics.snapshot()["backend_status"])
+
+    def _controller_type_changed(self) -> None:
+        self.data["gamepad_type"] = self.gamepad_type_combo.currentData()
+        self.store.save()
         self._refresh_backend()
         self.backend_status.setText(self.diagnostics.snapshot()["backend_status"])
 
@@ -1215,7 +1250,7 @@ class MainWindow(QMainWindow):
                 return
             try:
                 if self.data["mode"] == "gamepad":
-                    self._backend = create_gamepad_backend(self.data["deadzone"], self.data["sensitivity"], self.data["right_deadzone"], self.data["right_sensitivity"])
+                    self._backend = create_gamepad_backend(self.data["deadzone"], self.data["sensitivity"], self.data["right_deadzone"], self.data["right_sensitivity"], self.data["gamepad_type"])
                 else:
                     self._backend = KeyboardBackend(self.data["keyboard_mapping"], self.data["macro_mapping"])
                 try: self._mouse_backend = create_mouse_backend(self.data["touchpad_sensitivity"])
@@ -1223,8 +1258,10 @@ class MainWindow(QMainWindow):
                     self._mouse_backend = None
                     self.diagnostics.backend_error(f"Ratón virtual no disponible: {error}")
                 if self.data["mode"] == "gamepad":
-                    label = "DualShock 4 virtual + ratón" if sys.platform == "win32" else "uinput gamepad + ratón"
-                else: label = "Teclado virtual + ratón"
+                    controller_label = "Xbox 360" if self.data["gamepad_type"] == "xbox360" else "DualShock 4"
+                    label = f"{controller_label} virtual + ratón"
+                else:
+                    label = "Teclado virtual + ratón"
                 self.diagnostics.set_backend_status(f"{label} · listo")
                 self.diagnostics.event(f"Backend inicializado: {label}")
             except Exception as error:

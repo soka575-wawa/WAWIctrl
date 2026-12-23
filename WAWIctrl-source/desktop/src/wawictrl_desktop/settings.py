@@ -56,6 +56,7 @@ def defaults() -> dict[str, Any]:
         "theme": "Violeta",
         "port": 4950,
         "mode": "gamepad",
+        "gamepad_type": "playstation",
         "autostart": True,
         "tutorial_completed": False,
         "deadzone": 8,
@@ -118,6 +119,8 @@ class SettingsStore:
                 base["touchpad_sensitivity"] = min(400, max(25, int(base["touchpad_sensitivity"])))
                 if base["mode"] not in ("gamepad", "keyboard"):
                     base["mode"] = "gamepad"
+                if base["gamepad_type"] not in ("playstation", "xbox360"):
+                    base["gamepad_type"] = "playstation"
                 self.data = base
             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                 self.data = defaults()

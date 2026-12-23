@@ -84,7 +84,7 @@ class LinuxGamepadBackendTests(unittest.TestCase):
         ))
         calls = self.backend.pad.calls
         self.assertIn(("press_special_button", {"special_button": 1}), calls)
-        self.assertIn(("left_trigger", {"value": 255}), calls)
+        self.assertIn(("left_trigger", {"value": 0}), calls)
         self.assertIn(("right_trigger", {"value": 124}), calls)
         self.assertIn(("press_button", {"button": self.buttons.DS4_BUTTON_TRIGGER_LEFT}), calls)
         self.assertNotIn(("press_button", {"button": self.buttons.DS4_BUTTON_TRIGGER_RIGHT}), calls)
@@ -151,6 +151,38 @@ class FakeDS4Pad(FakeXboxPad):
 
 
 class WindowsGamepadBackendTests(unittest.TestCase):
+    def test_windows_xbox360_profile_maps_controls_and_binary_triggers(self):
+        names = (
+            "XUSB_GAMEPAD_A XUSB_GAMEPAD_B XUSB_GAMEPAD_X XUSB_GAMEPAD_Y "
+            "XUSB_GAMEPAD_LEFT_SHOULDER XUSB_GAMEPAD_RIGHT_SHOULDER "
+            "XUSB_GAMEPAD_START XUSB_GAMEPAD_BACK XUSB_GAMEPAD_DPAD_UP "
+            "XUSB_GAMEPAD_DPAD_DOWN XUSB_GAMEPAD_DPAD_LEFT XUSB_GAMEPAD_DPAD_RIGHT "
+            "XUSB_GAMEPAD_LEFT_THUMB XUSB_GAMEPAD_RIGHT_THUMB XUSB_GAMEPAD_GUIDE"
+        ).split()
+        xusb = types.SimpleNamespace(**{name: index + 1 for index, name in enumerate(names)})
+        fake = types.SimpleNamespace(XUSB_BUTTON=xusb, VX360Gamepad=FakeXboxPad)
+        with patch.dict(sys.modules, {"vgamepad": fake}):
+            backend = WindowsGamepadBackend(
+                deadzone=0, sensitivity=100, right_deadzone=0, right_sensitivity=100,
+                gamepad_type="xbox360",
+            )
+            backend.apply(packet(
+                left_trigger_digital=True, left_trigger_pressed=True,
+                right_trigger=124, buttons=(1 << 0) | (1 << 8) | (1 << 18),
+            ))
+            calls = backend.pad.calls
+            self.assertIn(("press_button", {"button": xusb.XUSB_GAMEPAD_A}), calls)
+            self.assertIn(("press_button", {"button": xusb.XUSB_GAMEPAD_DPAD_UP}), calls)
+            self.assertIn(("press_button", {"button": xusb.XUSB_GAMEPAD_GUIDE}), calls)
+            self.assertIn(("left_trigger", {"value": 255}), calls)
+            self.assertIn(("right_trigger", {"value": 124}), calls)
+
+            backend.pad.calls.clear()
+            backend.apply(packet(left_trigger=91, right_trigger_digital=True, right_trigger_pressed=False))
+            self.assertIn(("left_trigger", {"value": 91}), backend.pad.calls)
+            self.assertIn(("right_trigger", {"value": 0}), backend.pad.calls)
+            backend.close()
+
     def test_windows_ds4_maps_normal_controls(self):
         button_names = (
             "DS4_BUTTON_CROSS DS4_BUTTON_CIRCLE DS4_BUTTON_SQUARE DS4_BUTTON_TRIANGLE "
@@ -180,7 +212,7 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             self.assertAlmostEqual(normalize_axis(78, 0, 150), right["y_value_float"])
             self.assertIn(("press_special_button", {"special_button": 1}), calls)
             self.assertIn(("directional_pad", {"direction": 1}), calls)
-            self.assertIn(("left_trigger", {"value": 255}), calls)
+            self.assertIn(("left_trigger", {"value": 0}), calls)
             self.assertIn(("right_trigger", {"value": 124}), calls)
             self.assertIn(("press_button", {"button": buttons.DS4_BUTTON_TRIGGER_LEFT}), calls)
             self.assertNotIn(("press_button", {"button": buttons.DS4_BUTTON_TRIGGER_RIGHT}), calls)

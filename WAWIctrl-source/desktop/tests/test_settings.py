@@ -12,6 +12,17 @@ class SettingsStoreTests(unittest.TestCase):
         with patch("wawictrl_desktop.settings.config_directory", return_value=Path(directory)):
             return SettingsStore()
 
+    def test_controller_type_is_persisted_and_invalid_values_fall_back(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            path.write_text(json.dumps({"gamepad_type": "xbox360"}), encoding="utf-8")
+            store = self._store_in(directory)
+            self.assertEqual(store.data["gamepad_type"], "xbox360")
+            store.save()
+            path.write_text(json.dumps({"gamepad_type": "switch_pro"}), encoding="utf-8")
+            reloaded = self._store_in(directory)
+            self.assertEqual(reloaded.data["gamepad_type"], "playstation")
+
     def test_non_object_json_recovers_to_defaults(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"
