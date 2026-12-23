@@ -234,10 +234,12 @@ class HidReportEncoderTest {
 
         val accelReport = HidReportEncoder.encodeSensors(accelOnly)
         val gyroReport = HidReportEncoder.encodeSensors(gyroOnly)
-        assertEquals(120, (accelReport[0][3].toInt() or (accelReport[0][4].toInt() shl 8)).toShort().toInt())
-        assertEquals(0, (accelReport[1][3].toInt() or (accelReport[1][4].toInt() shl 8)).toShort().toInt())
-        assertEquals(0, (gyroReport[0][3].toInt() or (gyroReport[0][4].toInt() shl 8)).toShort().toInt())
-        assertEquals(900, (gyroReport[1][3].toInt() or (gyroReport[1][4].toInt() shl 8)).toShort().toInt())
+        fun axisX(report: ByteArray): Int =
+            ((report[3].toInt() and 0xFF) or ((report[4].toInt() and 0xFF) shl 8)).toShort().toInt()
+        assertEquals(120, axisX(accelReport[0]))
+        assertEquals(0, axisX(accelReport[1]))
+        assertEquals(0, axisX(gyroReport[0]))
+        assertEquals(900, axisX(gyroReport[1]))
     }
 
     @Test
