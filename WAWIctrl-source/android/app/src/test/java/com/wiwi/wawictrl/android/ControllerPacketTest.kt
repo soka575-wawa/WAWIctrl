@@ -97,6 +97,44 @@ class ControllerPacketTest {
     }
 
     @Test
+    fun decodesV3MotionTouchpadAndIndependentInputSources() {
+        val bytes = ByteBuffer.allocate(ControllerPacket.SIZE_V3).order(ByteOrder.BIG_ENDIAN)
+            .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
+            .put(3.toByte()).put(0x1F.toByte()).putShort(9.toShort()).putInt(0x3001)
+            .putShort((-12).toShort()).putShort(34.toShort()).putShort(200.toShort()).putShort(100.toShort())
+            .putShort((-56).toShort()).putShort(78.toShort()).put(123.toByte()).put(234.toByte())
+            .put(0x0F.toByte()).put(0x07.toByte()).putShort((-11).toShort()).putShort(22.toShort())
+            .putShort(100.toShort()).putShort((-200).toShort()).putShort(300.toShort())
+            .putShort((-400).toShort()).putShort(500.toShort()).putShort((-600).toShort()).array()
+        val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))
+        assertEquals(3, packet.protocolVersion)
+        assertEquals(true, packet.gyroActive)
+        assertEquals(true, packet.accelActive)
+        assertEquals(true, packet.physicalEnabled)
+        assertEquals(true, packet.touchscreenEnabled)
+        assertEquals(true, packet.touchpadContact)
+        assertEquals(true, packet.mouseLeftClick)
+        assertEquals(true, packet.mouseRightClick)
+        assertEquals(-11, packet.mouseDx)
+        assertEquals(22, packet.mouseDy)
+        assertEquals(100, packet.gyroX)
+        assertEquals(-200, packet.gyroY)
+        assertEquals(300, packet.gyroZ)
+        assertEquals(-400, packet.accelX)
+        assertEquals(500, packet.accelY)
+        assertEquals(-600, packet.accelZ)
+    }
+
+    @Test
+    fun v3SourceFlagsDisableMotionWhileKeepingOtherSourcesEnabled() {
+        val bytes = validV3Packet().also { it[26] = 0x0C }
+        val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))
+        assertEquals(false, packet.gyroActive)
+        assertEquals(false, packet.accelActive)
+        assertEquals(true, packet.physicalEnabled)
+        assertEquals(true, packet.touchscreenEnabled)
+    }
+    @Test
     fun semanticControllerStateIgnoresSequenceButDetectsInputChanges() {
         val first = requireNotNull(ControllerPacket.decode(validV2Packet(), ControllerPacket.SIZE_V2))
         val keepalive = requireNotNull(ControllerPacket.decode(
@@ -140,6 +178,14 @@ class ControllerPacketTest {
         .put(1.toByte()).put(0.toByte()).putShort(0).putInt(0).putShort(0).putShort(0).putShort(0).putShort(0)
         .array()
 
+    private fun validV3Packet(): ByteArray = ByteBuffer.allocate(ControllerPacket.SIZE_V3)
+        .order(ByteOrder.BIG_ENDIAN)
+        .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
+        .put(3.toByte()).put(0.toByte()).putShort(0).putInt(0)
+        .putShort(0).putShort(0).putShort(0).putShort(0)
+        .putShort(0).putShort(0).put(0).put(0).put(0x0F.toByte()).put(0.toByte())
+        .putShort(0).putShort(0)
+        .putShort(0).putShort(0).putShort(0).putShort(0).putShort(0).putShort(0).array()
     private fun validV2Packet(): ByteArray = ByteBuffer.allocate(ControllerPacket.SIZE_V2)
         .order(ByteOrder.BIG_ENDIAN)
         .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
