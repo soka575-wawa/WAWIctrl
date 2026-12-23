@@ -108,7 +108,8 @@ class HidDeviceProtocolTest {
         assertTrue(sensors.contains("0xa,0x1,0x2")) // Sensor State property.
         assertTrue(sensors.contains("0xa,0x3,0x3")) // Sensor Status property.
         assertTrue(sensors.contains("0xa,0xf,0x3")) // Standard Change Sensitivity Absolute property.
-        assertTrue(sensors.contains("0x66,0x1,0x10,0x55,0xd")) // Seconds with -3 exponent: milliseconds.
+        assertEquals(2, Regex("0x65,0x19,0x55,0x0,0xb1,0x2").findAll(sensors).count()) // Report interval is milliseconds for both sensors.
+        assertTrue(!sensors.contains("0x66,0x1,0x10,0x55,0xd")) // No invalid seconds/meters unit encoding.
         assertTrue(sensors.contains("0x65,0x0,0x55,0x0")) // Raw sensor counts reset to unitless before input axes.
         assertTrue(!sensors.contains("0x55,0xe,0x81,0x2")) // Raw axes are not assigned a physical scale.
         assertTrue(!sensors.contains("0x66,0x14,0xf0")) // Raw gyro samples are not degrees/second.
