@@ -411,8 +411,16 @@ void touch_layout_cancel_touchpad(TouchLayout *layout) {
     layout->touchpadCapturing = 0;
     layout->touchpadMoved = 0;
     layout->touchpadRightZone = 0;
+    layout->touchpadPendingClick = 0;
+    layout->touchpadDoubleClickRemaining = 0;
     layout->previousTouchControl = -1;
 }
+
+static void touchpad_emit_click(TouchLayoutInput *output, bool right) {
+    if (right) output->mouseRightClick = true;
+    else output->mouseLeftClick = true;
+}
+
 void touch_layout_apply(
     TouchLayout *layout,
     bool active,
@@ -483,15 +491,44 @@ void touch_layout_apply(
         const uint64_t duration = nowMs >= layout->touchpadStartMs
             ? nowMs - layout->touchpadStartMs : 0;
         if (!layout->touchpadMoved && duration <= 500u) {
-            if (layout->touchpadRightZone && (touchpad->mode & 2u)) {
-                output->mouseRightClick = true;
-            } else if (!layout->touchpadRightZone && (touchpad->mode & 1u)) {
-                output->mouseLeftClick = true;
+            const bool right = layout->touchpadRightZone != 0;
+            const bool enabled = right ? (touchpad->mode & 2u) != 0
+                                       : (touchpad->mode & 1u) != 0;
+            if (enabled) {
+                if (layout->touchpadPendingClick &&
+                    layout->touchpadPendingRight == (uint8_t)right &&
+                    nowMs <= layout->touchpadPendingClickDeadlineMs) {
+                    /* Two taps within the window become two distinct click pulses. */
+                    layout->touchpadPendingClick = 0;
+                    layout->touchpadDoubleClickRemaining = 2;
+                    layout->touchpadDoubleClickRight = (uint8_t)right;
+                    layout->touchpadNextClickPulseMs = nowMs;
+                } else {
+                    if (layout->touchpadPendingClick) {
+                        touchpad_emit_click(output, layout->touchpadPendingRight != 0);
+                        layout->touchpadPendingClick = 0;
+                    }
+                    layout->touchpadPendingClick = 1;
+                    layout->touchpadPendingRight = (uint8_t)right;
+                    layout->touchpadPendingClickDeadlineMs = nowMs + 240u;
+                }
             }
         }
         layout->touchpadCapturing = 0;
         layout->touchpadMoved = 0;
         layout->touchpadRightZone = 0;
+    }
+
+    if (layout->touchpadDoubleClickRemaining &&
+        nowMs >= layout->touchpadNextClickPulseMs) {
+        touchpad_emit_click(output, layout->touchpadDoubleClickRight != 0);
+        --layout->touchpadDoubleClickRemaining;
+        layout->touchpadNextClickPulseMs = nowMs + 50u;
+    }
+    if (layout->touchpadPendingClick &&
+        nowMs >= layout->touchpadPendingClickDeadlineMs) {
+        touchpad_emit_click(output, layout->touchpadPendingRight != 0);
+        layout->touchpadPendingClick = 0;
     }
 
     if (touchedControl != layout->previousTouchControl && touchedControl >= 0) {
@@ -500,6 +537,7 @@ void touch_layout_apply(
             (pressed->id == TOUCH_CONTROL_L2 || pressed->id == TOUCH_CONTROL_R2) &&
             pressed->mode == TOUCH_TRIGGER_DIGITAL;
         const bool canLatch = pressed->id != TOUCH_CONTROL_RIGHT_STICK &&
+            pressed->id != TOUCH_CONTROL_TOUCHPAD &&
             (pressed->id != TOUCH_CONTROL_L2 && pressed->id != TOUCH_CONTROL_R2
                 ? true : digitalTrigger);
         if (pressed->hold && canLatch) {
@@ -515,6 +553,7 @@ void touch_layout_apply(
             (control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2) &&
             control->mode == TOUCH_TRIGGER_DIGITAL;
         const bool canLatch = control->id != TOUCH_CONTROL_RIGHT_STICK &&
+            control->id != TOUCH_CONTROL_TOUCHPAD &&
             (control->id != TOUCH_CONTROL_L2 && control->id != TOUCH_CONTROL_R2
                 ? true : digitalTrigger);
         const bool latchEnabled = control->hold && canLatch;
