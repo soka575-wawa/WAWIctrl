@@ -176,6 +176,7 @@ class UdpReceiverTests(unittest.TestCase):
         self.assertIn("Out-of-order sequences: 1", report)
         self.assertIn("Estimated missing sequence numbers: 2 (50.0%)", report)
         self.assertIn("Protocol version: 5", report)
+        self.assertIn("Protocol versions: v1=0, v2=0, v4=0, v5=2", report)
         self.assertIn("New 3DS C-stick: -31,42", report)
         self.assertIn("New 3DS ZL/ZR: True/False", report)
         self.assertIn("Touchpad: contact=True", report)
