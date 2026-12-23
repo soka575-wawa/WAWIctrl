@@ -17,7 +17,7 @@ class ReceiverDiagnosticsTests(unittest.TestCase):
         diagnostics = Diagnostics()
         start = time.monotonic()
         diagnostics.started_at = start - 2.0
-        diagnostics.receiver_started(4950, "0.0.0.0")
+        diagnostics.receiver_started(4950, "192.168.1.24")
         diagnostics.receiver_listening()
         packet = ControllerPacket(
             sequence=65_534,
@@ -66,12 +66,15 @@ class ReceiverDiagnosticsTests(unittest.TestCase):
         self.assertEqual(1, snapshot["invalid_packets"])
         self.assertEqual(1, snapshot["duplicate_sequences"])
         self.assertEqual(1, snapshot["out_of_order_sequences"])
+        self.assertEqual(2, snapshot["stale_packets"])
         self.assertEqual(2, snapshot["lost_packets"])
         self.assertAlmostEqual(50.0, snapshot["loss_percent"])
 
         report = diagnostics.report()
         self.assertIn("Python runtime:", report)
         self.assertIn("Machine architecture:", report)
+        self.assertIn("UDP bind scope: specific local IPv4 interface (address redacted)", report)
+        self.assertNotIn("192.168.1.24", report)
         self.assertIn("UDP datagrams received: 5", report)
         self.assertIn("ACK packets sent: 2", report)
         self.assertIn("ACK send errors: 1", report)
