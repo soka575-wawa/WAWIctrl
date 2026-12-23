@@ -11,7 +11,7 @@ internal class RelativeMotionScaler {
 
     @Synchronized
     fun scale(dx: Int, dy: Int, sensitivityPercent: Int): Pair<Int, Int> {
-        val sensitivity = sensitivityPercent.coerceIn(25, 300)
+        val sensitivity = sensitivityPercent.coerceIn(25, 400)
         if (sensitivity != lastSensitivityPercent) {
             remainderX = 0
             remainderY = 0

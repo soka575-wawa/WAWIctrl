@@ -16,7 +16,8 @@ class RelativeMotionScalerTest {
     fun scalesBothAxesAndClampsSensitivity() {
         val scaler = RelativeMotionScaler()
         assertEquals(14 to -18, scaler.scale(7, -9, 200))
-        assertEquals(21 to 27, scaler.scale(7, 9, 400))
+        assertEquals(28 to 36, scaler.scale(7, 9, 400))
+        assertEquals(28 to 36, scaler.scale(7, 9, 500))
     }
 
     @Test
