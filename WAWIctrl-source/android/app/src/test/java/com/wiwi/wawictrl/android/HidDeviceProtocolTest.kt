@@ -14,6 +14,7 @@ class HidDeviceProtocolTest {
         assertTrue(gamepad.contains("0x18d1"))
         assertTrue(gamepad.contains("0x3d01"))
         assertTrue(gamepad.contains("0x5,0x1")) // Generic Desktop
+        assertTrue(gamepad.contains("0x85,0x1")) // Gamepad report ID
         assertTrue(gamepad.contains("0x9,0xe")) // L3
         assertTrue(gamepad.contains("0x9,0xf")) // R3
         assertTrue(gamepad.contains("0x9,0x32")) // Right stick X (Z)
@@ -21,8 +22,8 @@ class HidDeviceProtocolTest {
         assertTrue(gamepad.contains("0x5,0x2")) // Simulation Controls
         assertTrue(gamepad.contains("0xa,0xc5,0x0")) // Left trigger
         assertTrue(gamepad.contains("0xa,0xc4,0x0")) // Right trigger
-        assertEquals(false, gamepad.contains("0x9,0x33")) // Sensor axes are not disguised as gamepad axes.
-        assertEquals(HidDeviceProtocol.REPORT_SIZE, 9)
+        assertEquals(false, gamepad.contains("0x9,0x33")) // Sensors are not disguised as gamepad axes.
+        assertEquals(10, HidDeviceProtocol.REPORT_SIZE)
 
         val sensors = HidDeviceProtocol.sensorRegistrationCommand()
         assertTrue(sensors.contains("WAWIctrl Motion Sensors"))
@@ -30,8 +31,10 @@ class HidDeviceProtocolTest {
         assertTrue(sensors.contains("0x5,0x20,0x9,0x1,0xa1,0x1")) // Sensor Collection Application
         assertTrue(sensors.contains("0x9,0x73")) // Accelerometer 3D
         assertTrue(sensors.contains("0x9,0x76")) // Gyrometer 3D
+        assertTrue(sensors.contains("0x85,0x1")) // Accelerometer report ID
+        assertTrue(sensors.contains("0x85,0x2")) // Gyrometer report ID
         assertTrue(sensors.contains("feature_reports"))
-        assertTrue(sensors.contains("[2,1,16,0,2,1,16,0]"))
+        assertTrue(sensors.contains("[1,2,2,1,16,0,0,0]"))
 
         val mouse = HidDeviceProtocol.mouseRegistrationCommand()
         assertTrue(mouse.contains("WAWIctrl Mouse"))
@@ -40,12 +43,12 @@ class HidDeviceProtocolTest {
 
     @Test
     fun reportCommandRoutesEachHidReportAndSerializesUnsignedValues() {
-        val gamepadReport = byteArrayOf(0, -1, -128, 127, -2, 1, 2, 3, -1)
+        val gamepadReport = byteArrayOf(1, 0, -1, -128, 127, -2, 1, 2, 3, -1)
         assertEquals(
-            """{"id":1,"command":"report","report":[0,255,128,127,254,1,2,3,255]}""",
+            """{"id":1,"command":"report","report":[1,0,255,128,127,254,1,2,3,255]}""",
             HidDeviceProtocol.reportCommand(gamepadReport)
         )
-        assertTrue(HidDeviceProtocol.reportCommand(ByteArray(12)).startsWith("{\"id\":3,\"command\":\"report\""))
+        assertTrue(HidDeviceProtocol.reportCommand(ByteArray(9)).startsWith("{\"id\":3,\"command\":\"report\""))
         assertTrue(HidDeviceProtocol.reportCommand(ByteArray(3)).startsWith("{\"id\":2,\"command\":\"report\""))
     }
 
