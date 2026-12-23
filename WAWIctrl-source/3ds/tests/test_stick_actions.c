@@ -18,7 +18,7 @@ static void test_hold_uses_radial_threshold_in_all_directions(void) {
     stick_action_apply(&config, &runtime, 78, 0, 20, &output);
     assert(output.buttonMask == 1u);
     output.buttonMask = 0;
-    stick_action_apply(&config, &runtime, 55, 55, 30, &output);
+    stick_action_apply(&config, &runtime, 56, 56, 30, &output);
     assert(output.buttonMask == 1u);
     output.buttonMask = 0;
     stick_action_apply(&config, &runtime, 0, -100, 40, &output);

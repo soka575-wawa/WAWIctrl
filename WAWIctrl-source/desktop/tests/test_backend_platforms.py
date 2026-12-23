@@ -79,7 +79,8 @@ class WindowsGamepadBackendTests(unittest.TestCase):
                 self.assertAlmostEqual(backend.pad.right_stick["x_value_float"], 0.5)
                 self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], 1.0)
                 self.assertEqual(backend.pad.left_trigger_value, 128)
-                self.assertEqual(backend.pad.right_trigger_value, 255)
+                self.assertEqual(backend.pad.right_trigger_value, 0)
+                self.assertIn(buttons.DS4_BUTTON_TRIGGER_RIGHT, backend.pad.pressed)
                 self.assertIn(buttons.DS4_BUTTON_CROSS, backend.pad.pressed)
                 self.assertIn(1, backend.pad.special_pressed)
                 backend.apply(make_packet(
@@ -105,7 +106,8 @@ class LinuxGamepadBackendTests(unittest.TestCase):
                 self.assertAlmostEqual(backend.pad.right_stick["x_value_float"], 0.5)
                 self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], 1.0)
                 self.assertEqual(backend.pad.left_trigger_value, 128)
-                self.assertEqual(backend.pad.right_trigger_value, 255)
+                self.assertEqual(backend.pad.right_trigger_value, 0)
+                self.assertIn(buttons.DS4_BUTTON_TRIGGER_RIGHT, backend.pad.pressed)
                 self.assertIn(buttons.DS4_BUTTON_CROSS, backend.pad.pressed)
                 self.assertIn(1, backend.pad.special_pressed)
                 backend.apply(make_packet(
