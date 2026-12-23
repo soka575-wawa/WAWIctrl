@@ -139,7 +139,7 @@ class UdpReceiverTests(unittest.TestCase):
         self.assertEqual("wrong_size_v5", udp_receiver.invalid_datagram_reason(valid_v5[:-1]))
 
     def test_diagnostics_tracks_ack_loss_wrap_stale_state_and_v5_inputs(self):
-        diagnostics = udp_receiver.ReceiverDiagnostics(4950)
+        diagnostics = udp_receiver.ReceiverDiagnostics(4950, "192.0.2.11")
         start = time.monotonic()
         diagnostics.started_at = start - 2.0
         diagnostics.record_socket_listening()
@@ -183,6 +183,8 @@ class UdpReceiverTests(unittest.TestCase):
         self.assertIn("Connected (valid packet within 1.8s): True", report)
         self.assertNotIn("192.0.2.10", report)
         self.assertNotIn("40000", report)
+        self.assertIn("UDP bind scope: specific local IPv4 interface (address redacted)", report)
+        self.assertNotIn("192.0.2.11", report)
         self.assertIn("RTT: unavailable", report)
 
 
