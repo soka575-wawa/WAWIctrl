@@ -38,15 +38,13 @@ internal class ShizukuRemoteProcessHidController {
 
         val writer = BufferedWriter(OutputStreamWriter(process.outputStream, StandardCharsets.UTF_8))
         hidWriter = writer
-        startOutputReader(process.inputStream, "3DS-HID-Remote-Stdout", writer)
+        startOutputReader(process.inputStream, "3DS-HID-Remote-Stdout")
         startOutputReader(process.errorStream, "3DS-HID-Remote-Stderr")
 
         synchronized(writer) {
             writer.write(HidDeviceProtocol.registrationCommand())
             writer.newLine()
             writer.write(HidDeviceProtocol.mouseRegistrationCommand())
-            writer.newLine()
-            writer.write(HidDeviceProtocol.sensorRegistrationCommand())
             writer.newLine()
             writer.flush()
         }
@@ -102,18 +100,13 @@ internal class ShizukuRemoteProcessHidController {
         }
     }
 
-    private fun startOutputReader(
-        stream: InputStream,
-        threadName: String,
-        writer: BufferedWriter? = null
-    ) {
+    private fun startOutputReader(stream: InputStream, threadName: String) {
         Thread({
             try {
                 InputStreamReader(stream, StandardCharsets.UTF_8).use { reader ->
                     HidOutputStreamParser.consume(reader) { message ->
                         if (message.isNotBlank()) {
                             lastOutput.set(message.take(300))
-                            if (writer != null) handleHidOutputLine(message, writer)
                         }
                     }
                 }
@@ -123,17 +116,6 @@ internal class ShizukuRemoteProcessHidController {
         }, threadName).apply {
             isDaemon = true
             start()
-        }
-    }
-
-    private fun handleHidOutputLine(line: String, writer: BufferedWriter) {
-        val replies = HidDeviceProtocol.setReportCommandsForOutputEvent(line) ?: return
-        synchronized(writer) {
-            replies.forEach { reply ->
-                writer.write(reply)
-                writer.newLine()
-            }
-            writer.flush()
         }
     }
 

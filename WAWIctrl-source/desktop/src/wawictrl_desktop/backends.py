@@ -22,7 +22,7 @@ def normalize_axis(raw: int, deadzone_percent: int = 8, sensitivity_percent: int
 
 def _scale_relative_axis(value: int, sensitivity: int, remainder: int) -> tuple[int, int]:
     """Scale one relative mouse axis and retain fractional movement."""
-    factor = max(25, min(300, int(sensitivity)))
+    factor = max(25, min(400, int(sensitivity)))
     total = int(value) * factor + int(remainder)
     scaled = total // 100 if total >= 0 else -((-total) // 100)
     return scaled, total - scaled * 100
@@ -39,14 +39,14 @@ def _digital_trigger(packet: ControllerPacket, left: bool) -> int:
 
 
 class WindowsGamepadBackend:
-    """DualShock 4 virtual controller exposing its extended motion report."""
+    """DualShock 4 virtual gamepad controller."""
 
     def __init__(self, deadzone: int = 8, sensitivity: int = 100, right_deadzone: int = 8, right_sensitivity: int = 100) -> None:
         try:
             import vgamepad as vg
         except ImportError as error:
             if sys.platform.startswith("linux"):
-                message = "Falta vgamepad>=0.2 y libevdev para crear el mando DS4 y su dispositivo de sensores."
+                message = "Falta vgamepad>=0.2 para crear el mando DS4."
             else:
                 message = "Falta vgamepad 0.2 o posterior para el mando DS4 virtual."
             raise RuntimeError(message) from error
@@ -121,12 +121,6 @@ class WindowsGamepadBackend:
             self._trigger_pressed[side] = pressed_trigger
         self.pad.left_trigger(value=_digital_trigger(packet, left=True))
         self.pad.right_trigger(value=_digital_trigger(packet, left=False))
-        self.pad.gyroscope(x_value=packet.gyro_x if packet.gyro_active else 0,
-                          y_value=packet.gyro_y if packet.gyro_active else 0,
-                          z_value=packet.gyro_z if packet.gyro_active else 0)
-        self.pad.accelerometer(x_value=packet.accel_x if packet.accel_active else 0,
-                               y_value=packet.accel_y if packet.accel_active else 0,
-                               z_value=packet.accel_z if packet.accel_active else 0)
         self.pad.update()
 
     def release_all(self) -> None:
@@ -140,13 +134,7 @@ class WindowsGamepadBackend:
             self.release_all(); self._closed = True
 
 class LinuxGamepadBackend(WindowsGamepadBackend):
-    """DualShock 4 uinput controller with separate Linux motion-sensor device.
-
-    vgamepad 0.2+ creates the standard DS4 gamepad, motion-sensor and touchpad
-    evdev devices. In particular, gyro/accelerometer are no longer disguised as
-    extra joystick axes on the gamepad; they are published through the dedicated
-    Motion Sensors input device with calibration and timestamps.
-    """
+    """Linux uinput virtual gamepad backend."""
 
     def __init__(self, deadzone: int = 8, sensitivity: int = 100,
                  right_deadzone: int = 8, right_sensitivity: int = 100) -> None:
@@ -158,7 +146,7 @@ class DesktopMouseBackend:
 
     def __init__(self, sensitivity: int = 100) -> None:
         self._closed = False
-        self.sensitivity = max(25, min(300, int(sensitivity)))
+        self.sensitivity = max(25, min(400, int(sensitivity)))
         self._motion_remainder_x = 0
         self._motion_remainder_y = 0
         if sys.platform == "win32":
@@ -184,7 +172,7 @@ class DesktopMouseBackend:
             raise RuntimeError("La salida de ratón solo está implementada para Windows y Linux.")
 
     def set_sensitivity(self, sensitivity: int) -> None:
-        value = max(25, min(300, int(sensitivity)))
+        value = max(25, min(400, int(sensitivity)))
         if value != self.sensitivity:
             self.sensitivity = value
             self._motion_remainder_x = 0

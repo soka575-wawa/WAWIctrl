@@ -13,13 +13,7 @@ internal data class ControllerInputState(
     val rightStickX: Int = 0,
     val rightStickY: Int = 0,
     val leftTrigger: Int = 0,
-    val rightTrigger: Int = 0,
-    val gyroX: Int = 0,
-    val gyroY: Int = 0,
-    val gyroZ: Int = 0,
-    val accelX: Int = 0,
-    val accelY: Int = 0,
-    val accelZ: Int = 0
+    val rightTrigger: Int = 0
 ) {
     companion object {
         fun fromPacket(
@@ -103,12 +97,6 @@ internal data class ControllerInputState(
                     isV2 -> packet.rightTriggerValue
                     else -> extended.rightTrigger
                 },
-                gyroX = if (packet.gyroActive) packet.gyroX else 0,
-                gyroY = if (packet.gyroActive) packet.gyroY else 0,
-                gyroZ = if (packet.gyroActive) packet.gyroZ else 0,
-                accelX = if (packet.accelActive) packet.accelX else 0,
-                accelY = if (packet.accelActive) packet.accelY else 0,
-                accelZ = if (packet.accelActive) packet.accelZ else 0
             )
         }
 

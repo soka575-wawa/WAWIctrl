@@ -31,7 +31,7 @@ object ControllerTuningStore {
             sensitivityPercent = prefs.getInt(SENSITIVITY_KEY, 100).coerceIn(50, 150),
             rightDeadzonePercent = prefs.getInt(RIGHT_DEADZONE_KEY, 8).coerceIn(0, 50),
             rightSensitivityPercent = prefs.getInt(RIGHT_SENSITIVITY_KEY, 100).coerceIn(50, 150),
-            touchpadSensitivityPercent = prefs.getInt(TOUCHPAD_SENSITIVITY_KEY, 100).coerceIn(25, 300)
+            touchpadSensitivityPercent = prefs.getInt(TOUCHPAD_SENSITIVITY_KEY, 100).coerceIn(25, 400)
         )
         current = settings
         return settings
@@ -43,7 +43,7 @@ object ControllerTuningStore {
             sensitivityPercent = settings.sensitivityPercent.coerceIn(50, 150),
             rightDeadzonePercent = settings.rightDeadzonePercent.coerceIn(0, 50),
             rightSensitivityPercent = settings.rightSensitivityPercent.coerceIn(50, 150),
-            touchpadSensitivityPercent = settings.touchpadSensitivityPercent.coerceIn(25, 300)
+            touchpadSensitivityPercent = settings.touchpadSensitivityPercent.coerceIn(25, 400)
         )
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putInt(DEADZONE_KEY, safe.deadzonePercent)

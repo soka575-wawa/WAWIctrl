@@ -42,7 +42,7 @@ class ControllerPacketTest {
         val wrongMagic = validPacket().also { it[0] = 'X'.code.toByte() }
         assertNull(ControllerPacket.decode(wrongMagic, wrongMagic.size))
 
-        val wrongVersion = validPacket().also { it[4] = 3 }
+        val wrongVersion = validPacket().also { it[4] = 5 }
         assertNull(ControllerPacket.decode(wrongVersion, wrongVersion.size))
     }
 
@@ -97,43 +97,48 @@ class ControllerPacketTest {
     }
 
     @Test
-    fun decodesV3MotionTouchpadAndIndependentInputSources() {
-        val bytes = ByteBuffer.allocate(ControllerPacket.SIZE_V3).order(ByteOrder.BIG_ENDIAN)
+    fun decodesV4TouchpadAndNew3dsInputSourceFlag() {
+        val bytes = ByteBuffer.allocate(ControllerPacket.SIZE_V4).order(ByteOrder.BIG_ENDIAN)
             .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
-            .put(3.toByte()).put(0x1F.toByte()).putShort(9.toShort()).putInt(0x3001)
+            .put(4.toByte()).put(0x1F.toByte()).putShort(9.toShort()).putInt(0x3001)
             .putShort((-12).toShort()).putShort(34.toShort()).putShort(200.toShort()).putShort(100.toShort())
             .putShort((-56).toShort()).putShort(78.toShort()).put(123.toByte()).put(234.toByte())
-            .put(0x0F.toByte()).put(0x07.toByte()).putShort((-11).toShort()).putShort(22.toShort())
-            .putShort(100.toShort()).putShort((-200).toShort()).putShort(300.toShort())
-            .putShort((-400).toShort()).putShort(500.toShort()).putShort((-600).toShort()).array()
+            .put(0x1C.toByte()).put(0x07.toByte()).putShort((-11).toShort()).putShort(22.toShort()).array()
         val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))
-        assertEquals(3, packet.protocolVersion)
-        assertEquals(true, packet.gyroActive)
-        assertEquals(true, packet.accelActive)
+        assertEquals(4, packet.protocolVersion)
         assertEquals(true, packet.physicalEnabled)
         assertEquals(true, packet.touchscreenEnabled)
+        assertEquals(true, packet.new3dsInputsEnabled)
         assertEquals(true, packet.touchpadContact)
         assertEquals(true, packet.mouseLeftClick)
         assertEquals(true, packet.mouseRightClick)
         assertEquals(-11, packet.mouseDx)
         assertEquals(22, packet.mouseDy)
-        assertEquals(100, packet.gyroX)
-        assertEquals(-200, packet.gyroY)
-        assertEquals(300, packet.gyroZ)
-        assertEquals(-400, packet.accelX)
-        assertEquals(500, packet.accelY)
-        assertEquals(-600, packet.accelZ)
+        assertEquals(-56, packet.rightStickX)
+        assertEquals(78, packet.rightStickY)
     }
 
     @Test
-    fun v3SourceFlagsDisableMotionWhileKeepingOtherSourcesEnabled() {
-        val bytes = validV3Packet().also { it[26] = 0x0C }
+    fun legacyV3PacketIsAcceptedAndItsObsoleteTailIsIgnored() {
+        val bytes = validV3Packet()
         val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))
-        assertEquals(false, packet.gyroActive)
-        assertEquals(false, packet.accelActive)
+        assertEquals(3, packet.protocolVersion)
         assertEquals(true, packet.physicalEnabled)
         assertEquals(true, packet.touchscreenEnabled)
+        assertEquals(false, packet.new3dsInputsEnabled)
+        assertEquals(0, packet.mouseDx)
+        assertEquals(0, packet.mouseDy)
     }
+
+    @Test
+    fun v4SourceFlagsCanDisableEachInputSource() {
+        val bytes = validV4Packet().also { it[26] = 0 }
+        val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))
+        assertEquals(false, packet.physicalEnabled)
+        assertEquals(false, packet.touchscreenEnabled)
+        assertEquals(false, packet.new3dsInputsEnabled)
+    }
+
     @Test
     fun semanticControllerStateIgnoresSequenceButDetectsInputChanges() {
         val first = requireNotNull(ControllerPacket.decode(validV2Packet(), ControllerPacket.SIZE_V2))
@@ -186,6 +191,14 @@ class ControllerPacketTest {
         .putShort(0).putShort(0).put(0).put(0).put(0x0F.toByte()).put(0.toByte())
         .putShort(0).putShort(0)
         .putShort(0).putShort(0).putShort(0).putShort(0).putShort(0).putShort(0).array()
+
+    private fun validV4Packet(): ByteArray = ByteBuffer.allocate(ControllerPacket.SIZE_V4)
+        .order(ByteOrder.BIG_ENDIAN)
+        .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
+        .put(4.toByte()).put(0.toByte()).putShort(0).putInt(0)
+        .putShort(0).putShort(0).putShort(0).putShort(0)
+        .putShort(0).putShort(0).put(0).put(0)
+        .put(0x1C.toByte()).put(0.toByte()).putShort(0).putShort(0).array()
 
     private fun validV2Packet(): ByteArray = ByteBuffer.allocate(ControllerPacket.SIZE_V2)
         .order(ByteOrder.BIG_ENDIAN)

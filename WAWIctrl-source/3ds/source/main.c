@@ -1,6 +1,7 @@
 #include <3ds.h>
 #include <3ds/env.h>
 #include <3ds/services/soc.h>
+#include <3ds/services/irrst.h>
 #include <3ds/services/gsplcd.h>
 #include <3ds/services/cfgu.h>
 #include <3ds/services/mcuhwc.h>
@@ -23,11 +24,10 @@
 
 #include "config.h"
 #include "touch_layout.h"
-#include "motion_input.h"
 
 #define SOC_ALIGN       0x1000
 #define SOC_BUFFER_SIZE 0x100000
-#define PACKET_SIZE     44
+#define PACKET_SIZE     32
 #define ACK_SIZE        8
 #define RECEIVER_TIMEOUT_MS 1500
 #define ACK_POLL_WINDOW_MS 80
@@ -47,7 +47,7 @@
 #define EDITOR_MODE_CONFIG_FILE CONFIG_DIR "/editor_mode.txt"
 #define PHYSICAL_REMAP_CONFIG_FILE CONFIG_DIR "/physical_remap.txt"
 #define INPUT_SOURCES_CONFIG_FILE CONFIG_DIR "/input_sources.txt"
-#define PHYSICAL_REMAP_COUNT 12
+#define PHYSICAL_REMAP_COUNT 14
 #define REMAP_TARGET_COUNT 21
 #define NETWORK_LOG_FILE CONFIG_DIR "/network.log"
 #define COMBO_KEY_MASK (KEY_A | KEY_B | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_START | KEY_SELECT | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT)
@@ -92,14 +92,10 @@ static bool tutorialMode = false;
 static bool layoutTemplateMenuMode = false;
 static bool physicalRemapMenuMode = false;
 static bool inputSourcesMenuMode = false;
-static bool gyroInputEnabled = false;
-static bool accelInputEnabled = false;
-static bool latestGyroSampleValid = false;
-static bool latestAccelSampleValid = false;
-static int16_t latestGyroX = 0, latestGyroY = 0, latestGyroZ = 0;
-static int16_t latestAccelX = 0, latestAccelY = 0, latestAccelZ = 0;
 static bool physicalControlsEnabled = true;
 static bool touchscreenControlsEnabled = true;
+static bool new3dsControlsEnabled = true;
+static bool new3dsInputsAvailable = false;
 static bool remapChoosingTarget = false;
 static unsigned int remapSelectedPhysical = 0;
 static uint8_t physicalRemap[PHYSICAL_REMAP_COUNT];
@@ -313,12 +309,13 @@ static void ensure_config_dir(void) {
 
 static const u32 physicalButtonMasks[PHYSICAL_REMAP_COUNT] = {
     KEY_A, KEY_B, KEY_X, KEY_Y, KEY_L, KEY_R,
-    KEY_START, KEY_SELECT, KEY_DUP, KEY_DDOWN, KEY_DLEFT, KEY_DRIGHT
+    KEY_START, KEY_SELECT, KEY_DUP, KEY_DDOWN, KEY_DLEFT, KEY_DRIGHT,
+    KEY_ZL, KEY_ZR
 };
 
 static const char *physicalButtonNames[PHYSICAL_REMAP_COUNT] = {
     "A", "B", "X", "Y", "L", "R", "START", "SELECT",
-    "UP", "DOWN", "LEFT", "RIGHT"
+    "UP", "DOWN", "LEFT", "RIGHT", "ZL", "ZR"
 };
 
 static const char *remapTargetNames[REMAP_TARGET_COUNT] = {
@@ -331,6 +328,8 @@ static void reset_physical_remap(void) {
     for (unsigned int i = 0; i < PHYSICAL_REMAP_COUNT; ++i) {
         physicalRemap[i] = (uint8_t)i;
     }
+    physicalRemap[12] = 19;
+    physicalRemap[13] = 20;
 }
 
 static void load_physical_remap(void) {
@@ -339,11 +338,12 @@ static void load_physical_remap(void) {
     if (!file) return;
 
     unsigned int version = 0;
-    if (fscanf(file, "WAWICTRL_REMAP %u", &version) != 1 || version != 1) {
+    if (fscanf(file, "WAWICTRL_REMAP %u", &version) != 1 || (version != 1 && version != 2)) {
         fclose(file);
         return;
     }
-    for (unsigned int i = 0; i < PHYSICAL_REMAP_COUNT; ++i) {
+    const unsigned int savedCount = version == 1 ? 12u : PHYSICAL_REMAP_COUNT;
+    for (unsigned int i = 0; i < savedCount; ++i) {
         unsigned int target = 0;
         if (fscanf(file, "%u", &target) != 1 || target >= REMAP_TARGET_COUNT) {
             reset_physical_remap();
@@ -358,7 +358,7 @@ static bool save_physical_remap(void) {
     ensure_config_dir();
     FILE *file = fopen(PHYSICAL_REMAP_CONFIG_FILE, "w");
     if (!file) return false;
-    bool ok = fprintf(file, "WAWICTRL_REMAP 1\n") > 0;
+    bool ok = fprintf(file, "WAWICTRL_REMAP 2\n") > 0;
     for (unsigned int i = 0; ok && i < PHYSICAL_REMAP_COUNT; ++i) {
         ok = fprintf(file, "%u\n", (unsigned int)physicalRemap[i]) > 0;
     }
@@ -382,6 +382,7 @@ static uint32_t map_physical_buttons(
     if (rightTriggerPressed) *rightTriggerPressed = false;
 
     for (unsigned int i = 0; i < PHYSICAL_REMAP_COUNT; ++i) {
+        if (i >= 12u && (!new3dsInputsAvailable || !new3dsControlsEnabled)) continue;
         const unsigned int target = physicalRemap[i];
         const bool isPressed = (held & physicalButtonMasks[i]) != 0;
 
@@ -943,7 +944,7 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
 
 
 
-/* 3DCP v3: 26-byte v2 base + flags, relative mouse and six raw motion axes. */
+/* 3DCP v4: source flags and relative mouse data. */
 typedef struct {
     uint8_t flags, sourceFlags, touchpadFlags;
     uint32_t buttons;
@@ -952,8 +953,6 @@ typedef struct {
     int16_t rightStickX, rightStickY;
     uint8_t leftTrigger, rightTrigger;
     int16_t mouseDx, mouseDy;
-    int16_t gyroX, gyroY, gyroZ;
-    int16_t accelX, accelY, accelZ;
 } ControllerFrameState;
 
 static bool controller_frame_state_equal(const ControllerFrameState *a, const ControllerFrameState *b) {
@@ -963,14 +962,12 @@ static bool controller_frame_state_equal(const ControllerFrameState *a, const Co
            a->touchX == b->touchX && a->touchY == b->touchY &&
            a->rightStickX == b->rightStickX && a->rightStickY == b->rightStickY &&
            a->leftTrigger == b->leftTrigger && a->rightTrigger == b->rightTrigger &&
-           a->mouseDx == b->mouseDx && a->mouseDy == b->mouseDy &&
-           a->gyroX == b->gyroX && a->gyroY == b->gyroY && a->gyroZ == b->gyroZ &&
-           a->accelX == b->accelX && a->accelY == b->accelY && a->accelZ == b->accelZ;
+           a->mouseDx == b->mouseDx && a->mouseDy == b->mouseDy;
 }
 
 static void build_packet(uint8_t packet[PACKET_SIZE], uint16_t sequence, const ControllerFrameState *state) {
     packet[0] = '3'; packet[1] = 'D'; packet[2] = 'C'; packet[3] = 'P';
-    packet[4] = 3; packet[5] = state->flags;
+    packet[4] = 4; packet[5] = state->flags;
     put_u16_be(&packet[6], sequence);
     put_u32_be(&packet[8], state->buttons);
     put_u16_be(&packet[12], (uint16_t)state->circleX);
@@ -983,12 +980,6 @@ static void build_packet(uint8_t packet[PACKET_SIZE], uint16_t sequence, const C
     packet[26] = state->sourceFlags; packet[27] = state->touchpadFlags;
     put_u16_be(&packet[28], (uint16_t)state->mouseDx);
     put_u16_be(&packet[30], (uint16_t)state->mouseDy);
-    put_u16_be(&packet[32], (uint16_t)state->gyroX);
-    put_u16_be(&packet[34], (uint16_t)state->gyroY);
-    put_u16_be(&packet[36], (uint16_t)state->gyroZ);
-    put_u16_be(&packet[38], (uint16_t)state->accelX);
-    put_u16_be(&packet[40], (uint16_t)state->accelY);
-    put_u16_be(&packet[42], (uint16_t)state->accelZ);
 }
 /* ACK 3DCA v1: confirma que Android recibio y valido un paquete 3DCP. */
 static bool is_receiver_ack(const uint8_t *packet, ssize_t length) {
@@ -1034,41 +1025,44 @@ static bool poll_receiver_ack(const struct sockaddr_in *destination,
 static bool save_input_sources(void) {
     FILE *file = fopen(INPUT_SOURCES_CONFIG_FILE, "w");
     if (!file) return false;
-    bool ok = fprintf(file, "%u %u %u %u\n",
-        gyroInputEnabled ? 1u : 0u, accelInputEnabled ? 1u : 0u,
-        physicalControlsEnabled ? 1u : 0u, touchscreenControlsEnabled ? 1u : 0u) > 0;
+    bool ok = fprintf(file, "WAWICTRL_SOURCES 2\n%u %u %u\n",
+        physicalControlsEnabled ? 1u : 0u,
+        touchscreenControlsEnabled ? 1u : 0u,
+        new3dsControlsEnabled ? 1u : 0u) > 0;
     if (fclose(file) != 0) ok = false;
     return ok;
 }
 
 static void load_input_sources(void) {
-    gyroInputEnabled = false; accelInputEnabled = false;
-    physicalControlsEnabled = true; touchscreenControlsEnabled = true;
+    physicalControlsEnabled = true;
+    touchscreenControlsEnabled = true;
+    new3dsControlsEnabled = true;
     FILE *file = fopen(INPUT_SOURCES_CONFIG_FILE, "r");
-    if (file) {
-        unsigned int g = 0, a = 0, p = 1, t = 1;
-        if (fscanf(file, "%u %u %u %u", &g, &a, &p, &t) == 4) {
-            gyroInputEnabled = g != 0; accelInputEnabled = a != 0;
-            physicalControlsEnabled = p != 0; touchscreenControlsEnabled = t != 0;
+    if (!file) return;
+    char header[40];
+    unsigned int version = 0;
+    if (fgets(header, sizeof(header), file) &&
+        sscanf(header, "WAWICTRL_SOURCES %u", &version) == 1 && version == 2) {
+        unsigned int physical = 1, touch = 1, new3ds = 1;
+        if (fscanf(file, "%u %u %u", &physical, &touch, &new3ds) == 3) {
+            physicalControlsEnabled = physical != 0;
+            touchscreenControlsEnabled = touch != 0;
+            new3dsControlsEnabled = new3ds != 0;
         }
-        fclose(file);
+    } else {
+        rewind(file);
+        unsigned int legacyFirst = 0, legacySecond = 0, physical = 1, touch = 1;
+        if (fscanf(file, "%u %u %u %u", &legacyFirst, &legacySecond, &physical, &touch) == 4) {
+            physicalControlsEnabled = physical != 0;
+            touchscreenControlsEnabled = touch != 0;
+        }
     }
-    if (gyroInputEnabled && R_FAILED(HIDUSER_EnableGyroscope())) gyroInputEnabled = false;
-    if (accelInputEnabled && R_FAILED(HIDUSER_EnableAccelerometer())) accelInputEnabled = false;
-    if (!gyroInputEnabled) (void)HIDUSER_DisableGyroscope();
-    if (!accelInputEnabled) (void)HIDUSER_DisableAccelerometer();
+    fclose(file);
 }
 
-static void set_gyro_enabled(bool enabled) {
-    if (enabled && R_FAILED(HIDUSER_EnableGyroscope())) { gyroInputEnabled = false; return; }
-    if (!enabled) (void)HIDUSER_DisableGyroscope();
-    gyroInputEnabled = enabled; (void)save_input_sources();
-}
-
-static void set_accel_enabled(bool enabled) {
-    if (enabled && R_FAILED(HIDUSER_EnableAccelerometer())) { accelInputEnabled = false; return; }
-    if (!enabled) (void)HIDUSER_DisableAccelerometer();
-    accelInputEnabled = enabled; (void)save_input_sources();
+static void set_new3ds_controls_enabled(bool enabled) {
+    new3dsControlsEnabled = enabled;
+    (void)save_input_sources();
 }
 
 static void set_physical_controls_enabled(bool enabled) {
@@ -1082,10 +1076,6 @@ static void set_touchscreen_controls_enabled(bool enabled) {
 }
 
 static void cleanup(void) {
-    (void)HIDUSER_DisableGyroscope();
-    (void)HIDUSER_DisableAccelerometer();
-    gyroInputEnabled = false;
-    accelInputEnabled = false;
     /* Restaurar siempre las dos pantallas al cerrar el homebrew. */
     if (lcdReady) {
         (void)GSPLCD_PowerOnAllBacklights();
@@ -1822,24 +1812,7 @@ static void draw_status(const char *targetIp, int targetPort,
                               : UI_TEXT("SIN TOQUE", "NOT TOUCHING"),
                   (unsigned int)touchX, (unsigned int)touchY);
 
-    /* Keep motion telemetry in the same visual group as the physical inputs. */
-    ui_set_text_style((gyroInputEnabled && latestGyroSampleValid) ? UI_TEXT_COLOR : UI_MUTED,
-                      UI_PANEL);
-    if (latestGyroSampleValid) {
-        print_ui_line(48, "%s X:%d Y:%d Z:%d",
-                      UI_TEXT("GIROSCOPIO", "GYROSCOPE"),
-                      latestGyroX, latestGyroY, latestGyroZ);
-    } else {
-        print_ui_line(48, "%s X:-- Y:-- Z:--", UI_TEXT("GIROSCOPIO", "GYROSCOPE"));
-    }
-    ui_set_text_style((accelInputEnabled && latestAccelSampleValid) ? UI_TEXT_COLOR : UI_MUTED,
-                      UI_PANEL);
-    if (latestAccelSampleValid) {
-        print_ui_line(48, "%s X:%d Y:%d Z:%d",
-                      UI_TEXT("ACELEROMETRO", "ACCELEROMETER"),
-                      latestAccelX, latestAccelY, latestAccelZ);
-    } else {
-        print_ui_line(48, "%s X:-- Y:-- Z:--", UI_TEXT("ACELEROMETRO", "ACCELEROMETER"));
+
     }
 
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
@@ -2110,7 +2083,8 @@ static void draw_bottom_controls(const char *statusMessage) {
         drawingUiRow = 20;
         draw_touch_button_full(history4);
     } else if (configTab == 1) {
-        print_ui_line(40, "%s", UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS"));
+        const char *shortcutsTitle = UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS");
+        print_ui_line(40, "%*s%s", (40 - (int)strlen(shortcutsTitle)) / 2, "", shortcutsTitle);
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
         print_ui_wrapped(40, UI_TEXT("Captura la combinacion que mantengas pulsada.",
                                       "Capture the button combination you hold."));
@@ -2165,7 +2139,7 @@ static void draw_bottom_controls(const char *statusMessage) {
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_full(UI_TEXT("TUTORIAL", "TUTORIAL"));
         drawingUiRow = TOUCH_ROW_INPUT_SOURCES;
-        draw_touch_button_full(UI_TEXT("ENTRADAS Y SENSORES", "INPUT SOURCES"));
+        draw_touch_button_full(UI_TEXT("FUENTES DE ENTRADA", "INPUT SOURCES"));
     }
 
 }
@@ -2175,17 +2149,25 @@ static void draw_input_sources_menu(void) {
     drawingBottomUi = true;
     draw_screen_power_icon();
     draw_back_arrow_icon();
-    ui_print_label(&bottomConsole, 50, 4, 220, UI_TEXT("ENTRADAS Y SENSORES", "INPUT SOURCES"), UI_ACCENT, UI_BACKGROUND);
-    ui_print_label(&bottomConsole, 12, 28, 296, UI_TEXT("Activa solo las entradas que quieras transmitir.", "Enable only the inputs you want to transmit."), UI_MUTED, UI_BACKGROUND);
+    const char *title = UI_TEXT("FUENTES DE ENTRADA", "INPUT SOURCES");
+    const char *subtitle = UI_TEXT("Selecciona las entradas a transmitir.", "Choose inputs to transmit.");
+    ui_print_label(&bottomConsole, (320 - (int)strlen(title) * 8) / 2, 4,
+                   (int)strlen(title) * 8, title, UI_ACCENT, UI_BACKGROUND);
+    ui_print_label(&bottomConsole, (320 - (int)strlen(subtitle) * 8) / 2, 28,
+                   (int)strlen(subtitle) * 8, subtitle, UI_MUTED, UI_BACKGROUND);
     const char *labels[] = {
-        UI_TEXT("GIROSCOPIO", "GYROSCOPE"), UI_TEXT("ACELEROMETRO", "ACCELEROMETER"),
-        UI_TEXT("BOTONES FISICOS", "PHYSICAL BUTTONS"), UI_TEXT("MANDO TACTIL", "TOUCH CONTROLS")
+        UI_TEXT("BOTONES FISICOS", "PHYSICAL BUTTONS"),
+        UI_TEXT("MANDO TACTIL", "TOUCH CONTROLS"),
+        UI_TEXT("NEW 3DS: C-STICK + ZL/ZR", "NEW 3DS: C-STICK + ZL/ZR")
     };
-    const bool enabled[] = { gyroInputEnabled, accelInputEnabled, physicalControlsEnabled, touchscreenControlsEnabled };
-    for (unsigned int i = 0; i < 4; ++i) {
-        char row[40];
-        snprintf(row, sizeof(row), "%s: %s", labels[i], enabled[i] ? "ON" : "OFF");
-        ui_draw_button(&bottomConsole, 8, 49 + (int)i * 31, 304, 27, row,
+    const bool enabled[] = { physicalControlsEnabled, touchscreenControlsEnabled,
+        new3dsInputsAvailable && new3dsControlsEnabled };
+    for (unsigned int i = 0; i < 3; ++i) {
+        char row[48];
+        if (i == 2 && !new3dsInputsAvailable)
+            snprintf(row, sizeof(row), "%s", UI_TEXT("NEW 3DS: NO DISPONIBLE", "NEW 3DS: UNAVAILABLE"));
+        else snprintf(row, sizeof(row), "%s: %s", labels[i], enabled[i] ? "ON" : "OFF");
+        ui_draw_button(&bottomConsole, 8, 58 + (int)i * 46, 304, 30, row,
                        enabled[i] ? UI_PANEL_ALT : UI_PANEL, false);
     }
 
@@ -2584,11 +2566,12 @@ static void draw_physical_remap_menu(void) {
         ui_print_label(&bottomConsole, 76, 4, 168,
                        UI_TEXT("BOTONES FISICOS", "PHYSICAL BUTTONS"),
                        UI_ACCENT, UI_BACKGROUND);
-        for (unsigned int i = 0; i < PHYSICAL_REMAP_COUNT; ++i) {
+        const unsigned int visibleCount = new3dsInputsAvailable ? PHYSICAL_REMAP_COUNT : 12u;
+        for (unsigned int i = 0; i < visibleCount; ++i) {
             unsigned int row = i / 2u;
             unsigned int column = i % 2u;
             int x = column == 0 ? 8 : 164;
-            int y = 34 + (int)row * 32;
+            int y = 34 + (int)row * 29;
             char label[40];
             snprintf(label, sizeof(label), "%s -> %s",
                      physicalButtonNames[i], remapTargetNames[physicalRemap[i]]);
@@ -2632,11 +2615,12 @@ static void handle_physical_remap_touch(
     }
 
     if (!remapChoosingTarget) {
-        if (touch->py >= 34 && touch->py < 226) {
-            unsigned int row = (touch->py - 34u) / 32u;
+        if (touch->py >= 34 && touch->py < 237) {
+            unsigned int row = (touch->py - 34u) / 29u;
             unsigned int column = touch->px < 160 ? 0u : 1u;
             unsigned int source = row * 2u + column;
-            if (source < PHYSICAL_REMAP_COUNT) {
+            const unsigned int visibleCount = new3dsInputsAvailable ? PHYSICAL_REMAP_COUNT : 12u;
+            if (source < visibleCount) {
                 remapSelectedPhysical = source;
                 remapChoosingTarget = true;
                 *modeChanged = true;
@@ -3145,6 +3129,8 @@ int main(int argc, char **argv) {
     load_saved_theme();
     load_saved_brightness();
     load_input_sources();
+    bool isNew3DS = false;
+    if (R_SUCCEEDED(APT_CheckNew3DS(&isNew3DS))) new3dsInputsAvailable = isNew3DS;
     update_battery_status(true);
     int targetPort = TARGET_PORT;
     load_saved_port(&targetPort);
@@ -3239,44 +3225,10 @@ int main(int argc, char **argv) {
 
         circlePosition circle;
         hidCircleRead(&circle);
-
-        /*
-         * Read the last complete ring-buffer sample directly. hidScanInput()
-         * updates its convenience cache only when the sensor section's tick
-         * passes its per-frame gate; that cache can otherwise be zeroed between
-         * sensor updates. The shared-memory reader keeps the newest valid sample
-         * available for every outgoing UDP frame.
-         */
-        if (gyroInputEnabled) {
-            MotionInputSample sample = { 0 };
-            latestGyroSampleValid = hidSharedMem && motion_input_read_latest_or_zero(
-                hidSharedMem, 0x2B0u / sizeof(uint32_t),
-                0x158u / sizeof(uint32_t), 32u, true, &sample);
-            latestGyroX = sample.x;
-            latestGyroY = sample.y;
-            latestGyroZ = sample.z;
-        } else {
-            latestGyroX = latestGyroY = latestGyroZ = 0;
-            latestGyroSampleValid = false;
-        }
-
-        if (accelInputEnabled) {
-            MotionInputSample sample = { 0 };
-            latestAccelSampleValid = hidSharedMem && motion_input_read_latest_or_zero(
-                hidSharedMem, 0x2B0u / sizeof(uint32_t),
-                0x108u / sizeof(uint32_t), 8u, false, &sample);
-            latestAccelX = sample.x;
-            latestAccelY = sample.y;
-            latestAccelZ = sample.z;
-        } else {
-            latestAccelX = latestAccelY = latestAccelZ = 0;
-            latestAccelSampleValid = false;
-        }
-
-        angularRate gyro = { 0 };
-        accelVector accel = { 0 };
-        gyro.x = latestGyroX; gyro.y = latestGyroY; gyro.z = latestGyroZ;
-        accel.x = latestAccelX; accel.y = latestAccelY; accel.z = latestAccelZ;
+        circlePosition cstick = { 0 };
+        if (new3dsInputsAvailable) hidCstickRead(&cstick);
+        const bool cstickActive = new3dsInputsAvailable && new3dsControlsEnabled &&
+            (cstick.dx != 0 || cstick.dy != 0);
 
         touchPosition touch;
         bool touchActive = (held & KEY_TOUCH) != 0;
@@ -3333,14 +3285,12 @@ int main(int argc, char **argv) {
                 if (editor_back_touched(&pressedTouch)) {
                     inputSourcesMenuMode = false;
                     modeChanged = true;
-                } else if (touchY >= 49 && touchY < 76) {
-                    set_gyro_enabled(!gyroInputEnabled);
-                } else if (touchY >= 80 && touchY < 107) {
-                    set_accel_enabled(!accelInputEnabled);
-                } else if (touchY >= 111 && touchY < 138) {
+                } else if (touchY >= 58 && touchY < 88) {
                     set_physical_controls_enabled(!physicalControlsEnabled);
-                } else if (touchY >= 142 && touchY < 169) {
+                } else if (touchY >= 104 && touchY < 134) {
                     set_touchscreen_controls_enabled(!touchscreenControlsEnabled);
+                } else if (touchY >= 150 && touchY < 180 && new3dsInputsAvailable) {
+                    set_new3ds_controls_enabled(!new3dsControlsEnabled);
                 }
                 forceUiRefresh = true;
             } else if (touch_on_game_config(&pressedTouch)) {
@@ -3508,13 +3458,17 @@ int main(int argc, char **argv) {
         renderedRightStickX = renderedRightStickActive ? touchInput.rightStickX : 0;
         renderedRightStickY = renderedRightStickActive ? touchInput.rightStickY : 0;
 
-        u32 physicalHeldForMapping = held;
-        if (!physicalControlsEnabled || captureModeAtFrameStart || comboCaptureMode != CAPTURE_NONE) {
-            physicalHeldForMapping = 0;
-        } else {
+        u32 physicalHeldForMapping = 0;
+        if (physicalControlsEnabled && !captureModeAtFrameStart &&
+            comboCaptureMode == CAPTURE_NONE) {
+            physicalHeldForMapping = held & ~(KEY_ZL | KEY_ZR);
             if (ipCombo) physicalHeldForMapping &= ~ipComboMask;
             if (screenCombo) physicalHeldForMapping &= ~screenComboMask;
             if (comboConflict) physicalHeldForMapping &= ~(ipComboMask | screenComboMask);
+        }
+        if (new3dsInputsAvailable && new3dsControlsEnabled &&
+            !captureModeAtFrameStart && comboCaptureMode == CAPTURE_NONE) {
+            physicalHeldForMapping |= held & (KEY_ZL | KEY_ZR);
         }
 
         uint8_t physicalMacroMask = 0;
@@ -3540,10 +3494,9 @@ int main(int argc, char **argv) {
                 (touchInput.rightTriggerDigitalMode || physicalR2DigitalMode ? (1u << 2) : 0u) |
                 (touchInput.leftTriggerPressed || physicalL2Pressed ? (1u << 3) : 0u) |
                 (touchInput.rightTriggerPressed || physicalR2Pressed ? (1u << 4) : 0u)),
-            .sourceFlags = (uint8_t)(((gyroInputEnabled && latestGyroSampleValid) ? 1u : 0u) |
-                ((accelInputEnabled && latestAccelSampleValid) ? 2u : 0u) |
-                (physicalControlsEnabled ? 4u : 0u) |
-                (touchscreenControlsEnabled ? 8u : 0u)),
+            .sourceFlags = (uint8_t)((physicalControlsEnabled ? 4u : 0u) |
+                (touchscreenControlsEnabled ? 8u : 0u) |
+                ((new3dsInputsAvailable && new3dsControlsEnabled) ? 16u : 0u)),
             .touchpadFlags = (uint8_t)((touchInput.touchpadContact ? 1u : 0u) |
                 (touchInput.mouseLeftClick ? 2u : 0u) |
                 (touchInput.mouseRightClick ? 4u : 0u)),
@@ -3552,17 +3505,11 @@ int main(int argc, char **argv) {
             .circleY = physicalControlsEnabled ? (int16_t)circle.dy : 0,
             .touchX = touchControlsActive ? touchX : 0,
             .touchY = touchControlsActive ? touchY : 0,
-            .rightStickX = (int16_t)touchInput.rightStickX,
-            .rightStickY = (int16_t)touchInput.rightStickY,
+            .rightStickX = (int16_t)(cstickActive ? cstick.dx : touchInput.rightStickX),
+            .rightStickY = (int16_t)(cstickActive ? cstick.dy : touchInput.rightStickY),
             .leftTrigger = touchscreenControlsEnabled ? touchInput.leftTrigger : 0,
             .rightTrigger = touchscreenControlsEnabled ? touchInput.rightTrigger : 0,
-            .mouseDx = touchInput.mouseDx, .mouseDy = touchInput.mouseDy,
-            .gyroX = gyroInputEnabled ? gyro.x : 0,
-            .gyroY = gyroInputEnabled ? gyro.y : 0,
-            .gyroZ = gyroInputEnabled ? gyro.z : 0,
-            .accelX = accelInputEnabled ? accel.x : 0,
-            .accelY = accelInputEnabled ? accel.y : 0,
-            .accelZ = accelInputEnabled ? accel.z : 0
+            .mouseDx = touchInput.mouseDx, .mouseDy = touchInput.mouseDy
         };
 
         const u64 nowMs = osGetTime();

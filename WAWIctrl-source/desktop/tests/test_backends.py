@@ -76,21 +76,6 @@ class LinuxGamepadBackendTests(unittest.TestCase):
     def tearDown(self):
         self.backend.close()
 
-    def test_linux_publishes_motion_as_ds4_sensor_events(self):
-        self.backend.apply(packet(
-            protocol_version=3, gyro_active=True, accel_active=True,
-            gyro_x=101, gyro_y=-202, gyro_z=303,
-            accel_x=-404, accel_y=505, accel_z=-606,
-        ))
-        calls = self.backend.pad.calls
-        self.assertIn(("gyroscope", {"x_value": 101, "y_value": -202, "z_value": 303}), calls)
-        self.assertIn(("accelerometer", {"x_value": -404, "y_value": 505, "z_value": -606}), calls)
-        self.assertIn(("update",), calls)
-
-        self.backend.apply(packet(protocol_version=3, gyro_active=False, accel_active=False))
-        self.assertIn(("gyroscope", {"x_value": 0, "y_value": 0, "z_value": 0}), self.backend.pad.calls)
-        self.assertIn(("accelerometer", {"x_value": 0, "y_value": 0, "z_value": 0}), self.backend.pad.calls)
-
     def test_linux_keeps_gamepad_controls_on_ds4_device(self):
         self.backend.apply(packet(
             circle_x=-156, circle_y=78, right_stick_x=156, right_stick_y=-78,
@@ -125,16 +110,21 @@ class LinuxMouseBackendTests(unittest.TestCase):
         with patch.dict(sys.modules, {"evdev": fake_evdev}), patch("wawictrl_desktop.backends.sys.platform", "linux"):
             backend = DesktopMouseBackend(sensitivity=50)
             try:
-                backend.apply(packet(protocol_version=3, mouse_dx=1, mouse_dy=-1))
+                backend.apply(packet(protocol_version=4, mouse_dx=1, mouse_dy=-1))
                 self.assertEqual([], FakeUInput.instance.writes)
                 backend.apply(packet(protocol_version=3, mouse_dx=1, mouse_dy=-1))
                 self.assertIn((ec.EV_REL, ec.REL_X, 1), FakeUInput.instance.writes)
                 self.assertIn((ec.EV_REL, ec.REL_Y, -1), FakeUInput.instance.writes)
 
                 backend.set_sensitivity(200)
-                backend.apply(packet(protocol_version=3, mouse_dx=2, mouse_dy=-3))
+                backend.apply(packet(protocol_version=4, mouse_dx=2, mouse_dy=-3))
                 self.assertIn((ec.EV_REL, ec.REL_X, 4), FakeUInput.instance.writes)
                 self.assertIn((ec.EV_REL, ec.REL_Y, -6), FakeUInput.instance.writes)
+
+                backend.set_sensitivity(400)
+                backend.apply(packet(protocol_version=4, mouse_dx=2, mouse_dy=-3))
+                self.assertIn((ec.EV_REL, ec.REL_X, 8), FakeUInput.instance.writes)
+                self.assertIn((ec.EV_REL, ec.REL_Y, -12), FakeUInput.instance.writes)
             finally:
                 backend.close()
 
@@ -158,12 +148,10 @@ class FakeDS4Pad(FakeXboxPad):
     def press_special_button(self, **kw): self.calls.append(("press_special_button", kw))
     def release_special_button(self, **kw): self.calls.append(("release_special_button", kw))
     def directional_pad(self, **kw): self.calls.append(("directional_pad", kw))
-    def gyroscope(self, **kw): self.calls.append(("gyroscope", kw))
-    def accelerometer(self, **kw): self.calls.append(("accelerometer", kw))
 
 
 class WindowsGamepadBackendTests(unittest.TestCase):
-    def test_windows_ds4_maps_normal_controls_and_motion_axes(self):
+    def test_windows_ds4_maps_normal_controls(self):
         button_names = (
             "DS4_BUTTON_CROSS DS4_BUTTON_CIRCLE DS4_BUTTON_SQUARE DS4_BUTTON_TRIANGLE "
             "DS4_BUTTON_SHOULDER_LEFT DS4_BUTTON_SHOULDER_RIGHT DS4_BUTTON_OPTIONS "
@@ -182,10 +170,7 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             backend = WindowsGamepadBackend(deadzone=0, sensitivity=100, right_deadzone=0, right_sensitivity=150)
             backend.apply(packet(circle_x=-156, circle_y=78, right_stick_x=156, right_stick_y=-78,
                                  left_trigger_digital=True, left_trigger_pressed=True, right_trigger=124,
-                                 buttons=(1 << 18) | (1 << 8) | (1 << 11),
-                                 gyro_active=True, accel_active=True,
-                                 gyro_x=101, gyro_y=-202, gyro_z=303,
-                                 accel_x=-404, accel_y=505, accel_z=-606))
+                                 buttons=(1 << 18) | (1 << 8) | (1 << 11)))
             calls = backend.pad.calls
             left = next(call[1] for call in calls if call[0] == "left_joystick_float")
             right = next(call[1] for call in calls if call[0] == "right_joystick_float")
@@ -199,11 +184,6 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             self.assertIn(("right_trigger", {"value": 124}), calls)
             self.assertIn(("press_button", {"button": buttons.DS4_BUTTON_TRIGGER_LEFT}), calls)
             self.assertNotIn(("press_button", {"button": buttons.DS4_BUTTON_TRIGGER_RIGHT}), calls)
-            self.assertIn(("gyroscope", {"x_value": 101, "y_value": -202, "z_value": 303}), calls)
-            self.assertIn(("accelerometer", {"x_value": -404, "y_value": 505, "z_value": -606}), calls)
-            backend.apply(packet(gyro_active=False, accel_active=False))
-            self.assertIn(("gyroscope", {"x_value": 0, "y_value": 0, "z_value": 0}), backend.pad.calls)
-            self.assertIn(("accelerometer", {"x_value": 0, "y_value": 0, "z_value": 0}), backend.pad.calls)
             backend.apply(packet(left_trigger_digital=True, left_trigger_pressed=False))
             self.assertIn(("release_button", {"button": buttons.DS4_BUTTON_TRIGGER_LEFT}), backend.pad.calls)
             backend.close()

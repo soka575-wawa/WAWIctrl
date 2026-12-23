@@ -42,8 +42,6 @@ TEXT = {
         "not_received": "Ningún paquete recibido", "latest": "Último estado recibido",
         "circle": "CIRCLE PAD", "right_stick": "STICK DERECHO",
         "touch": "PANTALLA TÁCTIL · TELEMETRÍA",
-        "no_touch": "Sin contacto táctil", "motion_sensors": "SENSORES DE MOVIMIENTO",
-        "motion_raw_note": "Valores HID sin convertir · ejes extendidos del mando", "active": "ACTIVO",
         "inactive": "INACTIVO", "profiles_title": "Perfiles por juego",
         "profile_desc": "Guarda o carga asignaciones de teclado, macros y ajustes de sticks.",
         "save": "GUARDAR", "load": "CARGAR", "empty": "Vacío",
@@ -135,8 +133,6 @@ TEXT = {
         "not_received": "No packet received", "latest": "Latest received state",
         "circle": "CIRCLE PAD", "right_stick": "RIGHT STICK",
         "touch": "TOUCHSCREEN · TELEMETRY",
-        "no_touch": "No touch active", "motion_sensors": "MOTION SENSORS",
-        "motion_raw_note": "Raw HID values · extended gamepad axes", "active": "ACTIVE",
         "inactive": "INACTIVE", "profiles_title": "Per-game profiles",
         "profile_desc": "Save or load keyboard mappings, macro shortcuts and stick tuning.",
         "save": "SAVE", "load": "LOAD", "empty": "Empty",
@@ -491,15 +487,6 @@ class MainWindow(QMainWindow):
         self.touch_value.setObjectName("AxisValue")
         self.touch_card = card(tr(self.data["language"], "touch"), self.touch_value)
         layout.addWidget(self.touch_card)
-        self.motion_value = QLabel("GYRO  X: 0  Y: 0  Z: 0\nACCEL X: 0  Y: 0  Z: 0")
-        self.motion_value.setObjectName("AxisValue")
-        self.motion_value.setWordWrap(True)
-        self.motion_card = card(tr(self.data["language"], "motion_sensors"), self.motion_value)
-        self.motion_note = QLabel(tr(self.data["language"], "motion_raw_note"))
-        self.motion_note.setObjectName("Muted")
-        self.motion_note.setWordWrap(True)
-        self.motion_card.layout().addWidget(self.motion_note)
-        layout.addWidget(self.motion_card)
         foot = QLabel(tr(self.data["language"], "about"))
         foot.setObjectName("Muted")
         foot.setWordWrap(True)
@@ -701,10 +688,10 @@ class MainWindow(QMainWindow):
         form.addRow(self.right_sensitivity_form_label, right_sensitivity_row)
 
         self.touchpad_sensitivity_slider = QSlider(Qt.Horizontal)
-        self.touchpad_sensitivity_slider.setRange(25, 300)
+        self.touchpad_sensitivity_slider.setRange(25, 400)
         self.touchpad_sensitivity_slider.setValue(self.data["touchpad_sensitivity"])
         self.touchpad_sensitivity_value = QSpinBox()
-        self.touchpad_sensitivity_value.setRange(25, 300)
+        self.touchpad_sensitivity_value.setRange(25, 400)
         self.touchpad_sensitivity_value.setSuffix(" %")
         self.touchpad_sensitivity_value.setAlignment(Qt.AlignCenter)
         self.touchpad_sensitivity_value.setKeyboardTracking(False)
@@ -934,8 +921,6 @@ class MainWindow(QMainWindow):
         self.circle_card.layout().itemAt(0).widget().setText(tr(language, "circle"))
         self.right_card.layout().itemAt(0).widget().setText(tr(language, "right_stick"))
         self.touch_card.layout().itemAt(0).widget().setText(tr(language, "touch"))
-        self.motion_card.layout().itemAt(0).widget().setText(tr(language, "motion_sensors"))
-        self.motion_note.setText(tr(language, "motion_raw_note"))
         self.touch_value.setText(
             tr(language, "no_touch") if not self._latest_packet or not self._latest_packet.touching
             else f"{tr(language, 'touching')} · X: {self._latest_packet.touch_x}  Y: {self._latest_packet.touch_y}"
@@ -1388,12 +1373,6 @@ class MainWindow(QMainWindow):
         self.touch_value.setText(
             f"{tr(self.data['language'], 'touching')} · X: {packet.touch_x}  Y: {packet.touch_y}"
             if packet.touching else tr(self.data["language"], "no_touch")
-        )
-        gyro_state = "ON" if packet.gyro_active else "OFF"
-        accel_state = "ON" if packet.accel_active else "OFF"
-        self.motion_value.setText(
-            f"GYRO  X: {packet.gyro_x:6d}  Y: {packet.gyro_y:6d}  Z: {packet.gyro_z:6d}  [{gyro_state}]\n"
-            f"ACCEL X: {packet.accel_x:6d}  Y: {packet.accel_y:6d}  Z: {packet.accel_z:6d}  [{accel_state}]"
         )
 
     def _refresh_input_tiles(self) -> None:

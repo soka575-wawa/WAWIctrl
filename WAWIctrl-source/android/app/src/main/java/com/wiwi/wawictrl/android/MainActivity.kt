@@ -349,7 +349,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private lateinit var sequenceView: TextView
     private lateinit var axisView: TextView
     private lateinit var touchValueView: TextView
-    private lateinit var motionValueView: TextView
     private lateinit var receiverButton: Button
     private lateinit var modeStatusView: TextView
     private lateinit var keyboardActionsView: LinearLayout
@@ -369,7 +368,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private val indicators = linkedMapOf<String, TextView>()
     private var lastSentHidReport: ByteArray? = null
     private var lastSentMouseReport: ByteArray? = null
-    private var lastSentSensorReport: ByteArray? = null
     @Volatile private var lastMouseButtons = 0
     private val mouseReleaseTask = Runnable {
         lastMouseButtons = 0
@@ -741,40 +739,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         })
         settingsPage.addView(backgroundCard, verticalParams(bottom = 12))
 
-        val touchpadCard = card()
-        touchpadCard.addView(label("SENSIBILIDAD DEL TOUCHPAD", 11f, mutedColor, true))
-        val touchpadSensitivityValue = label(
-            "${ControllerTuningStore.current.touchpadSensitivityPercent}%", 13f, Color.WHITE, true
-        )
-        touchpadCard.addView(touchpadSensitivityValue, verticalParams(top = 5))
-        val touchpadSensitivitySlider = SeekBar(this).apply {
-            max = 275
-            progress = ControllerTuningStore.current.touchpadSensitivityPercent.coerceIn(25, 300) - 25
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    val sensitivity = 25 + progress.coerceIn(0, 275)
-                    touchpadSensitivityValue.text = "$sensitivity%"
-                    if (fromUser) {
-                        ControllerTuningStore.save(
-                            this@MainActivity,
-                            ControllerTuningStore.current.copy(touchpadSensitivityPercent = sensitivity)
-                        )
-                    }
-                }
-
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-            })
-        }
-        touchpadCard.addView(touchpadSensitivitySlider, verticalParams(top = 2))
-        touchpadCard.addView(label(
-            "Ajusta cuánto se desplaza el puntero por cada movimiento de la 3DS.",
-            11f, mutedColor, false
-        ).apply {
-            setPadding(0, dp(2), 0, dp(5))
-        })
-        settingsPage.addView(touchpadCard, verticalParams(bottom = 12))
-
         val maintenanceCard = card()
         maintenanceCard.addView(label("MANTENIMIENTO", 11f, mutedColor, true))
         val tutorialRow = LinearLayout(this).apply {
@@ -996,8 +960,20 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             setBackground(tintBackground(cardColor, 14))
             setOnClickListener { showControllerTuningDialog() }
         }
-        controllerSettingsCard.addView(tuneCirclePadButton, verticalParams(top = 4))
-        controllerSettingsCard.addView(label("Ajusta la zona muerta y sensibilidad de ambos joysticks por separado.", 11f, mutedColor, false).apply {
+        val touchpadSensitivityButton = Button(this).apply {
+            text = tr("SENSIBILIDAD DEL TOUCHPAD")
+            textSize = 11f
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showTouchpadSensitivityDialog() }
+        }
+        val tuningButtonsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(tuneCirclePadButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(4) })
+            addView(touchpadSensitivityButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
+        }
+        controllerSettingsCard.addView(tuningButtonsRow, verticalParams(top = 4))
+        controllerSettingsCard.addView(label("Ajusta los joysticks y la sensibilidad del touchpad.", 11f, mutedColor, false).apply {
             setPadding(0, dp(2), 0, dp(5))
         })
         settingsPage.addView(controllerSettingsCard, verticalParams(bottom = 12))
@@ -1205,12 +1181,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             setPadding(0, dp(5), 0, dp(4))
         }
         inputCard.addView(touchValueView)
-        inputCard.addView(sectionTitle("SENSORES DE MOVIMIENTO"))
-        motionValueView = label("GYRO  X: 0  Y: 0  Z: 0\nACCEL X: 0  Y: 0  Z: 0", 11f, mutedColor, false).apply {
-            typeface = Typeface.MONOSPACE
-            setPadding(0, dp(6), 0, dp(4))
-        }
-        inputCard.addView(motionValueView)
         inputsPage.addView(inputCard, verticalParams(bottom = 12))
 
         // Diagnóstico de origen del datagrama recibido.
@@ -1448,10 +1418,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         when (controlMode) {
             ControlMode.GAMEPAD -> {
                 sendHidReport(HidReportEncoder.encode(packet))
-                // Motion uses a separate standard HID Sensor Hub device.
-                HidReportEncoder.encodeSensors(packet).forEach { sensorReport ->
-                    sendHidReport(sensorReport, deduplicate = false)
-                }
+
             }
             ControlMode.KEYBOARD -> KeyboardInputBridge.dispatch(packet)
         }
@@ -1572,12 +1539,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         } else {
             "Sin tocar"
         })
-        motionValueView.text = buildString {
-            append("GYRO  X: " + packet.gyroX + "  Y: " + packet.gyroY + "  Z: " + packet.gyroZ)
-            append(if (packet.gyroActive) "  ON" else "  OFF")
-            append("\nACCEL X: " + packet.accelX + "  Y: " + packet.accelY + "  Z: " + packet.accelZ)
-            append(if (packet.accelActive) "  ON" else "  OFF")
-        }
     }
 
     private fun sendTouchpadMouse(packet: ControllerPacket) {
@@ -1619,7 +1580,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private fun resetHidReportDeduplication() {
         lastSentHidReport = null
         lastSentMouseReport = null
-        lastSentSensorReport = null
     }
 
     private fun toggleHidController() {
@@ -1739,7 +1699,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         val cached = when (report.size) {
             HidDeviceProtocol.REPORT_SIZE -> lastSentHidReport
             HidDeviceProtocol.MOUSE_REPORT_SIZE -> lastSentMouseReport
-            HidDeviceProtocol.SENSOR_REPORT_SIZE -> lastSentSensorReport
             else -> null
         }
         if (deduplicate && cached?.contentEquals(report) == true) return
@@ -1785,7 +1744,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         when (report.size) {
             HidDeviceProtocol.REPORT_SIZE -> lastSentHidReport = copy
             HidDeviceProtocol.MOUSE_REPORT_SIZE -> lastSentMouseReport = copy
-            HidDeviceProtocol.SENSOR_REPORT_SIZE -> lastSentSensorReport = copy
         }
     }
 
@@ -1793,7 +1751,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         when (reportSize) {
             HidDeviceProtocol.REPORT_SIZE -> lastSentHidReport = null
             HidDeviceProtocol.MOUSE_REPORT_SIZE -> lastSentMouseReport = null
-            HidDeviceProtocol.SENSOR_REPORT_SIZE -> lastSentSensorReport = null
         }
     }
 
@@ -1819,10 +1776,8 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
         Thread({
             try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-            try { HidReportEncoder.neutralSensors().forEach { remote?.sendReport(it) } } catch (_: Exception) {}
             try { remote?.stopDevice() } catch (_: Exception) {}
             try { remoteProcess?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-            try { HidReportEncoder.neutralSensors().forEach { remoteProcess?.sendReport(it) } } catch (_: Exception) {}
             try { remoteProcess?.stopDevice() } catch (_: Exception) {}
             try {
                 if (Shizuku.pingBinder() && hadUserServiceBinding) {
@@ -1853,10 +1808,8 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         hidBound = false
 
         try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-        try { HidReportEncoder.neutralSensors().forEach { remote?.sendReport(it) } } catch (_: Exception) {}
         try { remote?.stopDevice() } catch (_: Exception) {}
         try { remoteProcess?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-        try { HidReportEncoder.neutralSensors().forEach { remoteProcess?.sendReport(it) } } catch (_: Exception) {}
         try { remoteProcess?.stopDevice() } catch (_: Exception) {}
         try {
             if (Shizuku.pingBinder() && hadUserServiceBinding) {
@@ -2129,6 +2082,41 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         dialog.show()
     }
 
+    private fun showTouchpadSensitivityDialog() {
+        val current = ControllerTuningStore.current.touchpadSensitivityPercent.coerceIn(25, 400)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), dp(4))
+        }
+        val valueLabel = label("$current%", 16f, Color.WHITE, true)
+        val slider = SeekBar(this).apply {
+            max = 375
+            progress = current - 25
+        }
+        container.addView(valueLabel)
+        container.addView(slider, verticalParams(top = 4, bottom = 8))
+        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                valueLabel.text = "${value + 25}%"
+            }
+            override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+            override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+        })
+        AlertDialog.Builder(this)
+            .setTitle(tr("SENSIBILIDAD DEL TOUCHPAD"))
+            .setMessage(tr("Ajusta el desplazamiento del puntero; máximo 400%."))
+            .setView(container)
+            .setNegativeButton(tr("Cancelar"), null)
+            .setPositiveButton(tr("Guardar")) { _, _ ->
+                ControllerTuningStore.save(
+                    this,
+                    ControllerTuningStore.current.copy(touchpadSensitivityPercent = slider.progress + 25)
+                )
+                Toast.makeText(this, tr("Sensibilidad del touchpad guardada."), Toast.LENGTH_SHORT).show()
+            }
+            .show()
+    }
+
     private fun showControllerTuningDialog() {
         val current = ControllerTuningStore.current
         val container = LinearLayout(this).apply {
@@ -2190,7 +2178,8 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                         deadzonePercent = left.first.progress,
                         sensitivityPercent = left.second.progress + 50,
                         rightDeadzonePercent = right.first.progress,
-                        rightSensitivityPercent = right.second.progress + 50
+                        rightSensitivityPercent = right.second.progress + 50,
+                        touchpadSensitivityPercent = ControllerTuningStore.current.touchpadSensitivityPercent
                     )
                 )
                 Toast.makeText(this, tr("Ajustes de los joysticks guardados."), Toast.LENGTH_SHORT).show()
@@ -2205,9 +2194,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         lastMouseButtons = 0
         if (controlMode == ControlMode.GAMEPAD) {
             sendHidReport(HidReportEncoder.neutral())
-            HidReportEncoder.neutralSensors().forEach { sensorReport ->
-                sendHidReport(sensorReport, deduplicate = false)
-            }
+
             sendHidReport(byteArrayOf(0, 0, 0), deduplicate = false)
         }
         KeyboardInputBridge.releaseAll()

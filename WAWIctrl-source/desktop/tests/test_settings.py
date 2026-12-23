@@ -73,6 +73,16 @@ class SettingsStoreTests(unittest.TestCase):
             self.assertEqual(store.data["right_deadzone"], 22)
             self.assertEqual(store.data["right_sensitivity"], 145)
 
+    def test_touchpad_sensitivity_supports_400_percent_and_clamps_above(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            path.write_text(json.dumps({"touchpad_sensitivity": 450}), encoding="utf-8")
+            store = self._store_in(directory)
+            self.assertEqual(store.data["touchpad_sensitivity"], 400)
+            store.save()
+            reloaded = self._store_in(directory)
+            self.assertEqual(reloaded.data["touchpad_sensitivity"], 400)
+
     def test_reset_persists_defaults_and_clears_profiles(self):
         with tempfile.TemporaryDirectory() as directory:
             store = self._store_in(directory)

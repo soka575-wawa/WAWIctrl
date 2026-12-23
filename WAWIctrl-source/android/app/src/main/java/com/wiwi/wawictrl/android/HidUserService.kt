@@ -42,7 +42,6 @@ class HidUserService : IHidUserService.Stub() {
                 InputStreamReader(process.inputStream, StandardCharsets.UTF_8).use { reader ->
                     HidOutputStreamParser.consume(reader) { message ->
                         lastOutput = message.take(300)
-                        handleHidOutputLine(message, writer)
                     }
                 }
             } catch (_: Exception) {
@@ -56,8 +55,6 @@ class HidUserService : IHidUserService.Stub() {
             writer.write(HidDeviceProtocol.registrationCommand())
             writer.newLine()
             writer.write(HidDeviceProtocol.mouseRegistrationCommand())
-            writer.newLine()
-            writer.write(HidDeviceProtocol.sensorRegistrationCommand())
             writer.newLine()
             writer.flush()
         }
@@ -76,8 +73,7 @@ class HidUserService : IHidUserService.Stub() {
     @Synchronized
     override fun sendReport(report: ByteArray) {
         require(report.size == HidDeviceProtocol.REPORT_SIZE ||
-            report.size == HidDeviceProtocol.MOUSE_REPORT_SIZE ||
-            report.size == HidDeviceProtocol.SENSOR_REPORT_SIZE) {
+            report.size == HidDeviceProtocol.MOUSE_REPORT_SIZE) {
             "Longitud de informe HID no reconocida: ${report.size} bytes."
         }
         val process = hidProcess
@@ -88,17 +84,6 @@ class HidUserService : IHidUserService.Stub() {
         synchronized(writer) {
             writer.write(HidDeviceProtocol.reportCommand(report))
             writer.newLine()
-            writer.flush()
-        }
-    }
-
-    private fun handleHidOutputLine(line: String, writer: BufferedWriter) {
-        val replies = HidDeviceProtocol.setReportCommandsForOutputEvent(line) ?: return
-        synchronized(writer) {
-            replies.forEach { reply ->
-                writer.write(reply)
-                writer.newLine()
-            }
             writer.flush()
         }
     }
