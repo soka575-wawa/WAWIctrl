@@ -62,6 +62,7 @@ def defaults() -> dict[str, Any]:
         "sensitivity": 100,
         "right_deadzone": 8,
         "right_sensitivity": 100,
+        "touchpad_sensitivity": 100,
         "keyboard_mapping": dict(DEFAULT_KEY_MAP),
         "macro_mapping": dict(DEFAULT_MACRO_MAP),
         "profiles": {"1": None, "2": None, "3": None},
@@ -114,6 +115,7 @@ class SettingsStore:
                 base["sensitivity"] = min(150, max(50, int(base["sensitivity"])))
                 base["right_deadzone"] = min(50, max(0, int(base["right_deadzone"])))
                 base["right_sensitivity"] = min(150, max(50, int(base["right_sensitivity"])))
+                base["touchpad_sensitivity"] = min(300, max(25, int(base["touchpad_sensitivity"])))
                 if base["mode"] not in ("gamepad", "keyboard"):
                     base["mode"] = "gamepad"
                 self.data = base
