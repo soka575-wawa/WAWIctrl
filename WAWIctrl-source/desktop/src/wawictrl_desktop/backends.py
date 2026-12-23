@@ -250,6 +250,71 @@ class LinuxGamepadBackend:
             self._closed = True
 
 
+class DesktopMouseBackend:
+    """Relative OS mouse output, independent of the virtual gamepad."""
+
+    def __init__(self) -> None:
+        self._closed = False
+        if sys.platform == "win32":
+            self._user32 = ctypes.WinDLL("user32", use_last_error=True)
+            self._user32.mouse_event.argtypes = (ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_size_t)
+        elif sys.platform.startswith("linux"):
+            try:
+                from evdev import UInput, ecodes
+            except ImportError as error:
+                raise RuntimeError("Falta python-evdev para el ratón virtual.") from error
+            self.ec = ecodes
+            try:
+                self.device = UInput(
+                    events={
+                        ecodes.EV_REL: [ecodes.REL_X, ecodes.REL_Y],
+                        ecodes.EV_KEY: [ecodes.BTN_LEFT, ecodes.BTN_RIGHT],
+                    },
+                    name="WAWIctrl Virtual Mouse", vendor=0x1209, product=0x5759, version=1,
+                )
+            except (PermissionError, OSError) as error:
+                raise RuntimeError("No se pudo abrir /dev/uinput para el ratón virtual. Revisa sus permisos. Detalle: " + str(error)) from error
+        else:
+            raise RuntimeError("La salida de ratón solo está implementada para Windows y Linux.")
+
+    def apply(self, packet: ControllerPacket) -> None:
+        if self._closed: return
+        dx, dy = int(packet.mouse_dx), int(packet.mouse_dy)
+        if sys.platform == "win32":
+            if dx or dy: self._user32.mouse_event(0x0001, dx, dy, 0, 0)
+            if packet.mouse_left_click:
+                self._user32.mouse_event(0x0002, 0, 0, 0, 0)
+                self._user32.mouse_event(0x0004, 0, 0, 0, 0)
+            if packet.mouse_right_click:
+                self._user32.mouse_event(0x0008, 0, 0, 0, 0)
+                self._user32.mouse_event(0x0010, 0, 0, 0, 0)
+        else:
+            if dx: self.device.write(self.ec.EV_REL, self.ec.REL_X, dx)
+            if dy: self.device.write(self.ec.EV_REL, self.ec.REL_Y, dy)
+            if dx or dy: self.device.syn()
+            if packet.mouse_left_click:
+                self.device.write(self.ec.EV_KEY, self.ec.BTN_LEFT, 1); self.device.syn()
+                self.device.write(self.ec.EV_KEY, self.ec.BTN_LEFT, 0); self.device.syn()
+            if packet.mouse_right_click:
+                self.device.write(self.ec.EV_KEY, self.ec.BTN_RIGHT, 1); self.device.syn()
+                self.device.write(self.ec.EV_KEY, self.ec.BTN_RIGHT, 0); self.device.syn()
+
+    def release_all(self) -> None:
+        if self._closed or sys.platform != "linux": return
+        self.device.write(self.ec.EV_KEY, self.ec.BTN_LEFT, 0)
+        self.device.write(self.ec.EV_KEY, self.ec.BTN_RIGHT, 0)
+        self.device.syn()
+
+    def close(self) -> None:
+        if not self._closed:
+            self.release_all()
+            if sys.platform.startswith("linux"): self.device.close()
+            self._closed = True
+
+
+def create_mouse_backend():
+    return DesktopMouseBackend()
+
 def create_gamepad_backend(deadzone: int = 8, sensitivity: int = 100, right_deadzone: int = 8, right_sensitivity: int = 100):
     if sys.platform == "win32":
         return WindowsGamepadBackend(deadzone, sensitivity, right_deadzone, right_sensitivity)
