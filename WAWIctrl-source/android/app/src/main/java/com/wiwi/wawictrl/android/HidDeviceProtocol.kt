@@ -202,14 +202,32 @@ internal object HidDeviceProtocol {
 
     fun setReportReplyForOutputEvent(message: String): String? {
         fun intField(name: String): Int? {
-            val match = Regex("\\\"$name\\\"\\s*:\\s*(-?\\d+)").find(message) ?: return null
+            val match = Regex("\\\"$name\\\"\\\\s*:\\\\s*(-?\\\\d+)").find(message) ?: return null
             return match.groupValues[1].toIntOrNull()
         }
-        return if (intField("eventId") == 13 && intField("deviceId") == 3) {
-            setReportReplyCommand()
-        } else {
-            null
+
+        fun byteArrayField(name: String): List<Int>? {
+            val match = Regex("\\\"$name\\\"\\\\s*:\\\\s*\\\\[([^]]*)]").find(message)
+                ?: return null
+            val content = match.groupValues[1].trim()
+            if (content.isEmpty()) return emptyList()
+            val values = content.split(',').map { it.trim().toIntOrNull() ?: return null }
+            return values.takeIf { bytes -> bytes.all { it in 0..255 } }
         }
+
+        if (intField("eventId") != 13 || intField("deviceId") != 3) return null
+
+        // AOSP /system/bin/hid emits UHID_SET_REPORT with reportType=2 for
+        // feature writes. WAWIctrl currently supports only the exact advertised
+        // defaults; reject other values rather than acknowledging unapplied
+        // reporting intervals, power states, or sensitivity settings.
+        val reportType = intField("reportType")
+        val reportData = byteArrayField("reportData")
+        val reportId = reportData?.firstOrNull()
+        val supported = reportType == 2 &&
+            reportId in 1..2 &&
+            reportData == sensorFeatureReport(reportId!!).map { it.toInt() and 0xFF }
+        return setReportReplyCommand(success = supported)
     }
 
     fun reportCommand(report: ByteArray): String {
