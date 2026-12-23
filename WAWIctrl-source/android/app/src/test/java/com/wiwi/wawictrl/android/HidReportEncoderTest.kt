@@ -207,8 +207,11 @@ class HidReportEncoderTest {
     fun sensorHidCommandUsesTheThirdDeviceId() {
         val command = HidDeviceProtocol.reportCommand(ByteArray(HidDeviceProtocol.SENSOR_REPORT_SIZE))
         assertEquals(true, command.contains("\"id\":3"))
-        assertEquals(true, HidDeviceProtocol.sensorRegistrationCommand().contains("0x73"))
-        assertEquals(true, HidDeviceProtocol.sensorRegistrationCommand().contains("0x76"))
+        val registration = HidDeviceProtocol.sensorRegistrationCommand()
+        assertEquals(true, registration.contains("0x73"))
+        assertEquals(true, registration.contains("0x76"))
+        assertEquals(true, registration.contains("feature_reports"))
+        assertEquals(true, registration.contains("[1,1,16,0,1,1,16,0]"))
     }
     @Test
     fun v2DigitalTriggersUseButtonsAndKeepAnalogAxesNeutral() {
