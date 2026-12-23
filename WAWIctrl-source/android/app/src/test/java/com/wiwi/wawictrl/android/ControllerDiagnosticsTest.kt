@@ -65,8 +65,8 @@ class ControllerDiagnosticsTest {
         ControllerDiagnostics.receiverStarted(4950)
         ControllerDiagnostics.receiverListening(4950)
         ControllerDiagnostics.recordAcceptedPacket("sender:40000", packet(1, 42, -17), 100)
-        ControllerDiagnostics.recordInvalidPacket()
-        ControllerDiagnostics.recordStalePacket()
+        ControllerDiagnostics.recordInvalidPacket("invalid_packet")
+        ControllerDiagnostics.recordStalePacket("sender:40000", 1)
 
         val connected = ControllerDiagnostics.snapshot(1_000)
         assertTrue(connected.connected)
@@ -90,6 +90,63 @@ class ControllerDiagnosticsTest {
         assertEquals(3L, snapshot.validPackets)
         assertEquals(2L, snapshot.stateChanges)
         assertEquals(1L, snapshot.maintenancePackets)
+    }
+
+
+    @Test
+    fun snapshotTracksRawPacketsAcksProtocolVersionsAndStaleSequences() {
+        val now = 10_000L
+        ControllerDiagnostics.serviceStarted(4950, "test")
+        ControllerDiagnostics.receiverStarted(4950)
+        ControllerDiagnostics.receiverListening(4950)
+        val packet = ControllerPacket(
+            sequence = 65_534,
+            buttons = 1L or (1L shl 14),
+            circleX = -12,
+            circleY = 34,
+            touching = true,
+            touchX = 200,
+            touchY = 100,
+            protocolVersion = 5,
+            rightStickX = -31,
+            rightStickY = 42,
+            new3dsInputsEnabled = true,
+            new3dsCStickX = -31,
+            new3dsCStickY = 42,
+            new3dsZlPressed = true,
+            touchpadContact = true,
+            mouseDx = -4,
+            mouseDy = 5,
+            mouseLeftClick = true
+        )
+
+        ControllerDiagnostics.recordDatagramReceived()
+        ControllerDiagnostics.recordAcceptedPacket("sender:40000", packet, now)
+        ControllerDiagnostics.recordAckSendSuccess()
+        ControllerDiagnostics.recordDatagramReceived()
+        ControllerDiagnostics.recordAcceptedPacket("sender:40000", packet.copy(sequence = 0), now + 16)
+        ControllerDiagnostics.recordAckSendError("test ACK failure")
+        ControllerDiagnostics.recordDatagramReceived()
+        ControllerDiagnostics.recordStalePacket("sender:40000", 0)
+        ControllerDiagnostics.recordDatagramReceived()
+        ControllerDiagnostics.recordStalePacket("sender:40000", 65_535)
+        ControllerDiagnostics.recordDatagramReceived()
+        ControllerDiagnostics.recordInvalidPacket("wrong_size_v5")
+
+        val snapshot = ControllerDiagnostics.snapshot(now + 16)
+        assertEquals(5L, snapshot.receivedDatagrams)
+        assertEquals(2L, snapshot.validPackets)
+        assertEquals(1L, snapshot.invalidPackets)
+        assertEquals(1L, snapshot.invalidPacketReasons["wrong_size_v5"])
+        assertEquals(2L, snapshot.stalePackets)
+        assertEquals(1L, snapshot.duplicatePackets)
+        assertEquals(1L, snapshot.outOfOrderPackets)
+        assertEquals(1L, snapshot.estimatedLostPackets)
+        assertEquals(1L, snapshot.ackSentPackets)
+        assertEquals(1L, snapshot.ackSendErrors)
+        assertEquals(2L, snapshot.protocolV5Packets)
+        assertEquals(packet.copy(sequence = 0), snapshot.lastControllerPacket)
+        assertTrue(snapshot.connected)
     }
 
     @Test
