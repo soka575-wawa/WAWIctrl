@@ -44,6 +44,8 @@ internal class ShizukuRemoteProcessHidController {
         hidWriter = writer
         writer.write(HidDeviceProtocol.registrationCommand())
         writer.newLine()
+        writer.write(HidDeviceProtocol.mouseRegistrationCommand())
+        writer.newLine()
         writer.flush()
 
         Thread.sleep(350)
