@@ -1,4 +1,4 @@
-"""Recovering UDP receiver for 3DCP v1/v2 and 3DCA v1 acknowledgements."""
+"""Recovering UDP receiver for 3DCP v1/v2/v4/v5 and 3DCA v1 acknowledgements."""
 
 from __future__ import annotations
 
