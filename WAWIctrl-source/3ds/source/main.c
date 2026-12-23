@@ -1803,6 +1803,40 @@ static void draw_restore_icon(void) {
     ui_fill_rect(&bottomConsole, 51, 10, 3, 2, UI_TEXT_COLOR);
 }
 
+static void draw_templates_icon(void) {
+    ui_draw_panel(&bottomConsole, 72, 0, 28, 24, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&bottomConsole, 78, 5, 14, 4, UI_PANEL, UI_ACCENT);
+    ui_draw_panel(&bottomConsole, 78, 11, 14, 4, UI_PANEL, UI_TEXT_COLOR);
+    ui_draw_panel(&bottomConsole, 78, 17, 14, 2, UI_PANEL, UI_MUTED);
+}
+
+static void draw_physical_remap_icon(void) {
+    ui_draw_panel(&bottomConsole, 108, 0, 28, 24, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&bottomConsole, 112, 6, 8, 8, UI_PANEL, UI_ACCENT);
+    ui_draw_panel(&bottomConsole, 124, 10, 8, 8, UI_PANEL, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 120, 9, 5, 2, UI_GOOD);
+    ui_fill_rect(&bottomConsole, 123, 7, 2, 2, UI_GOOD);
+    ui_fill_rect(&bottomConsole, 123, 11, 2, 2, UI_GOOD);
+}
+
+static void draw_editor_mode_icon(void) {
+    ui_draw_panel(&bottomConsole, 144, 0, 28, 24, UI_PANEL_ALT,
+                  layoutTapOpensEditor ? UI_ACCENT : UI_BORDER);
+    if (layoutTapOpensEditor) {
+        ui_fill_rect(&bottomConsole, 153, 6, 3, 12, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, 156, 5, 3, 12, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 159, 4, 3, 12, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 152, 18, 10, 2, UI_TEXT_COLOR);
+    } else {
+        ui_fill_rect(&bottomConsole, 157, 5, 2, 14, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, 151, 11, 14, 2, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, 155, 5, 6, 2, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 155, 17, 6, 2, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 151, 9, 2, 6, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 163, 9, 2, 6, UI_ACCENT);
+    }
+}
+
 static void draw_screen_power_icon(void);
 
 static void draw_config_tabs(void) {
@@ -2369,8 +2403,8 @@ static void draw_physical_remap_menu(void) {
     draw_back_arrow_icon();
 
     if (!remapChoosingTarget) {
-        ui_print_label(&bottomConsole, 72, 4, 180,
-                       UI_TEXT("REMAPEAR BOTONES FISICOS", "REMAP PHYSICAL BUTTONS"),
+        ui_print_label(&bottomConsole, 76, 4, 168,
+                       UI_TEXT("BOTONES FISICOS", "PHYSICAL BUTTONS"),
                        UI_ACCENT, UI_BACKGROUND);
         for (unsigned int i = 0; i < PHYSICAL_REMAP_COUNT; ++i) {
             unsigned int row = i / 2u;
@@ -2382,10 +2416,6 @@ static void draw_physical_remap_menu(void) {
                      physicalButtonNames[i], remapTargetNames[physicalRemap[i]]);
             ui_draw_button(&bottomConsole, x, y, 148, 28, label, UI_PANEL_ALT, false);
         }
-        ui_print_label(&bottomConsole, 8, 228, 300,
-                       UI_TEXT("Toca un boton fisico para elegir su salida.",
-                               "Tap a physical button to choose its output."),
-                       UI_MUTED, UI_BACKGROUND);
     } else {
         char heading[48];
         snprintf(heading, sizeof(heading), "%s -> %s",
@@ -2471,11 +2501,11 @@ static void draw_layout_template_menu(void) {
         int y = 38 + (int)row * 54;
         char label[56];
         if (touchLayout.templateOccupied[slot]) {
-            snprintf(label, sizeof(label), "%c %u · %.20s",
+            snprintf(label, sizeof(label), "%c%u: %.22s",
                      slot == selectedTemplateSlot ? '>' : ' ',
                      slot + 1u, touchLayout.templateNames[slot]);
         } else {
-            snprintf(label, sizeof(label), "%c %u · %s",
+            snprintf(label, sizeof(label), "%c%u: %s",
                      slot == selectedTemplateSlot ? '>' : ' ',
                      slot + 1u, UI_TEXT("VACIA", "EMPTY"));
         }
@@ -2483,19 +2513,14 @@ static void draw_layout_template_menu(void) {
                        slot == selectedTemplateSlot ? UI_ACCENT : UI_PANEL_ALT, false);
     }
 
+    const bool customSlot = selectedTemplateSlot >= 2u;
     ui_draw_button(&bottomConsole, 8, 154, 148, 34,
-                   UI_TEXT("CARGAR", "LOAD"),
-                   UI_PANEL_ALT, false);
-    ui_draw_button(&bottomConsole, 164, 154, 148, 34,
                    UI_TEXT("GUARDAR", "SAVE"),
-                   UI_PANEL_ALT, false);
-    ui_draw_button(&bottomConsole, 8, 194, 304, 32,
-                   UI_TEXT("RENOMBRAR", "RENAME"),
-                   UI_PANEL_ALT, false);
-    ui_print_label(&bottomConsole, 8, 228, 304,
-                   UI_TEXT("Todo se guarda en layout.txt.",
-                           "Everything is saved in layout.txt."),
-                   UI_MUTED, UI_BACKGROUND);
+                   customSlot ? UI_PANEL_ALT : UI_PANEL);
+    ui_draw_button(&bottomConsole, 164, 154, 148, 34,
+                   UI_TEXT("CARGAR", "LOAD"),
+                   touchLayout.templateOccupied[selectedTemplateSlot]
+                       ? UI_PANEL_ALT : UI_PANEL);
 }
 
 static bool prompt_template_name(char *name, size_t nameSize) {
@@ -2535,42 +2560,29 @@ static void handle_template_menu_touch(
 
     if (touch->py >= 154 && touch->py < 188) {
         if (touch->px < 160) {
-            if (touchLayout.templateOccupied[selectedTemplateSlot]) {
-                (void)touch_layout_select_template(&touchLayout, selectedTemplateSlot);
-                layoutTemplateMenuMode = false;
-                editor_save_layout();
-                snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
-                         UI_TEXT("Plantilla cargada.", "Template loaded."));
+            if (selectedTemplateSlot >= 2u) {
+                char name[TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH] = "";
+                if (touchLayout.templateOccupied[selectedTemplateSlot]) {
+                    snprintf(name, sizeof(name), "%s",
+                             touchLayout.templateNames[selectedTemplateSlot]);
+                } else {
+                    snprintf(name, sizeof(name), "%s",
+                             UI_TEXT("Mi plantilla", "My template"));
+                }
+                if ((touchLayout.templateOccupied[selectedTemplateSlot] ||
+                     prompt_template_name(name, sizeof(name))) &&
+                    touch_layout_save_template(&touchLayout, selectedTemplateSlot, name)) {
+                    editor_save_layout();
+                    snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
+                             UI_TEXT("Plantilla guardada.", "Template saved."));
+                }
             }
-        } else {
-            char name[TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH];
-            if (touchLayout.templateOccupied[selectedTemplateSlot]) {
-                snprintf(name, sizeof(name), "%s", touchLayout.templateNames[selectedTemplateSlot]);
-            } else {
-                snprintf(name, sizeof(name), UI_TEXT("Mi plantilla", "My template"));
-            }
-            if (prompt_template_name(name, sizeof(name)) &&
-                touch_layout_save_template(&touchLayout, selectedTemplateSlot, name)) {
-                editor_save_layout();
-                snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
-                         UI_TEXT("Plantilla guardada.", "Template saved."));
-                layoutTemplateMenuMode = false;
-            }
-        }
-        *forceUiRefresh = true;
-        *modeChanged = true;
-        return;
-    }
-
-    if (touch->py >= 194 && touch->py < 228 &&
-        touchLayout.templateOccupied[selectedTemplateSlot]) {
-        char name[TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH];
-        snprintf(name, sizeof(name), "%s", touchLayout.templateNames[selectedTemplateSlot]);
-        if (prompt_template_name(name, sizeof(name)) &&
-            touch_layout_rename_template(&touchLayout, selectedTemplateSlot, name)) {
+        } else if (touchLayout.templateOccupied[selectedTemplateSlot]) {
+            (void)touch_layout_select_template(&touchLayout, selectedTemplateSlot);
+            layoutTemplateMenuMode = false;
             editor_save_layout();
             snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
-                     UI_TEXT("Plantilla renombrada.", "Template renamed."));
+                     UI_TEXT("Plantilla cargada.", "Template loaded."));
         }
         *forceUiRefresh = true;
         *modeChanged = true;
@@ -2585,15 +2597,9 @@ static void draw_layout_editor_list(void) {
     draw_screen_power_icon();
     draw_restore_icon();
     draw_back_arrow_icon();
-    ui_draw_button(&bottomConsole, 72, 0, 70, 22,
-                   UI_TEXT("PLANT.", "TEMPL."), UI_PANEL_ALT, false);
-    ui_draw_button(&bottomConsole, 144, 0, 70, 22,
-                   UI_TEXT("REMAP", "REMAP"), UI_PANEL_ALT, false);
-    ui_draw_button(&bottomConsole, 216, 0, 68, 22,
-                   layoutTapOpensEditor
-                       ? UI_TEXT("EDITAR", "EDIT")
-                       : UI_TEXT("MOVER", "MOVE"),
-                   UI_PANEL_ALT, false);
+    draw_templates_icon();
+    draw_physical_remap_icon();
+    draw_editor_mode_icon();
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         draw_layout_control(&touchLayout.controls[i],
                             layoutEditorDragActive && i == selectedLayoutControl);
@@ -2761,7 +2767,14 @@ static void handle_layout_editor_touch(
             return;
         }
 
-        if (touch->py < 24 && touch->px >= 144 && touch->px < 214) {
+        if (touch->py < 24 && touch->px >= 144 && touch->px < 172) {
+            layoutTapOpensEditor = !layoutTapOpensEditor;
+            save_editor_mode();
+            *forceUiRefresh = true;
+            return;
+        }
+
+        if (touch->py < 24 && touch->px >= 108 && touch->px < 136) {
             physicalRemapMenuMode = true;
             remapChoosingTarget = false;
             *modeChanged = true;
@@ -2769,14 +2782,7 @@ static void handle_layout_editor_touch(
             return;
         }
 
-        if (touch->py < 24 && touch->px >= 216 && touch->px < 284) {
-            layoutTapOpensEditor = !layoutTapOpensEditor;
-            save_editor_mode();
-            *forceUiRefresh = true;
-            return;
-        }
-
-        if (touch->py < 24 && touch->px >= 72 && touch->px < 142) {
+        if (touch->py < 24 && touch->px >= 72 && touch->px < 100) {
             layoutTemplateMenuMode = true;
             selectedTemplateSlot = touchLayout.activeTemplate;
             *modeChanged = true;
