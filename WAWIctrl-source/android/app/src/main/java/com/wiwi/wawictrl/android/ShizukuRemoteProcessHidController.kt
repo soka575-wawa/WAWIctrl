@@ -9,7 +9,6 @@ import java.lang.reflect.InvocationTargetException
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import org.json.JSONObject
 
 /**
  * Compatibility fallback for Shizuku builds whose UserService bootstrap fails.
@@ -128,17 +127,11 @@ internal class ShizukuRemoteProcessHidController {
     }
 
     private fun handleHidOutputLine(line: String, writer: BufferedWriter) {
-        try {
-            val event = JSONObject(line)
-            if (event.optInt("eventId") == 13 && event.optInt("deviceId") == 3) {
-                synchronized(writer) {
-                    writer.write(HidDeviceProtocol.setReportReplyCommand())
-                    writer.newLine()
-                    writer.flush()
-                }
-            }
-        } catch (_: Exception) {
-            // Ignore ordinary diagnostics; only UHID SET_REPORT events are JSON.
+        val reply = HidDeviceProtocol.setReportReplyForOutputEvent(line) ?: return
+        synchronized(writer) {
+            writer.write(reply)
+            writer.newLine()
+            writer.flush()
         }
     }
 
