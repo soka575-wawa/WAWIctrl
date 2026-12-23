@@ -128,5 +128,59 @@ class UdpReceiverTests(unittest.TestCase):
         )
 
 
+    def test_invalid_datagram_reason_identifies_header_and_size_errors(self):
+        self.assertEqual("too_short", udp_receiver.invalid_datagram_reason(b"3D"))
+        self.assertEqual("bad_magic", udp_receiver.invalid_datagram_reason(b"BAD!!"))
+        self.assertEqual("unsupported_version_3", udp_receiver.invalid_datagram_reason(b"3DCP\x03"))
+        valid_v5 = udp_receiver.PACKET_V5.pack(
+            b"3DCP", 5, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+        )
+        self.assertEqual("wrong_size_v5", udp_receiver.invalid_datagram_reason(valid_v5[:-1]))
+
+    def test_diagnostics_tracks_ack_loss_wrap_stale_state_and_v5_inputs(self):
+        diagnostics = udp_receiver.ReceiverDiagnostics(4950)
+        start = __import__("time").monotonic()
+        diagnostics.started_at = start - 2.0
+        diagnostics.record_socket_listening()
+        sender = ("192.0.2.10", 40000)
+        packet = udp_receiver.DecodedPacket(
+            5, 0xFFFE, ["A", "ZL"], -100, 50, True, 120, 220,
+            -31, 42, 200, 255, False, True, False, True,
+            True, True, True, True, -4, 5, True, False,
+            -31, 42, True, False,
+        )
+        diagnostics.record_datagram(start)
+        diagnostics.record_packet(packet, start, sender)
+        diagnostics.record_ack_success()
+        diagnostics.record_datagram(start + 0.02)
+        diagnostics.record_packet(packet._replace(sequence=1), start + 0.02, sender)
+        diagnostics.record_ack_success()
+        diagnostics.record_datagram(start + 0.03)
+        diagnostics.record_packet(packet._replace(sequence=1), start + 0.03, sender)
+        diagnostics.record_datagram(start + 0.04)
+        diagnostics.record_packet(packet._replace(sequence=0), start + 0.04, sender)
+        diagnostics.record_datagram(start + 0.05)
+        diagnostics.record_invalid_packet("wrong_size_v5")
+        diagnostics.record_ack_error("test send failure")
+
+        report = diagnostics.report(now=start + 0.06)
+        self.assertIn("Datagrams received: 5", report)
+        self.assertIn("Valid 3DCP packets: 4", report)
+        self.assertIn("Invalid datagrams: 1", report)
+        self.assertIn("wrong_size_v5=1", report)
+        self.assertIn("ACK packets sent: 2", report)
+        self.assertIn("ACK send errors: 1", report)
+        self.assertIn("Duplicate sequences: 1", report)
+        self.assertIn("Out-of-order sequences: 1", report)
+        self.assertIn("Estimated missing sequence numbers: 2 (50.0%)", report)
+        self.assertIn("Protocol version: 5", report)
+        self.assertIn("New 3DS C-stick: -31,42", report)
+        self.assertIn("New 3DS ZL/ZR: True/False", report)
+        self.assertIn("Touchpad: contact=True", report)
+        self.assertIn("Connected (valid packet within 1.8s): True", report)
+        self.assertNotIn("192.0.2.10", report)
+        self.assertNotIn("40000", report)
+
+
 if __name__ == "__main__":
     unittest.main()
