@@ -23,6 +23,7 @@
 
 #include "config.h"
 #include "touch_layout.h"
+#include "motion_input.h"
 
 #define SOC_ALIGN       0x1000
 #define SOC_BUFFER_SIZE 0x100000
@@ -93,6 +94,10 @@ static bool physicalRemapMenuMode = false;
 static bool inputSourcesMenuMode = false;
 static bool gyroInputEnabled = false;
 static bool accelInputEnabled = false;
+static bool latestGyroSampleValid = false;
+static bool latestAccelSampleValid = false;
+static int16_t latestGyroX = 0, latestGyroY = 0, latestGyroZ = 0;
+static int16_t latestAccelX = 0, latestAccelY = 0, latestAccelZ = 0;
 static bool physicalControlsEnabled = true;
 static bool touchscreenControlsEnabled = true;
 static bool remapChoosingTarget = false;
@@ -2153,8 +2158,27 @@ static void draw_input_sources_menu(void) {
     for (unsigned int i = 0; i < 4; ++i) {
         char row[40];
         snprintf(row, sizeof(row), "%s: %s", labels[i], enabled[i] ? "ON" : "OFF");
-        ui_draw_button(&bottomConsole, 8, 55 + (int)i * 42, 304, 34, row, enabled[i] ? UI_PANEL_ALT : UI_PANEL, false);
+        ui_draw_button(&bottomConsole, 8, 49 + (int)i * 31, 304, 27, row,
+                       enabled[i] ? UI_PANEL_ALT : UI_PANEL, false);
     }
+
+    char gyroLine[72], accelLine[72];
+    if (latestGyroSampleValid) {
+        snprintf(gyroLine, sizeof(gyroLine), "%s X:%d Y:%d Z:%d",
+                 UI_TEXT("GIRO", "GYRO"), latestGyroX, latestGyroY, latestGyroZ);
+    } else {
+        snprintf(gyroLine, sizeof(gyroLine), "%s X:-- Y:-- Z:--", UI_TEXT("GIRO", "GYRO"));
+    }
+    if (latestAccelSampleValid) {
+        snprintf(accelLine, sizeof(accelLine), "%s X:%d Y:%d Z:%d",
+                 UI_TEXT("ACEL", "ACCEL"), latestAccelX, latestAccelY, latestAccelZ);
+    } else {
+        snprintf(accelLine, sizeof(accelLine), "%s X:-- Y:-- Z:--", UI_TEXT("ACEL", "ACCEL"));
+    }
+    ui_print_label(&bottomConsole, 8, 178, 304, gyroLine,
+                   gyroInputEnabled ? UI_GOOD : UI_MUTED, UI_BACKGROUND);
+    ui_print_label(&bottomConsole, 8, 198, 304, accelLine,
+                   accelInputEnabled ? UI_GOOD : UI_MUTED, UI_BACKGROUND);
 }
 
 static const char *touch_control_label(const TouchLayoutControl *control) {
@@ -2267,12 +2291,16 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
         int stripHeight = height / 5;
         if (stripHeight < 12) stripHeight = 12;
         if (stripHeight > height / 2) stripHeight = height / 2;
-        ui_draw_panel(&bottomConsole, x + 1, y + 1, width - 2, height - stripHeight, UI_PANEL_ALT, border);
-        ui_print_label(&bottomConsole, x + 3, y + (height - stripHeight) / 2 - 4, width - 6, "MOUSE", UI_TEXT_COLOR, UI_PANEL_ALT);
+        const UiColor mainArea = (control->mode & 1u) ? UI_PANEL_ALT : UI_PANEL;
+        const UiColor mainText = (control->mode & 1u) ? UI_TEXT_COLOR : UI_MUTED;
+        ui_draw_panel(&bottomConsole, x + 1, y + 1, width - 2, height - stripHeight, mainArea, border);
+        ui_print_label(&bottomConsole, x + 3, y + (height - stripHeight) / 2 - 4, width - 6,
+                       UI_TEXT("RATON", "MOUSE"), mainText, mainArea);
         const UiColor strip = (control->mode & 2u) ? UI_ACCENT : UI_PANEL;
+        const UiColor stripText = (control->mode & 2u) ? UI_TEXT_COLOR : UI_MUTED;
         ui_draw_panel(&bottomConsole, x + 1, y + height - stripHeight, width - 2, stripHeight - 1, strip, border);
-        ui_print_label(&bottomConsole, x + 3, y + height - stripHeight + (stripHeight - 8) / 2, width - 6, "RIGHT", UI_TEXT_COLOR, strip);
-        if (!(control->mode & 1u)) ui_print_label(&bottomConsole, x + width - 14, y + 3, 12, "OFF", UI_WARNING, UI_PANEL_ALT);
+        ui_print_label(&bottomConsole, x + 3, y + height - stripHeight + (stripHeight - 8) / 2, width - 6,
+                       UI_TEXT("DER.", "RIGHT"), stripText, strip);
     } else {
         ui_draw_button(&bottomConsole, x + 1, y + 1, width - 2, height - 2,
                        touch_control_label(control), fill, selected);
@@ -3194,10 +3222,48 @@ int main(int argc, char **argv) {
 
         circlePosition circle;
         hidCircleRead(&circle);
+
+        /*
+         * Read the last complete ring-buffer sample directly. hidScanInput()
+         * updates its convenience cache only when the sensor section's tick
+         * passes its per-frame gate; that cache can otherwise be zeroed between
+         * sensor updates. The shared-memory reader keeps the newest valid sample
+         * available for every outgoing UDP frame.
+         */
+        if (gyroInputEnabled) {
+            MotionInputSample sample;
+            if (hidSharedMem && motion_input_read_latest(
+                    hidSharedMem, 0x2B0u / sizeof(uint32_t),
+                    0x158u / sizeof(uint32_t), 32u, true, &sample)) {
+                latestGyroX = sample.x;
+                latestGyroY = sample.y;
+                latestGyroZ = sample.z;
+                latestGyroSampleValid = true;
+            }
+        } else {
+            latestGyroX = latestGyroY = latestGyroZ = 0;
+            latestGyroSampleValid = false;
+        }
+
+        if (accelInputEnabled) {
+            MotionInputSample sample;
+            if (hidSharedMem && motion_input_read_latest(
+                    hidSharedMem, 0x2B0u / sizeof(uint32_t),
+                    0x108u / sizeof(uint32_t), 8u, false, &sample)) {
+                latestAccelX = sample.x;
+                latestAccelY = sample.y;
+                latestAccelZ = sample.z;
+                latestAccelSampleValid = true;
+            }
+        } else {
+            latestAccelX = latestAccelY = latestAccelZ = 0;
+            latestAccelSampleValid = false;
+        }
+
         angularRate gyro = { 0 };
         accelVector accel = { 0 };
-        if (gyroInputEnabled) (void)hidGyroRead(&gyro);
-        if (accelInputEnabled) (void)hidAccelRead(&accel);
+        gyro.x = latestGyroX; gyro.y = latestGyroY; gyro.z = latestGyroZ;
+        accel.x = latestAccelX; accel.y = latestAccelY; accel.z = latestAccelZ;
 
         touchPosition touch;
         bool touchActive = (held & KEY_TOUCH) != 0;
@@ -3254,13 +3320,13 @@ int main(int argc, char **argv) {
                 if (editor_back_touched(&pressedTouch)) {
                     inputSourcesMenuMode = false;
                     modeChanged = true;
-                } else if (touchY >= 55 && touchY < 89) {
+                } else if (touchY >= 49 && touchY < 76) {
                     set_gyro_enabled(!gyroInputEnabled);
-                } else if (touchY >= 97 && touchY < 131) {
+                } else if (touchY >= 80 && touchY < 107) {
                     set_accel_enabled(!accelInputEnabled);
-                } else if (touchY >= 139 && touchY < 173) {
+                } else if (touchY >= 111 && touchY < 138) {
                     set_physical_controls_enabled(!physicalControlsEnabled);
-                } else if (touchY >= 181 && touchY < 215) {
+                } else if (touchY >= 142 && touchY < 169) {
                     set_touchscreen_controls_enabled(!touchscreenControlsEnabled);
                 }
                 forceUiRefresh = true;
