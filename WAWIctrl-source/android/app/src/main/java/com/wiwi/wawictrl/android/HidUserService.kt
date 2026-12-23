@@ -40,11 +40,10 @@ class HidUserService : IHidUserService.Stub() {
 
         Thread({
             try {
-                InputStreamReader(process.inputStream, StandardCharsets.UTF_8).buffered().use { reader ->
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        lastOutput = line.take(300)
-                        handleHidOutputLine(line, writer)
+                InputStreamReader(process.inputStream, StandardCharsets.UTF_8).use { reader ->
+                    HidOutputStreamParser.consume(reader) { message ->
+                        lastOutput = message.take(300)
+                        handleHidOutputLine(message, writer)
                     }
                 }
             } catch (_: Exception) {
