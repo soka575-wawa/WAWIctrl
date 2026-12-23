@@ -83,10 +83,10 @@ class HidReportEncoderTest {
     @Test
     fun cancelsOpposingHorizontalDirectionsWithoutReversingThem() {
         val horizontalConflict = (1L shl 10) or (1L shl 11)
-        assertEquals(8, HidReportEncoder.encode(packet(horizontalConflict))[2].toInt() and 0xFF)
+        assertEquals(8, HidReportEncoder.encode(packet(horizontalConflict))[3].toInt() and 0xFF)
 
         val upWithHorizontalConflict = horizontalConflict or (1L shl 8)
-        assertEquals(0, HidReportEncoder.encode(packet(upWithHorizontalConflict))[2].toInt() and 0xFF)
+        assertEquals(0, HidReportEncoder.encode(packet(upWithHorizontalConflict))[3].toInt() and 0xFF)
     }
 
     @Test
@@ -126,7 +126,7 @@ class HidReportEncoderTest {
 
 
     @Test
-    fun floatingControlsExtendThe3dsPacketIntoTheNineByteReport() {
+    fun floatingControlsExtendThe3dsPacketIntoTheTenByteReport() {
         VirtualControlsState.reset()
         try {
             VirtualControlsState.setLeftStickClick(true)
