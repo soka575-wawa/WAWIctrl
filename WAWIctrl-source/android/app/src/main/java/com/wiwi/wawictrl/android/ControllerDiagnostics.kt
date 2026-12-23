@@ -19,6 +19,7 @@ internal object ControllerDiagnostics {
         val maintenancePackets: Long,
         val receivedDatagrams: Long,
         val ackSentPackets: Long,
+        val ackSendErrors: Long,
         val invalidPackets: Long,
         val invalidPacketReasons: Map<String, Long>,
         val stalePackets: Long,
@@ -97,6 +98,7 @@ internal object ControllerDiagnostics {
     private var serviceStartedAtMs = 0L
     private var receivedDatagrams = 0L
     private var ackSentPackets = 0L
+    private var ackSendErrors = 0L
     private val invalidPacketReasons = linkedMapOf<String, Long>()
     private var duplicatePackets = 0L
     private var outOfOrderPackets = 0L
@@ -206,6 +208,7 @@ internal object ControllerDiagnostics {
     }
 
     fun recordAckSendError(message: String) = synchronized(lock) {
+        ackSendErrors++
         lastAckError = message.take(180)
         addEventLocked("Error enviando ACK UDP: $message")
     }
@@ -331,6 +334,7 @@ internal object ControllerDiagnostics {
             maintenancePackets = maintenancePackets,
             receivedDatagrams = receivedDatagrams,
             ackSentPackets = ackSentPackets,
+            ackSendErrors = ackSendErrors,
             invalidPackets = invalidPackets,
             invalidPacketReasons = invalidPacketReasons.toMap(),
             stalePackets = stalePackets,
@@ -399,6 +403,7 @@ internal object ControllerDiagnostics {
         previousControlPacket = null
         receivedDatagrams = 0L
         ackSentPackets = 0L
+        ackSendErrors = 0L
         invalidPackets = 0L
         invalidPacketReasons.clear()
         stalePackets = 0L
