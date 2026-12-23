@@ -379,6 +379,7 @@ class ReceiverDiagnostics:
             *input_rows,
             "Recent events:",
             *(list(self._events) or ["none"]),
+            "RTT: unavailable; 3DCA v1 only echoes the packet sequence and carries no round-trip timestamp.",
             "Privacy: sender IP/UDP port, specific local IP, MAC address and Wi-Fi network name are omitted.",
         ]
         return "\n".join(rows)
