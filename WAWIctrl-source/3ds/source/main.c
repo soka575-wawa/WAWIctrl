@@ -2294,13 +2294,20 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
         const UiColor mainArea = (control->mode & 1u) ? UI_PANEL_ALT : UI_PANEL;
         const UiColor mainText = (control->mode & 1u) ? UI_TEXT_COLOR : UI_MUTED;
         ui_draw_panel(&bottomConsole, x + 1, y + 1, width - 2, height - stripHeight, mainArea, border);
-        ui_print_label(&bottomConsole, x + 3, y + (height - stripHeight) / 2 - 4, width - 6,
-                       UI_TEXT("RATON", "MOUSE"), mainText, mainArea);
+        const char *mainLabel = UI_TEXT("RATON", "MOUSE");
+        const int mainLabelWidth = (int)strlen(mainLabel) * 8;
+        const int mainLabelX = x + 3 + ((width - 6) - mainLabelWidth) / 2;
+        ui_print_label(&bottomConsole, mainLabelX, y + (height - stripHeight) / 2 - 4,
+                       width - 6 - (mainLabelX - (x + 3)), mainLabel, mainText, mainArea);
         const UiColor strip = (control->mode & 2u) ? UI_ACCENT : UI_PANEL;
         const UiColor stripText = (control->mode & 2u) ? UI_TEXT_COLOR : UI_MUTED;
         ui_draw_panel(&bottomConsole, x + 1, y + height - stripHeight, width - 2, stripHeight - 1, strip, border);
-        ui_print_label(&bottomConsole, x + 3, y + height - stripHeight + (stripHeight - 8) / 2, width - 6,
-                       UI_TEXT("DER.", "RIGHT"), stripText, strip);
+        const char *stripLabel = UI_TEXT("DER.", "RIGHT");
+        const int stripLabelWidth = (int)strlen(stripLabel) * 8;
+        const int stripLabelX = x + 3 + ((width - 6) - stripLabelWidth) / 2;
+        ui_print_label(&bottomConsole, stripLabelX,
+                       y + height - stripHeight + (stripHeight - 8) / 2,
+                       width - 6 - (stripLabelX - (x + 3)), stripLabel, stripText, strip);
     } else {
         ui_draw_button(&bottomConsole, x + 1, y + 1, width - 2, height - 2,
                        touch_control_label(control), fill, selected);
