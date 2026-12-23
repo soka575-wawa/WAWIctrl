@@ -105,7 +105,7 @@ class HidDeviceProtocolTest {
         assertEquals(HidDeviceProtocol.SENSOR_FEATURE_REPORT_SIZE, HidDeviceProtocol.sensorFeatureReport(1).size)
         assertTrue(sensors.contains("0xa,0x16,0x3")) // Reporting State feature.
         assertTrue(sensors.contains("0xa,0x19,0x3")) // Power State feature.
-        assertTrue(!sensors.contains("0xa,0x1,0x2")) // Sensor State is not a Feature.
+        assertTrue(sensors.contains("0xa,0x1,0x2,0x15,0x0,0x25,0x6")) // Sensor State is an Input selector array, not a Feature.
         assertTrue(sensors.contains("0xa,0x3,0x3")) // 32-bit Sensor Status feature.
         assertTrue(sensors.contains("0xa,0xe,0x3")) // Report Interval feature.
         assertTrue(sensors.contains("0xa,0xf,0x3")) // Change Sensitivity Absolute feature.
