@@ -3,7 +3,7 @@ package com.wiwi.wawictrl.android
 /**
  * Source-independent gamepad state consumed by the virtual HID encoder.
  * v1 uses the Android floating controls for extended inputs.
- * v2 carries the extended controls directly from the 3DS.
+ * v4 carries the extended controls and source flags directly from the 3DS.
  */
 internal data class ControllerInputState(
     val buttonMask: Int = 0,

@@ -31,7 +31,7 @@ class HidDeviceProtocolTest {
             HidDeviceProtocol.reportCommand(gamepad)
         )
         assertTrue(HidDeviceProtocol.reportCommand(byteArrayOf(0, 1, 2))
-            .startsWith("{\\"id\\":2,\\"command\\":\\"report\\"")
+            .startsWith("{\"id\":2,\"command\":\"report\"")
     }
 
     @Test
