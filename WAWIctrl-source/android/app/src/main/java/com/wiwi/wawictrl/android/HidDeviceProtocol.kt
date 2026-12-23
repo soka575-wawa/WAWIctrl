@@ -179,17 +179,16 @@ internal object HidDeviceProtocol {
     )
 
     /*
-     * The id field selects the response to a GET_REPORT request; the UHID
-     * feature data itself includes the report-ID byte followed by eight
-     * properties: PC-attached, report-all, D0/full-power, Ready and 16 ms.
+     * The id field selects the GET_REPORT response. UHID feature data includes
+     * the report-ID byte followed by the 15 properties in descriptor order.
      */
     /** Full 16-byte feature report, including the HID Report ID. */
     internal fun sensorFeatureReport(reportId: Int): ByteArray {
         require(reportId in 1..2) { "ID de informe de sensor no reconocido: $reportId." }
         return if (reportId == 1) {
-            byteArrayOf(1, 1, 1, 1, 1, 0, 16, 0, 0, 0, 0, 0, 255, 127, 1, 128)
+            byteArrayOf(1, 1, 1, 1, 1, 0, 16, 0, 0, 0, 0, 0, -1, 127, 1, -128)
         } else {
-            byteArrayOf(2, 1, 1, 1, 1, 0, 16, 0, 0, 0, 0, 0, 255, 127, 1, 128)
+            byteArrayOf(2, 1, 1, 1, 1, 0, 16, 0, 0, 0, 0, 0, -1, 127, 1, -128)
         }
     }
 
