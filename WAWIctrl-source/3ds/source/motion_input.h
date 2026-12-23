@@ -6,19 +6,50 @@
 #include <stdint.h>
 
 /*
- * Read the most recently written sensor sample from libctru's HID shared-memory
- * ring. Entries are packed consecutively as three signed 16-bit components
- * (6 bytes per sample); the next sample may be only 2-byte aligned.
+ * libctru HID shared-memory layout:
+ *   accelerometer section: byte 0x108, 8 packed accelVector entries
+ *   gyroscope section:     byte 0x158, 32 packed angularRate entries
  *
- * HID shared-memory offsets are expressed in bytes in the system documentation:
- * accelerometer 0x108 (8 entries), gyroscope 0x158 (32 entries).
- * Gyroscope ring entries are stored X, Z, Y; accelerometer entries are X, Y, Z.
+ * Both records are exactly three signed 16-bit values. angularRate is stored
+ * as X, Z, Y in memory (see libctru/services/hid.h), so it is reordered here.
+ *
+ * hidScanInput() clamps the published ring index to the final valid entry and
+ * checks the two timestamps only when index == 0. Match that behavior: the
+ * timestamps are not required to be non-zero or refreshed for every index.
  */
 typedef struct MotionInputSample {
     int16_t x;
     int16_t y;
     int16_t z;
 } MotionInputSample;
+
+static inline uint64_t motion_input_read_u64(
+    const volatile uint32_t *words,
+    size_t index
+) {
+    const uint32_t low = words[index];
+    const uint32_t high = words[index + 1u];
+    return ((uint64_t)high << 32) | low;
+}
+
+static inline bool motion_input_section_is_stable(
+    const volatile uint32_t *section,
+    unsigned int index
+) {
+    if (index != 0u) return true;
+
+    const uint64_t tick0_before = motion_input_read_u64(section, 0u);
+    const uint64_t tick1_before = motion_input_read_u64(section, 2u);
+    if (tick0_before == tick1_before ||
+        (int64_t)tick0_before < 0 || (int64_t)tick1_before < 0) {
+        return false;
+    }
+
+    __sync_synchronize();
+    const uint64_t tick0_after = motion_input_read_u64(section, 0u);
+    const uint64_t tick1_after = motion_input_read_u64(section, 2u);
+    return tick0_before == tick0_after && tick1_before == tick1_after;
+}
 
 static inline bool motion_input_read_latest(
     const volatile uint32_t *shared_memory,
@@ -28,8 +59,8 @@ static inline bool motion_input_read_latest(
     bool gyroscope,
     MotionInputSample *sample
 ) {
-    if (!shared_memory || !sample || entry_count == 0 ||
-        section_word > shared_memory_words) {
+    if (!shared_memory || !sample || entry_count == 0u ||
+        section_word >= shared_memory_words) {
         return false;
     }
 
@@ -42,19 +73,19 @@ static inline bool motion_input_read_latest(
     }
 
     const volatile uint32_t *section = shared_memory + section_word;
-    const volatile uint8_t *shared_bytes = (const volatile uint8_t *)shared_memory;
-    for (unsigned int attempt = 0; attempt < 3; ++attempt) {
-        const uint32_t index_before = section[4];
-        const uint32_t tick_low_before = section[0];
-        const uint32_t tick_high_before = section[1];
+    const volatile uint8_t *shared_bytes =
+        (const volatile uint8_t *)shared_memory;
 
-        if (index_before >= entry_count ||
-            (tick_low_before == 0 && tick_high_before == 0)) {
-            return false;
-        }
+    for (unsigned int attempt = 0; attempt < 3u; ++attempt) {
+        const uint32_t published_index = section[4];
+        const unsigned int index = published_index >= entry_count
+            ? entry_count - 1u : (unsigned int)published_index;
+
+        if (!motion_input_section_is_stable(section, index)) return false;
 
         __sync_synchronize();
-        const size_t entry_byte = section_byte + 0x20u + (size_t)index_before * 6u;
+        const size_t entry_byte =
+            section_byte + 0x20u + (size_t)index * 6u;
         const volatile int16_t *entry =
             (const volatile int16_t *)(shared_bytes + entry_byte);
         const int16_t first = entry[0];
@@ -63,13 +94,8 @@ static inline bool motion_input_read_latest(
         __sync_synchronize();
 
         const uint32_t index_after = section[4];
-        const uint32_t tick_low_after = section[0];
-        const uint32_t tick_high_after = section[1];
-        if (index_before != index_after ||
-            tick_low_before != tick_low_after ||
-            tick_high_before != tick_high_after) {
-            continue;
-        }
+        if (published_index != index_after) continue;
+        if (!motion_input_section_is_stable(section, index)) continue;
 
         MotionInputSample result;
         result.x = first;
