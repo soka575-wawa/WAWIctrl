@@ -21,13 +21,21 @@ class HidDeviceProtocolTest {
         assertTrue(command.contains("0x5,0x2")) // Simulation Controls page
         assertTrue(command.contains("0xa,0xc5,0x0")) // Left trigger
         assertTrue(command.contains("0xa,0xc4,0x0")) // Right trigger
+        assertTrue(command.contains("0x9,0x33")) // First extended motion axis
+        assertTrue(command.contains("0x95,0x6")) // Six motion axes
+        val mouse = HidDeviceProtocol.mouseRegistrationCommand()
+        assertTrue(mouse.contains("WAWIctrl Mouse"))
+        assertTrue(mouse.contains("\"id\":2"))
     }
 
     @Test
     fun reportCommandSerializesNineByteReportsAsUnsignedValues() {
         assertEquals(
-            """{"id":1,"command":"report","report":[0,255,128,127,254,1,2,3,255]}""",
-            HidDeviceProtocol.reportCommand(byteArrayOf(0, -1, -128, 127, -2, 1, 2, 3, -1))
+            """{"id":1,"command":"report","report":[0,255,128,127,254,1,2,3,255,0,0,0,0,0,0,0,0,0,0,0,0]}""",
+            HidDeviceProtocol.reportCommand(ByteArray(21).also {
+                it[0] = 0; it[1] = -1; it[2] = -128; it[3] = 127; it[4] = -2
+                it[5] = 1; it[6] = 2; it[7] = 3; it[8] = -1
+            })
         )
     }
 
@@ -37,7 +45,7 @@ class HidDeviceProtocolTest {
             HidDeviceProtocol.reportCommand(byteArrayOf(0, 8, 0, 0))
             throw AssertionError("Expected a nine-byte report check.")
         } catch (expected: IllegalArgumentException) {
-            assertEquals("El informe HID debe medir 9 bytes.", expected.message)
+            assertEquals("Longitud de informe HID no reconocida: 4.", expected.message)
         }
     }
 }

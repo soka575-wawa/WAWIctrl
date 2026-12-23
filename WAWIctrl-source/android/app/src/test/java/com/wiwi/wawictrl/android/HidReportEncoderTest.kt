@@ -92,7 +92,7 @@ class HidReportEncoderTest {
     @Test
     fun neutralReportHasTenReleasedButtonsCenteredSticksNeutralHatAndTriggers() {
         assertArrayEquals(
-            byteArrayOf(0, 0, 8, 0, 0, 0, 0, 0, 0),
+            byteArrayOf(0, 0, 8, 0, 0, 0, 0, 0, 0) + ByteArray(12),
             HidReportEncoder.neutral()
         )
     }
@@ -176,6 +176,27 @@ class HidReportEncoderTest {
         assertEquals(64, report[8].toInt() and 0xFF)
     }
 
+    @Test
+    fun v3MotionValuesAreAppendedAsSixLittleEndianHidAxes() {
+        val motion = packet(0L).copy(protocolVersion = 3, gyroActive = true, accelActive = true,
+            gyroX = 0x1234, gyroY = -2, gyroZ = 300, accelX = -400, accelY = 500, accelZ = -600)
+        val report = HidReportEncoder.encode(motion)
+        assertEquals(21, report.size)
+        assertEquals(0x34, report[9].toInt() and 0xFF)
+        assertEquals(0x12, report[10].toInt() and 0xFF)
+        assertEquals(0xFE, report[11].toInt() and 0xFF)
+        assertEquals(0xFF, report[12].toInt() and 0xFF)
+        assertEquals(44, report[13].toInt() and 0xFF)
+        assertEquals(1, report[14].toInt() and 0xFF)
+    }
+
+    @Test
+    fun disabledMotionSourcesAreNeutralInHidOutput() {
+        val motion = packet(0L).copy(protocolVersion = 3, gyroActive = false, accelActive = false,
+            gyroX = 1000, accelZ = 2000)
+        val report = HidReportEncoder.encode(motion)
+        assertEquals(0, report.drop(9).count { it.toInt() != 0 })
+    }
     @Test
     fun v2DigitalTriggersUseButtonsAndKeepAnalogAxesNeutral() {
         val v2 = packet(0L).copy(
