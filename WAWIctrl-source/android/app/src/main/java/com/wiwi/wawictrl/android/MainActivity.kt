@@ -368,6 +368,8 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
     private val indicators = linkedMapOf<String, TextView>()
     private var lastSentHidReport: ByteArray? = null
+    private var lastSentMouseReport: ByteArray? = null
+    private var lastSentSensorReport: ByteArray? = null
     @Volatile private var lastMouseButtons = 0
     private val mouseReleaseTask = Runnable {
         lastMouseButtons = 0
@@ -1614,6 +1616,8 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     @Synchronized
     private fun resetHidReportDeduplication() {
         lastSentHidReport = null
+        lastSentMouseReport = null
+        lastSentSensorReport = null
     }
 
     private fun toggleHidController() {
@@ -1730,15 +1734,21 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     @Synchronized
     private fun sendHidReport(report: ByteArray, deduplicate: Boolean = true) {
         if (!hidActive) return
-        if (deduplicate && lastSentHidReport?.contentEquals(report) == true) return
+        val cached = when (report.size) {
+            HidDeviceProtocol.REPORT_SIZE -> lastSentHidReport
+            HidDeviceProtocol.MOUSE_REPORT_SIZE -> lastSentMouseReport
+            HidDeviceProtocol.SENSOR_REPORT_SIZE -> lastSentSensorReport
+            else -> null
+        }
+        if (deduplicate && cached?.contentEquals(report) == true) return
 
         val remoteProcess = hidRemoteProcessController
         if (remoteProcess != null) {
             try {
                 remoteProcess.sendReport(report)
-                lastSentHidReport = if (deduplicate) report.copyOf() else null
+                rememberHidReport(report, deduplicate)
             } catch (e: Exception) {
-                lastSentHidReport = null
+                clearHidReportCache(report.size)
                 runOnUiThread {
                     stopHidController("HID: se perdió el proceso remoto: ${e.message ?: e.javaClass.simpleName}")
                 }
@@ -1749,9 +1759,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         val remote = hidService ?: return
         try {
             remote.sendReport(report)
-            lastSentHidReport = if (deduplicate) report.copyOf() else null
+            rememberHidReport(report, deduplicate)
         } catch (_: RemoteException) {
-            lastSentHidReport = null
+            clearHidReportCache(report.size)
             hidActive = false
             runOnUiThread {
                 hidService = null
@@ -1763,8 +1773,25 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                 }
             }
         } catch (_: Exception) {
-            lastSentHidReport = null
+            clearHidReportCache(report.size)
             // The connection/status callback reports the failure; avoid interrupting UDP reception.
+        }
+    }
+
+    private fun rememberHidReport(report: ByteArray, deduplicate: Boolean) {
+        val copy = if (deduplicate) report.copyOf() else null
+        when (report.size) {
+            HidDeviceProtocol.REPORT_SIZE -> lastSentHidReport = copy
+            HidDeviceProtocol.MOUSE_REPORT_SIZE -> lastSentMouseReport = copy
+            HidDeviceProtocol.SENSOR_REPORT_SIZE -> lastSentSensorReport = copy
+        }
+    }
+
+    private fun clearHidReportCache(reportSize: Int) {
+        when (reportSize) {
+            HidDeviceProtocol.REPORT_SIZE -> lastSentHidReport = null
+            HidDeviceProtocol.MOUSE_REPORT_SIZE -> lastSentMouseReport = null
+            HidDeviceProtocol.SENSOR_REPORT_SIZE -> lastSentSensorReport = null
         }
     }
 
