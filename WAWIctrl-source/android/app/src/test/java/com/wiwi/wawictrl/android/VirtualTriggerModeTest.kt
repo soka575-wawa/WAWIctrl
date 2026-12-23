@@ -20,9 +20,9 @@ class VirtualTriggerModeTest {
         val report = HidReportEncoder.encodeState(input)
 
         assertEquals(HidDeviceProtocol.REPORT_SIZE, report.size)
-        assertEquals(173, report[7].toInt() and 0xFF)
-        assertEquals(91, report[8].toInt() and 0xFF)
-        assertEquals(0, report[1].toInt() and 0x0C)
+        assertEquals(173, report[8].toInt() and 0xFF)
+        assertEquals(91, report[9].toInt() and 0xFF)
+        assertEquals(0, report[2].toInt() and 0x0C)
     }
 
     @Test
@@ -32,7 +32,7 @@ class VirtualTriggerModeTest {
 
         assertEquals(0, report[7].toInt() and 0xFF)
         assertEquals(0, report[8].toInt() and 0xFF)
-        assertEquals(0x0C, report[1].toInt() and 0x0C)
+        assertEquals(0x0C, report[2].toInt() and 0x0C)
     }
 
     @Test
