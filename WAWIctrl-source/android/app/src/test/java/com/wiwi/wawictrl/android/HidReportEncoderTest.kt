@@ -212,6 +212,10 @@ class HidReportEncoderTest {
         assertEquals(true, registration.contains("0x76"))
         assertEquals(true, registration.contains("feature_reports"))
         assertEquals(true, registration.contains("[1,1,16,0,1,1,16,0]"))
+        assertEquals(
+            """{"id":3,"command":"send_set_report_reply","success":"true"}""",
+            HidDeviceProtocol.setReportReplyCommand()
+        )
     }
     @Test
     fun v2DigitalTriggersUseButtonsAndKeepAnalogAxesNeutral() {
