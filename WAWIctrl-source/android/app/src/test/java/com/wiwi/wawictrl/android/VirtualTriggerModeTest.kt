@@ -19,7 +19,7 @@ class VirtualTriggerModeTest {
         val input = ControllerInputState(leftTrigger = 173, rightTrigger = 91)
         val report = HidReportEncoder.encodeState(input)
 
-        assertEquals(9, report.size)
+        assertEquals(HidDeviceProtocol.REPORT_SIZE, report.size)
         assertEquals(173, report[7].toInt() and 0xFF)
         assertEquals(91, report[8].toInt() and 0xFF)
         assertEquals(0, report[1].toInt() and 0x0C)
