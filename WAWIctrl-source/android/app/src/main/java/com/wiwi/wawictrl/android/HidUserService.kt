@@ -101,7 +101,7 @@ class HidUserService : IHidUserService.Stub() {
             // changing their reporting interval. Acknowledge the sensor device.
             if (event.optInt("eventId") == 13 && event.optInt("deviceId") == 3) {
                 synchronized(writer) {
-                    writer.write("""{"id":3,"command":"send_set_report_reply","success":"true"}""")
+                    writer.write(HidDeviceProtocol.setReportReplyCommand())
                     writer.newLine()
                     writer.flush()
                 }
