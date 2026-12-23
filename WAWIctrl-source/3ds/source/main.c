@@ -1774,7 +1774,7 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
     draw_battery_indicator(redrawTopBase);
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(48, "%s", UI_TEXT("RED Y RECEPTOR", "NETWORK AND RECEIVER"));
+    print_ui_line(48, "%s", UI_TEXT("CONEXION", "CONNECTION"));
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
     print_ui_line(48, "IP 3DS: %s", localIp);
     print_ui_line(48, "%s: %s:%d", UI_TEXT("DESTINO", "TARGET"), targetIp, targetPort);
