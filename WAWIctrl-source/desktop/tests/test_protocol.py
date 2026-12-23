@@ -36,6 +36,18 @@ def make_v2(sequence=1, buttons=0, x=0, y=0, rx=0, ry=0, lt=0, rt=0, flags=0):
     )
 
 
+def make_v3(sequence=7, *, source_flags=0x0F, touchpad_flags=0x07,
+            dx=-120, dy=90, gyro=(100, -200, 300), accel=(-400, 500, -600)):
+    base = make_v2(sequence=sequence, buttons=0x1234, x=12, y=-34,
+                   rx=56, ry=-78, lt=99, rt=201, flags=0x1F)
+    return (
+        base[:26] + bytes([source_flags, touchpad_flags])
+        + dx.to_bytes(2, "big", signed=True)
+        + dy.to_bytes(2, "big", signed=True)
+        + b"".join(value.to_bytes(2, "big", signed=True) for value in (*gyro, *accel))
+    )
+
+
 class ProtocolTests(unittest.TestCase):
     def test_decodes_v1_and_keeps_new_controls_neutral(self):
         packet = decode_packet(make_v1(sequence=19, buttons=(1 << 0) | (1 << 11), x=-120, y=90))
@@ -65,6 +77,28 @@ class ProtocolTests(unittest.TestCase):
         self.assertTrue(packet.macro_pressed(0))
         self.assertTrue(packet.macro_pressed(3))
         self.assertTrue(packet.pressed(18))
+
+    def test_decodes_v3_motion_touchpad_and_source_flags(self):
+        packet = decode_packet(make_v3())
+        self.assertIsNotNone(packet)
+        self.assertEqual(packet.protocol_version, 3)
+        self.assertTrue(packet.gyro_active)
+        self.assertTrue(packet.accel_active)
+        self.assertTrue(packet.physical_enabled)
+        self.assertTrue(packet.touchscreen_enabled)
+        self.assertTrue(packet.touchpad_contact)
+        self.assertTrue(packet.mouse_left_click)
+        self.assertTrue(packet.mouse_right_click)
+        self.assertEqual((packet.mouse_dx, packet.mouse_dy), (-120, 90))
+        self.assertEqual((packet.gyro_x, packet.gyro_y, packet.gyro_z), (100, -200, 300))
+        self.assertEqual((packet.accel_x, packet.accel_y, packet.accel_z), (-400, 500, -600))
+
+    def test_v3_can_disable_each_input_source_independently(self):
+        packet = decode_packet(make_v3(source_flags=0))
+        self.assertFalse(packet.gyro_active)
+        self.assertFalse(packet.accel_active)
+        self.assertFalse(packet.physical_enabled)
+        self.assertFalse(packet.touchscreen_enabled)
 
     def test_rejects_bad_magic_version_and_size(self):
         self.assertIsNone(decode_packet(b"BAD!" + bytes(22)))
