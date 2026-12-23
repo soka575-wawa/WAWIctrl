@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSlider,
     QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
     QHeaderView, QAbstractItemView, QSizePolicy, QSpacerItem, QGroupBox,
-    QFormLayout,
+    QFormLayout, QInputDialog,
 )
 
 from . import __version__
@@ -51,7 +51,13 @@ TEXT = {
         "network_ip": "IP DEL PC PARA LA 3DS", "ip_hint": "Selecciona la interfaz y escribe esta IP en la configuración de red de la 3DS.",
         "no_ip": "No se detectó una IPv4 LAN activa.", "ack_sent": "ACK enviados", "ack_errors": "Errores de ACK",
         "reset_settings": "RESTABLECER CONFIGURACIÓN", "reset_title": "Restablecer configuración",
-        "tutorial": "TUTORIAL",
+        "tutorial": "TUTORIAL", "more_guides": "MAS GUIAS",
+        "guide_gamepad": "Modo mando virtual",
+        "guide_keyboard": "Modo teclado y asignacion",
+        "guide_profiles": "Perfiles por juego",
+        "guide_macros": "Macros M1-M4",
+        "guide_sticks": "Zona muerta y sensibilidad",
+        "guide_diagnostics": "Conexion y diagnostico",
         "reset_confirm": "Se restaurarán los ajustes predeterminados y se borrarán los tres perfiles guardados. ¿Continuar?",
         "reset_done": "Configuración restablecida.", "github": "GITHUB", "instagram": "INSTAGRAM",
         "language": "Idioma", "theme": "Paleta de colores",
@@ -136,7 +142,13 @@ TEXT = {
         "network_ip": "PC IP FOR THE 3DS", "ip_hint": "Select the network interface and enter this IP in the 3DS network settings.",
         "no_ip": "No active LAN IPv4 address was found.", "ack_sent": "ACK packets sent", "ack_errors": "ACK errors",
         "reset_settings": "RESET CONFIGURATION", "reset_title": "Reset configuration",
-        "tutorial": "TUTORIAL",
+        "tutorial": "TUTORIAL", "more_guides": "MORE GUIDES",
+        "guide_gamepad": "Virtual gamepad mode",
+        "guide_keyboard": "Keyboard mode and mapping",
+        "guide_profiles": "Per-game profiles",
+        "guide_macros": "M1-M4 macros",
+        "guide_sticks": "Dead zone and sensitivity",
+        "guide_diagnostics": "Connection and diagnostics",
         "reset_confirm": "Default settings will be restored and all three saved profiles will be deleted. Continue?",
         "reset_done": "Configuration restored.", "github": "GITHUB", "instagram": "INSTAGRAM",
         "language": "Language", "theme": "Color palette",
@@ -587,7 +599,12 @@ class MainWindow(QMainWindow):
 
         self.tutorial_button = QPushButton(tr(self.data["language"], "tutorial"))
         self.tutorial_button.clicked.connect(lambda: self._show_tutorial(first_run=False))
-        form.addRow(self.tutorial_button)
+        self.additional_tutorial_button = QPushButton(tr(self.data["language"], "more_guides"))
+        self.additional_tutorial_button.clicked.connect(self._show_additional_tutorials)
+        tutorial_row = QHBoxLayout()
+        tutorial_row.addWidget(self.tutorial_button)
+        tutorial_row.addWidget(self.additional_tutorial_button)
+        form.addRow(tutorial_row)
 
         self.deadzone_slider = QSlider(Qt.Horizontal)
         self.deadzone_slider.setRange(0, 50)
@@ -898,6 +915,7 @@ class MainWindow(QMainWindow):
         self.theme_form_label.setText(tr(language, "theme"))
         self.mode_form_label.setText(tr(language, "mode"))
         self.tutorial_button.setText(tr(language, "tutorial"))
+        self.additional_tutorial_button.setText(tr(language, "more_guides"))
         self.deadzone_form_label.setText(tr(language, "deadzone"))
         self.sensitivity_form_label.setText(tr(language, "sensitivity"))
         self.right_deadzone_form_label.setText(tr(language, "right_deadzone"))
@@ -922,6 +940,66 @@ class MainWindow(QMainWindow):
         self._rebuild_mapping_table()
         self._apply_theme()
         self._refresh_live_status()
+
+    def _show_additional_tutorials(self) -> None:
+        language = self.data.get("language", "es")
+        topic_keys = [
+            "guide_gamepad", "guide_keyboard", "guide_profiles",
+            "guide_macros", "guide_sticks", "guide_diagnostics",
+        ]
+        labels = [tr(language, key) for key in topic_keys]
+        topic, accepted = QInputDialog.getItem(
+            self,
+            "WAWIctrl · " + ("Guias adicionales" if language == "es" else "Additional guides"),
+            "Selecciona una guia:" if language == "es" else "Choose a guide:",
+            labels,
+            0,
+            False,
+        )
+        if not accepted:
+            return
+        index = labels.index(topic)
+        windows = sys.platform == "win32"
+        contents = [
+            (
+                "El modo Mando virtual crea un dispositivo XInput. En Windows necesita ViGEmBus, que puedes instalar desde la pagina Conexion; acepta el aviso de administrador y reinicia WAWIctrl cuando termine. En Linux crea un dispositivo virtual mediante /dev/uinput: configura los permisos del dispositivo y vuelve a iniciar sesion; no ejecutes la aplicacion como root."
+                if language == "es" else
+                "Virtual Gamepad creates an XInput device. On Windows it requires ViGEmBus, available from the Connection page; approve the administrator prompt and restart WAWIctrl afterwards. On Linux it creates a virtual device through /dev/uinput: configure device permissions and log in again; do not run the application as root."
+            ),
+            (
+                "Selecciona Teclado como modo de salida. En Asignacion de teclas puedes asociar cada boton a una tecla o combinacion, por ejemplo CTRL+ALT+1. Usa NONE para desactivar un control. Las pulsaciones se mantienen mientras el control esta activo y se liberan al soltarlo o detener el receptor."
+                if language == "es" else
+                "Select Keyboard as the output mode. In Key Mapping, assign each control a key or combination, such as CTRL+ALT+1. Use NONE to disable a control. Key-down events remain active while the control is pressed and are released when it is released or the receiver stops."
+            ),
+            (
+                "Hay tres perfiles. Usa Guardar para conservar las asignaciones de teclado, las combinaciones de macros y los ajustes independientes de ambos sticks. Usa Cargar al cambiar de juego. Si creas un perfil nuevo, guardalo antes de cambiar cualquier asignacion."
+                if language == "es" else
+                "There are three profiles. Use Save to preserve keyboard mappings, macro shortcuts and the independent tuning of both sticks. Use Load when switching games. Save a new profile before changing any mappings."
+            ),
+            (
+                "M1-M4 llegan desde la 3DS como indicadores separados. En Desktop puedes asociar una combinacion adicional de teclado a cada macro. La combinacion se activa mientras la macro esta pulsada y se libera al soltarla."
+                if language == "es" else
+                "M1-M4 arrive from the 3DS as separate flags. Desktop lets you assign an additional keyboard shortcut to each macro. The shortcut is held while the macro is pressed and released when it is released."
+            ),
+            (
+                "La zona muerta descarta movimientos pequenos alrededor del centro; aumentala si el stick deriva. La sensibilidad escala la respuesta despues de la zona muerta. El Circle Pad y el stick derecho tienen controles separados. Los cambios se aplican inmediatamente y se guardan en Ajustes y perfiles."
+                if language == "es" else
+                "Dead zone ignores small movements around the center; increase it if a stick drifts. Sensitivity scales the response after the dead zone. Circle Pad and right stick have separate controls. Changes apply immediately and are stored in Settings and profiles."
+            ),
+            (
+                "Conecta PC y 3DS a la misma red, introduce en la 3DS la IP que muestra Conexion y permite el puerto UDP en el firewall. Diagnostico muestra paquetes, secuencias, ACK, intervalo, jitter y estado del backend. Si no hay entradas, revisa la IP, el puerto, el firewall y el aislamiento del hotspot."
+                if language == "es" else
+                "Connect the PC and 3DS to the same network, enter the IP shown on the Connection page in the 3DS, and allow the UDP port through the firewall. Diagnostics shows packets, sequences, ACKs, interval, jitter and backend state. If no input arrives, check the IP, port, firewall and hotspot isolation."
+            ),
+        ]
+        box = QMessageBox(self)
+        box.setWindowTitle("WAWIctrl · " + ("Guia" if language == "es" else "Guide"))
+        box.setText(labels[index])
+        box.setInformativeText(contents[index])
+        box.setIcon(QMessageBox.Information)
+        box.setStandardButton(QMessageBox.Ok)
+        box.button(QMessageBox.Ok).setText("Cerrar" if language == "es" else "Close")
+        box.exec()
 
     def _show_tutorial(self, first_run: bool = False) -> None:
         language = self.data.get("language", "es")
