@@ -929,6 +929,7 @@ static bool finish_combo_capture(u32 held, char statusMessage[96]) {
 static bool save_input_sources(void);
 static void reset_stick_actions(void);
 static bool save_stick_actions(void);
+static void draw_stick_actions_menu(void);
 
 static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
                                 struct sockaddr_in *destination, char statusMessage[96]) {
