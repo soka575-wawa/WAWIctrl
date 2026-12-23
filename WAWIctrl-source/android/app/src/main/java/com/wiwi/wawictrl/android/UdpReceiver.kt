@@ -7,6 +7,23 @@ import java.net.InetSocketAddress
 import java.net.SocketException
 import java.net.SocketTimeoutException
 
+private fun invalidDatagramReason(data: ByteArray, length: Int): String {
+    if (length < 5) return "too_short"
+    if (data[0] != '3'.code.toByte() || data[1] != 'D'.code.toByte() ||
+        data[2] != 'C'.code.toByte() || data[3] != 'P'.code.toByte()
+    ) return "bad_magic"
+
+    val version = data[4].toInt() and 0xFF
+    val expectedLength = when (version) {
+        1 -> ControllerPacket.SIZE_V1
+        2 -> ControllerPacket.SIZE_V2
+        4 -> ControllerPacket.SIZE_V4
+        5 -> ControllerPacket.SIZE_V5
+        else -> return "unsupported_version_$version"
+    }
+    return if (length == expectedLength) "invalid_packet" else "wrong_size_v$version"
+}
+
 /** UDP worker owned by ControllerStatusService; it retries socket failures while running. */
 class UdpReceiver(
     private val port: Int,
