@@ -77,6 +77,7 @@ internal object HidDeviceProtocol {
         0x95, 0x02,             // Report Count (2 triggers)
         0x81, 0x02,             // Input (Data, Variable, Absolute)
         // Six unique signed 16-bit axes for gyro and accelerometer samples.
+        0x05, 0x01,       // Return to Generic Desktop usage page.
         // X/Y/Z and Rz are already used by the sticks; use Rx/Ry,
         // Slider, Dial, Wheel and Vx for the sensor extension.
         0x09, 0x33, 0x09, 0x34, 0x09, 0x36,
