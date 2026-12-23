@@ -66,8 +66,9 @@ class LinuxGamepadBackendTests(unittest.TestCase):
         for code in (self.ec.ABS_X, self.ec.ABS_Y, self.ec.ABS_RX, self.ec.ABS_RY,
                      self.ec.ABS_HAT2X, self.ec.ABS_HAT2Y):
             self.assertIn(code, axes)
-        self.assertNotIn(self.ec.ABS_Z, axes)
-        self.assertNotIn(self.ec.ABS_RZ, axes)
+        for code in (self.ec.ABS_Z, self.ec.ABS_RZ, self.ec.ABS_THROTTLE,
+                     self.ec.ABS_RUDDER, self.ec.ABS_WHEEL, self.ec.ABS_GAS):
+            self.assertIn(code, axes)
         self.assertEqual((0, 255), (axes[self.ec.ABS_HAT2Y].min, axes[self.ec.ABS_HAT2Y].max))
 
     def test_home_button_is_exposed_as_guide(self):
@@ -82,8 +83,22 @@ class LinuxGamepadBackendTests(unittest.TestCase):
         self.assertEqual(32767, values[self.ec.ABS_RY])
         self.assertEqual(96, values[self.ec.ABS_HAT2Y])
         self.assertEqual(213, values[self.ec.ABS_HAT2X])
-        self.assertNotIn(self.ec.ABS_Z, values)
-        self.assertNotIn(self.ec.ABS_RZ, values)
+        self.assertEqual(0, values[self.ec.ABS_Z])
+        self.assertEqual(0, values[self.ec.ABS_RZ])
+
+    def test_motion_axes_are_transmitted_and_zeroed_when_disabled(self):
+        self.backend.apply(packet(protocol_version=3, gyro_active=True, accel_active=True,
+                                  gyro_x=100, gyro_y=-200, gyro_z=300,
+                                  accel_x=-400, accel_y=500, accel_z=-600))
+        expected = {
+            self.ec.ABS_Z: 100, self.ec.ABS_RZ: -200, self.ec.ABS_THROTTLE: 300,
+            self.ec.ABS_RUDDER: -400, self.ec.ABS_WHEEL: 500, self.ec.ABS_GAS: -600,
+        }
+        for code, value in expected.items():
+            self.assertIn((self.ec.EV_ABS, code, value), self.device.writes)
+        self.backend.apply(packet(protocol_version=3, gyro_active=False, accel_active=False))
+        for code in expected:
+            self.assertIn((self.ec.EV_ABS, code, 0), self.device.writes)
 
     def test_digital_triggers_are_independent_buttons(self):
         self.backend.apply(packet(left_trigger_digital=True, left_trigger_pressed=True,
@@ -111,38 +126,72 @@ class FakeXboxPad:
     def right_trigger(self, **kw): self.calls.append(("right_trigger", kw))
 
 
+class LinuxMouseBackendTests(unittest.TestCase):
+    def test_relative_motion_and_left_right_clicks(self):
+        ec = fake_ecodes()
+        fake_evdev = types.SimpleNamespace(UInput=FakeUInput, ecodes=ec)
+        with patch.dict(sys.modules, {"evdev": fake_evdev}), patch("wawictrl_desktop.backends.sys.platform", "linux"):
+            backend = DesktopMouseBackend()
+            backend.apply(packet(protocol_version=3, mouse_dx=7, mouse_dy=-9,
+                                 mouse_left_click=True, mouse_right_click=True))
+            writes = FakeUInput.instance.writes
+            self.assertIn((ec.EV_REL, ec.REL_X, 7), writes)
+            self.assertIn((ec.EV_REL, ec.REL_Y, -9), writes)
+            self.assertIn((ec.EV_KEY, ec.BTN_LEFT, 1), writes)
+            self.assertIn((ec.EV_KEY, ec.BTN_LEFT, 0), writes)
+            self.assertIn((ec.EV_KEY, ec.BTN_RIGHT, 1), writes)
+            self.assertIn((ec.EV_KEY, ec.BTN_RIGHT, 0), writes)
+            backend.close()
+
+class FakeDS4Pad(FakeXboxPad):
+    def press_special_button(self, **kw): self.calls.append(("press_special_button", kw))
+    def release_special_button(self, **kw): self.calls.append(("release_special_button", kw))
+    def directional_pad(self, **kw): self.calls.append(("directional_pad", kw))
+    def gyroscope(self, **kw): self.calls.append(("gyroscope", kw))
+    def accelerometer(self, **kw): self.calls.append(("accelerometer", kw))
+
+
 class WindowsGamepadBackendTests(unittest.TestCase):
-    def test_windows_mapping_arguments_with_mocked_vgamepad(self):
-        names = ("A B X Y LEFT_SHOULDER RIGHT_SHOULDER START BACK DPAD_UP DPAD_DOWN "
-                 "DPAD_LEFT DPAD_RIGHT LEFT_THUMB RIGHT_THUMB GUIDE").split()
-        buttons = types.SimpleNamespace(**{
-            "XUSB_GAMEPAD_" + name: i for i, name in enumerate(names)
-        })
-        fake = types.SimpleNamespace(XUSB_BUTTON=buttons, VX360Gamepad=FakeXboxPad)
+    def test_windows_ds4_maps_normal_controls_and_motion_axes(self):
+        button_names = (
+            "DS4_BUTTON_CROSS DS4_BUTTON_CIRCLE DS4_BUTTON_SQUARE DS4_BUTTON_TRIANGLE "
+            "DS4_BUTTON_SHOULDER_LEFT DS4_BUTTON_SHOULDER_RIGHT DS4_BUTTON_OPTIONS "
+            "DS4_BUTTON_SHARE DS4_BUTTON_THUMB_LEFT DS4_BUTTON_THUMB_RIGHT"
+        ).split()
+        buttons = types.SimpleNamespace(**{name: index for index, name in enumerate(button_names)})
+        special = types.SimpleNamespace(DS4_SPECIAL_BUTTON_PS=1)
+        dpad = types.SimpleNamespace(
+            DS4_BUTTON_DPAD_NONE=8, DS4_BUTTON_DPAD_NORTH=0, DS4_BUTTON_DPAD_NORTHEAST=1,
+            DS4_BUTTON_DPAD_EAST=2, DS4_BUTTON_DPAD_SOUTHEAST=3, DS4_BUTTON_DPAD_SOUTH=4,
+            DS4_BUTTON_DPAD_SOUTHWEST=5, DS4_BUTTON_DPAD_WEST=6, DS4_BUTTON_DPAD_NORTHWEST=7,
+        )
+        fake = types.SimpleNamespace(DS4_BUTTONS=buttons, DS4_SPECIAL_BUTTONS=special,
+                                     DS4_DPAD_DIRECTIONS=dpad, VDS4Gamepad=FakeDS4Pad)
         with patch.dict(sys.modules, {"vgamepad": fake}):
             backend = WindowsGamepadBackend(deadzone=0, sensitivity=100, right_deadzone=0, right_sensitivity=150)
-            backend.apply(packet(circle_x=-156, circle_y=78,
-                                  right_stick_x=156, right_stick_y=-78,
-                                  left_trigger_digital=True, left_trigger_pressed=True,
-                                  right_trigger=124, buttons=(1 << 18)))
+            backend.apply(packet(circle_x=-156, circle_y=78, right_stick_x=156, right_stick_y=-78,
+                                 left_trigger_digital=True, left_trigger_pressed=True, right_trigger=124,
+                                 buttons=(1 << 18) | (1 << 8) | (1 << 11),
+                                 gyro_active=True, accel_active=True,
+                                 gyro_x=101, gyro_y=-202, gyro_z=303,
+                                 accel_x=-404, accel_y=505, accel_z=-606))
             calls = backend.pad.calls
             left = next(call[1] for call in calls if call[0] == "left_joystick_float")
             right = next(call[1] for call in calls if call[0] == "right_joystick_float")
             self.assertEqual(-1.0, left["x_value_float"])
-            self.assertAlmostEqual(normalize_axis(78, 0, 100), left["y_value_float"])
+            self.assertAlmostEqual(-normalize_axis(78, 0, 100), left["y_value_float"])
             self.assertAlmostEqual(1.0, right["x_value_float"], places=5)
-            self.assertAlmostEqual(-normalize_axis(78, 0, 150), right["y_value_float"])
-            self.assertIn(("press_button", {"button": buttons.XUSB_GAMEPAD_GUIDE}), calls)
+            self.assertAlmostEqual(normalize_axis(78, 0, 150), right["y_value_float"])
+            self.assertIn(("press_special_button", {"special_button": 1}), calls)
+            self.assertIn(("directional_pad", {"direction": 1}), calls)
             self.assertIn(("left_trigger", {"value": 255}), calls)
             self.assertIn(("right_trigger", {"value": 124}), calls)
-            backend.apply(packet(
-                left_trigger=91, left_trigger_digital=False, left_trigger_pressed=True,
-                right_trigger=124, right_trigger_digital=False, right_trigger_pressed=True,
-            ))
-            self.assertIn(("left_trigger", {"value": 91}), backend.pad.calls)
-            self.assertIn(("right_trigger", {"value": 124}), backend.pad.calls)
+            self.assertIn(("gyroscope", {"x_value": 101, "y_value": -202, "z_value": 303}), calls)
+            self.assertIn(("accelerometer", {"x_value": -404, "y_value": 505, "z_value": -606}), calls)
+            backend.apply(packet(gyro_active=False, accel_active=False))
+            self.assertIn(("gyroscope", {"x_value": 0, "y_value": 0, "z_value": 0}), backend.pad.calls)
+            self.assertIn(("accelerometer", {"x_value": 0, "y_value": 0, "z_value": 0}), backend.pad.calls)
             backend.close()
-
 
 @unittest.skipUnless(sys.platform == "win32", "Win32 SendInput API only")
 class WindowsKeyboardBackendTests(unittest.TestCase):
