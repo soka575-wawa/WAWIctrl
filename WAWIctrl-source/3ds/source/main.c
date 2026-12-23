@@ -2801,12 +2801,21 @@ static void handle_layout_editor_touch(
         int selected = editor_pick_control(touch);
         if (selected >= 0) {
             selectedLayoutControl = (unsigned int)selected;
-            TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
-            layoutEditorDragActive = true;
-            layoutEditorDragMoved = false;
-            layoutEditorGrabOffsetX = (int)touch->px - (int)control->x * UI_CELL_SIZE;
-            layoutEditorGrabOffsetY = (int)touch->py - (int)control->y * UI_CELL_SIZE;
             layoutEditorStatus[0] = '\0';
+            if (layoutTapOpensEditor) {
+                /* EDIT mode: any tap opens the panel; controls cannot be dragged. */
+                layoutEditorDragActive = false;
+                layoutEditorDetail = true;
+                layoutMacroEditMode = false;
+                *modeChanged = true;
+            } else {
+                /* MOVE mode: a touch only starts a drag; it never opens the panel. */
+                TouchLayoutControl *control = &touchLayout.controls[selectedLayoutControl];
+                layoutEditorDragActive = true;
+                layoutEditorDragMoved = false;
+                layoutEditorGrabOffsetX = (int)touch->px - (int)control->x * UI_CELL_SIZE;
+                layoutEditorGrabOffsetY = (int)touch->py - (int)control->y * UI_CELL_SIZE;
+            }
             *forceUiRefresh = true;
         }
         return;
@@ -3205,7 +3214,14 @@ int main(int argc, char **argv) {
                     statusMessage[0] = '\0';
                 }
                 forceUiRefresh = true;
-            }
+            } else if (configTab == 2 && !resetConfirmPending &&
+                       touch_in_rows(touchY, TOUCH_ROW_TUTORIAL, 4)) {
+                if (touch_on_full_width_row(&pressedTouch, TOUCH_ROW_TUTORIAL, 4)) {
+                    tutorialMode = true;
+                    tutorialPage = 0;
+                    statusMessage[0] = '\\0';
+                }
+                forceUiRefresh = true;
         }
 
         if (layoutEditorMode && !layoutEditorDetail && layoutEditorDragActive) {
@@ -3213,12 +3229,7 @@ int main(int argc, char **argv) {
                 editor_update_drag(&touch, &forceUiRefresh);
             } else {
                 layoutEditorDragActive = false;
-                if (layoutEditorDragMoved) {
-                    editor_save_layout();
-                } else if (layoutTapOpensEditor) {
-                    layoutEditorDetail = true;
-                    modeChanged = true;
-                }
+                if (layoutEditorDragMoved) editor_save_layout();
                 forceUiRefresh = true;
             }
         }
