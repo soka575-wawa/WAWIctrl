@@ -10,6 +10,7 @@ import java.lang.reflect.InvocationTargetException
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import org.json.JSONObject
 
 /**
  * Compatibility fallback for Shizuku builds whose UserService bootstrap fails.
@@ -37,18 +38,20 @@ internal class ShizukuRemoteProcessHidController {
         hidProcess = process
         lastOutput.set("")
 
-        startOutputReader(process.inputStream, "3DS-HID-Remote-Stdout")
-        startOutputReader(process.errorStream, "3DS-HID-Remote-Stderr")
-
         val writer = BufferedWriter(OutputStreamWriter(process.outputStream, StandardCharsets.UTF_8))
         hidWriter = writer
-        writer.write(HidDeviceProtocol.registrationCommand())
-        writer.newLine()
-        writer.write(HidDeviceProtocol.mouseRegistrationCommand())
-        writer.newLine()
-        writer.write(HidDeviceProtocol.sensorRegistrationCommand())
-        writer.newLine()
-        writer.flush()
+        startOutputReader(process.inputStream, "3DS-HID-Remote-Stdout", writer)
+        startOutputReader(process.errorStream, "3DS-HID-Remote-Stderr")
+
+        synchronized(writer) {
+            writer.write(HidDeviceProtocol.registrationCommand())
+            writer.newLine()
+            writer.write(HidDeviceProtocol.mouseRegistrationCommand())
+            writer.newLine()
+            writer.write(HidDeviceProtocol.sensorRegistrationCommand())
+            writer.newLine()
+            writer.flush()
+        }
 
         Thread.sleep(350)
         if (!isRemoteProcessAlive(process)) {
@@ -101,13 +104,20 @@ internal class ShizukuRemoteProcessHidController {
         }
     }
 
-    private fun startOutputReader(stream: InputStream, threadName: String) {
+    private fun startOutputReader(
+        stream: InputStream,
+        threadName: String,
+        writer: BufferedWriter? = null
+    ) {
         Thread({
             try {
                 BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { reader ->
                     while (true) {
                         val line = reader.readLine() ?: break
-                        if (line.isNotBlank()) lastOutput.set(line.take(300))
+                        if (line.isNotBlank()) {
+                            lastOutput.set(line.take(300))
+                            if (writer != null) handleHidOutputLine(line, writer)
+                        }
                     }
                 }
             } catch (_: Exception) {
@@ -119,6 +129,21 @@ internal class ShizukuRemoteProcessHidController {
         }
     }
 
+    private fun handleHidOutputLine(line: String, writer: BufferedWriter) {
+        try {
+            val event = JSONObject(line)
+            if (event.optInt("eventId") == 13 && event.optInt("deviceId") == 3) {
+                synchronized(writer) {
+                    writer.write("""{"id":3,"command":"send_set_report_reply","success":"true"}""")
+                    writer.newLine()
+                    writer.flush()
+                }
+            }
+        } catch (_: Exception) {
+            // Ignore ordinary diagnostics; only UHID SET_REPORT events are JSON.
+        }
+    }
+
     @Synchronized
     fun sendReport(report: ByteArray) {
         val process = hidProcess
@@ -126,9 +151,11 @@ internal class ShizukuRemoteProcessHidController {
         if (process == null || !isRemoteProcessAlive(process) || writer == null) {
             throw IllegalStateException("El dispositivo HID remoto no está activo.")
         }
-        writer.write(HidDeviceProtocol.reportCommand(report))
-        writer.newLine()
-        writer.flush()
+        synchronized(writer) {
+            writer.write(HidDeviceProtocol.reportCommand(report))
+            writer.newLine()
+            writer.flush()
+        }
     }
 
     /**
