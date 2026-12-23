@@ -1579,11 +1579,11 @@ static void ui_draw_button(PrintConsole *console, int x, int y, int width, int h
 
 static void ui_draw_top_base(void) {
     ui_fill_rect(&topConsole, 0, 0, 400, 240, UI_BACKGROUND);
-    ui_draw_panel(&topConsole, 8, 2, 384, 18, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_panel(&topConsole, 8, 14, 384, 42, UI_PANEL, UI_BORDER);
-    ui_draw_panel(&topConsole, 8, 54, 384, 42, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_panel(&topConsole, 8, 102, 384, 66, UI_PANEL, UI_BORDER);
-    ui_draw_panel(&topConsole, 8, 172, 384, 54, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 2, 384, 14, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 16, 384, 40, UI_PANEL, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 56, 384, 40, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 104, 384, 64, UI_PANEL, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 176, 384, 48, UI_PANEL_ALT, UI_BORDER);
 }
 
 static void ui_draw_bottom_base(void) {
