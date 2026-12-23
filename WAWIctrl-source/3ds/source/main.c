@@ -1663,34 +1663,42 @@ static void draw_gamepad_help(void) {
     drawingBottomUi = false;
     drawingUiRow = 1;
     ui_set_text_style(UI_ACCENT, UI_PANEL_ALT);
-    print_ui_line(48, "%s", UI_TEXT("WAWICTRL - GUIA DEL MANDO", "WAWICTRL - GAMEPAD GUIDE"));
-    ui_set_text_style(UI_MUTED, UI_PANEL_ALT);
-    print_ui_line(48, "%s", UI_TEXT("AYUDA DEL EDITOR TACTIL", "TOUCH EDITOR HELP"));
+    print_ui_line(48, "%s", UI_TEXT("EDITOR DE MANDO TACTIL", "TOUCH GAMEPAD EDITOR"));
+    print_ui_line(48, "");
+
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(48, "%s", UI_TEXT("ICONOS DEL EDITOR", "EDITOR ICONS"));
-    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
-    print_ui_line(48, "%s", UI_TEXT("Pantalla | Restaurar | Plantillas | Remap", "Screen | Restore | Templates | Remap"));
-    print_ui_line(48, "%s", UI_TEXT("Modo editar/mover | Volver", "Edit/move mode | Back"));
-    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(48, "%s", UI_TEXT("MODO EDITAR Y MODO MOVER", "EDIT MODE AND MOVE MODE"));
+    print_ui_line(48, "%s", UI_TEXT("EDITAR Y MOVER", "EDIT AND MOVE"));
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
-    print_ui_line(48, "%s", UI_TEXT("EDITAR: toca un control para abrir su panel.", "EDIT: tap a control to open its panel."));
-    print_ui_line(48, "%s", UI_TEXT("Ajusta ancho/alto, elimina o configura HOLD.", "Resize, remove, or configure HOLD."));
-    print_ui_line(48, "%s", UI_TEXT("MOVER: arrastra un control. Tocar no lo edita.", "MOVE: drag a control. Tapping never edits it."));
+    print_ui_wrapped(48, UI_TEXT(
+        "EDITAR: toca un control para abrir sus opciones. Cambia su tamano, ocultalo o configura HOLD.",
+        "EDIT: tap a control to open its options. Resize it, hide it or configure HOLD."));
+    print_ui_wrapped(48, UI_TEXT(
+        "MOVER: arrastra un control para cambiarlo de posicion. En este modo, tocar no abre sus opciones.",
+        "MOVE: drag a control to change its position. Tapping never opens its options in this mode."));
+    print_ui_line(48, "");
+
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(48, "%s", UI_TEXT("PLANTILLAS Y REMAP", "TEMPLATES AND REMAP"));
-    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
-    print_ui_line(48, "%s", UI_TEXT("Plantillas 1-2 son de fabrica; 3-4 son tuyas.", "Templates 1-2 are factory; 3-4 are yours."));
-    print_ui_line(48, "%s", UI_TEXT("Guardar a la izquierda; cargar a la derecha.", "Save on the left; load on the right."));
-    print_ui_line(48, "%s", UI_TEXT("Remap asigna cada boton fisico a otra entrada.", "Remap each physical button to another input."));
-    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(48, "%s", UI_TEXT("GATILLOS Y MACROS", "TRIGGERS AND MACROS"));
+    print_ui_line(48, "%s", UI_TEXT("PLANTILLAS", "TEMPLATES"));
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
-    print_ui_line(48, "%s", UI_TEXT("HOLD alterna mantener/liberar al tocar un boton.", "HOLD toggles pressed/released on each tap."));
-    print_ui_line(48, "%s", UI_TEXT("L2/R2 ANALOG: presion gradual; DIGITAL: si/no.", "L2/R2 ANALOG: gradual pressure; DIGITAL: on/off."));
-    print_ui_line(48, "%s", UI_TEXT("M1-M4: configura sus combinaciones en el editor.", "M1-M4: configure their button combos in the editor."));
-    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-    print_ui_line(48, "%s", UI_TEXT("Tutorial completo: Ajustes > Tutorial.", "Full tutorial: Settings > Tutorial."));
+    print_ui_wrapped(48, UI_TEXT(
+        "Elige cualquiera de las cuatro plantillas. GUARDAR pide un nombre y reemplaza su diseno; CARGAR aplica el seleccionado. Todas se pueden modificar.",
+        "Choose any of the four templates. SAVE asks for a name and replaces its layout; LOAD applies the selected one. All four can be edited."));
+    print_ui_line(48, "");
+
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(48, "%s", UI_TEXT("RESTAURAR Y REMAP", "RESTORE AND REMAP"));
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+    print_ui_wrapped(48, UI_TEXT(
+        "RESTAURAR abre Controles eliminados para recuperar controles ocultos. REMAP reasigna botones fisicos a otras entradas, macros o gatillos digitales.",
+        "RESTORE opens Removed Controls to bring back hidden controls. REMAP assigns physical buttons to other inputs, macros or digital triggers."));
+    print_ui_line(48, "");
+
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(48, "%s", UI_TEXT("HOLD, GATILLOS Y MACROS", "HOLD, TRIGGERS AND MACROS"));
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+    print_ui_wrapped(48, UI_TEXT(
+        "HOLD alterna entre mantener y liberar un control con cada toque. L2/R2 pueden ser analogicos (presion gradual) o digitales (pulsado/liberado). M1-M4 activan macros configuradas.",
+        "HOLD toggles a control between pressed and released with each tap. L2/R2 can be analog (gradual pressure) or digital (pressed/released). M1-M4 activate configured macros."));
     draw_battery_indicator(redrawTopBase);
 }
 
@@ -1849,36 +1857,36 @@ static void draw_restore_icon(void) {
 }
 
 static void draw_templates_icon(void) {
-    ui_draw_panel(&bottomConsole, 72, 0, 28, 24, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_panel(&bottomConsole, 78, 5, 14, 4, UI_PANEL, UI_ACCENT);
-    ui_draw_panel(&bottomConsole, 78, 11, 14, 4, UI_PANEL, UI_TEXT_COLOR);
-    ui_draw_panel(&bottomConsole, 78, 17, 14, 2, UI_PANEL, UI_MUTED);
+    ui_draw_panel(&bottomConsole, 68, 0, 28, 24, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&bottomConsole, 74, 5, 14, 4, UI_PANEL, UI_ACCENT);
+    ui_draw_panel(&bottomConsole, 74, 11, 14, 4, UI_PANEL, UI_TEXT_COLOR);
+    ui_draw_panel(&bottomConsole, 74, 17, 14, 2, UI_PANEL, UI_MUTED);
 }
 
 static void draw_physical_remap_icon(void) {
-    ui_draw_panel(&bottomConsole, 108, 0, 28, 24, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_panel(&bottomConsole, 112, 6, 8, 8, UI_PANEL, UI_ACCENT);
-    ui_draw_panel(&bottomConsole, 124, 10, 8, 8, UI_PANEL, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 120, 9, 5, 2, UI_GOOD);
-    ui_fill_rect(&bottomConsole, 123, 7, 2, 2, UI_GOOD);
-    ui_fill_rect(&bottomConsole, 123, 11, 2, 2, UI_GOOD);
+    ui_draw_panel(&bottomConsole, 100, 0, 28, 24, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&bottomConsole, 104, 6, 8, 8, UI_PANEL, UI_ACCENT);
+    ui_draw_panel(&bottomConsole, 116, 10, 8, 8, UI_PANEL, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 112, 9, 5, 2, UI_GOOD);
+    ui_fill_rect(&bottomConsole, 115, 7, 2, 2, UI_GOOD);
+    ui_fill_rect(&bottomConsole, 115, 11, 2, 2, UI_GOOD);
 }
 
 static void draw_editor_mode_icon(void) {
-    ui_draw_panel(&bottomConsole, 144, 0, 28, 24, UI_PANEL_ALT,
+    ui_draw_panel(&bottomConsole, 132, 0, 28, 24, UI_PANEL_ALT,
                   layoutTapOpensEditor ? UI_ACCENT : UI_BORDER);
     if (layoutTapOpensEditor) {
-        ui_fill_rect(&bottomConsole, 153, 6, 3, 12, UI_TEXT_COLOR);
-        ui_fill_rect(&bottomConsole, 156, 5, 3, 12, UI_ACCENT);
-        ui_fill_rect(&bottomConsole, 159, 4, 3, 12, UI_ACCENT);
-        ui_fill_rect(&bottomConsole, 152, 18, 10, 2, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, 141, 6, 3, 12, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, 144, 5, 3, 12, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 147, 4, 3, 12, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 140, 18, 10, 2, UI_TEXT_COLOR);
     } else {
-        ui_fill_rect(&bottomConsole, 157, 5, 2, 14, UI_TEXT_COLOR);
-        ui_fill_rect(&bottomConsole, 151, 11, 14, 2, UI_TEXT_COLOR);
-        ui_fill_rect(&bottomConsole, 155, 5, 6, 2, UI_ACCENT);
-        ui_fill_rect(&bottomConsole, 155, 17, 6, 2, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 145, 5, 2, 14, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, 139, 11, 14, 2, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, 143, 5, 6, 2, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 143, 17, 6, 2, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 139, 9, 2, 6, UI_ACCENT);
         ui_fill_rect(&bottomConsole, 151, 9, 2, 6, UI_ACCENT);
-        ui_fill_rect(&bottomConsole, 163, 9, 2, 6, UI_ACCENT);
     }
 }
 
@@ -1909,16 +1917,16 @@ static int config_tab_from_touch(const touchPosition *touch) {
 
 static void draw_tutorial_page(void) {
     static const char *titlesEs[] = {
-        "1/4 · RED Y CONEXION",
-        "2/4 · MODO MANDO",
-        "3/4 · EDITAR MANDO",
-        "4/4 · AJUSTES Y ATAJOS"
+        "1/4 - RED Y CONEXION",
+        "2/4 - MODO MANDO",
+        "3/4 - EDITAR MANDO",
+        "4/4 - AJUSTES Y ATAJOS"
     };
     static const char *titlesEn[] = {
-        "1/4 · NETWORK",
-        "2/4 · GAMEPAD MODE",
-        "3/4 · EDIT GAMEPAD",
-        "4/4 · SETTINGS AND SHORTCUTS"
+        "1/4 - NETWORK",
+        "2/4 - GAMEPAD MODE",
+        "3/4 - EDIT GAMEPAD",
+        "4/4 - SETTINGS AND SHORTCUTS"
     };
 
     ui_draw_bottom_base();
@@ -1963,9 +1971,9 @@ static void draw_tutorial_page(void) {
     drawingUiRow = TOUCH_ROW_TUTORIAL;
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
     draw_touch_button_pair(
+        UI_TEXT("CERRAR", "CLOSE"),
         tutorialPage == 3 ? UI_TEXT("FINALIZAR", "FINISH")
-                          : UI_TEXT("SIGUIENTE", "NEXT"),
-        UI_TEXT("CERRAR", "CLOSE"));
+                          : UI_TEXT("SIGUIENTE", "NEXT"));
 }
 
 static void draw_bottom_controls(const char *statusMessage) {
@@ -2558,10 +2566,8 @@ static void draw_layout_template_menu(void) {
                        slot == selectedTemplateSlot ? UI_ACCENT : UI_PANEL_ALT, false);
     }
 
-    const bool customSlot = selectedTemplateSlot >= 2u;
     ui_draw_button(&bottomConsole, 8, 154, 148, 34,
-                   UI_TEXT("GUARDAR", "SAVE"),
-                   customSlot ? UI_PANEL_ALT : UI_PANEL, false);
+                   UI_TEXT("GUARDAR", "SAVE"), UI_PANEL_ALT, false);
     ui_draw_button(&bottomConsole, 164, 154, 148, 34,
                    UI_TEXT("CARGAR", "LOAD"),
                    touchLayout.templateOccupied[selectedTemplateSlot]
@@ -2605,22 +2611,19 @@ static void handle_template_menu_touch(
 
     if (touch->py >= 154 && touch->py < 188) {
         if (touch->px < 160) {
-            if (selectedTemplateSlot >= 2u) {
-                char name[TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH] = "";
-                if (touchLayout.templateOccupied[selectedTemplateSlot]) {
-                    snprintf(name, sizeof(name), "%s",
-                             touchLayout.templateNames[selectedTemplateSlot]);
-                } else {
-                    snprintf(name, sizeof(name), "%s",
-                             UI_TEXT("Mi plantilla", "My template"));
-                }
-                if ((touchLayout.templateOccupied[selectedTemplateSlot] ||
-                     prompt_template_name(name, sizeof(name))) &&
-                    touch_layout_save_template(&touchLayout, selectedTemplateSlot, name)) {
-                    editor_save_layout();
-                    snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
-                             UI_TEXT("Plantilla guardada.", "Template saved."));
-                }
+            char name[TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH] = "";
+            if (touchLayout.templateOccupied[selectedTemplateSlot]) {
+                snprintf(name, sizeof(name), "%s",
+                         touchLayout.templateNames[selectedTemplateSlot]);
+            } else {
+                snprintf(name, sizeof(name), "%s",
+                         UI_TEXT("Mi plantilla", "My template"));
+            }
+            if (prompt_template_name(name, sizeof(name)) &&
+                touch_layout_save_template(&touchLayout, selectedTemplateSlot, name)) {
+                editor_save_layout();
+                snprintf(layoutEditorStatus, sizeof(layoutEditorStatus), "%s",
+                         UI_TEXT("Plantilla guardada.", "Template saved."));
             }
         } else if (touchLayout.templateOccupied[selectedTemplateSlot]) {
             (void)touch_layout_select_template(&touchLayout, selectedTemplateSlot);
@@ -2812,14 +2815,14 @@ static void handle_layout_editor_touch(
             return;
         }
 
-        if (touch->py < 24 && touch->px >= 144 && touch->px < 172) {
+        if (touch->py < 24 && touch->px >= 132 && touch->px < 160) {
             layoutTapOpensEditor = !layoutTapOpensEditor;
             save_editor_mode();
             *forceUiRefresh = true;
             return;
         }
 
-        if (touch->py < 24 && touch->px >= 108 && touch->px < 136) {
+        if (touch->py < 24 && touch->px >= 100 && touch->px < 128) {
             physicalRemapMenuMode = true;
             remapChoosingTarget = false;
             *modeChanged = true;
@@ -2827,7 +2830,7 @@ static void handle_layout_editor_touch(
             return;
         }
 
-        if (touch->py < 24 && touch->px >= 72 && touch->px < 100) {
+        if (touch->py < 24 && touch->px >= 68 && touch->px < 96) {
             layoutTemplateMenuMode = true;
             selectedTemplateSlot = touchLayout.activeTemplate;
             *modeChanged = true;
@@ -3124,15 +3127,17 @@ int main(int argc, char **argv) {
             } else if (tutorialMode) {
                 if (touch_in_rows(touchY, TOUCH_ROW_TUTORIAL, 4)) {
                     if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_TUTORIAL, false)) {
+                        /* Boton izquierdo: cerrar el tutorial. */
+                        tutorialMode = false;
+                        (void)save_tutorial_seen();
+                    } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_TUTORIAL, true)) {
+                        /* Boton derecho: avanzar o finalizar. */
                         if (tutorialPage < 3) {
                             tutorialPage++;
                         } else {
                             tutorialMode = false;
                             (void)save_tutorial_seen();
                         }
-                    } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_TUTORIAL, true)) {
-                        tutorialMode = false;
-                        (void)save_tutorial_seen();
                     }
                     forceUiRefresh = true;
                 }
@@ -3469,7 +3474,7 @@ int main(int argc, char **argv) {
         }
         if (regularUiRefresh || stickUiRefresh) {
             if (!topScreenOff && regularUiRefresh) {
-                if (controllerMode && !tutorialMode) {
+                if (layoutEditorMode && !tutorialMode) {
                     draw_gamepad_help();
                 } else {
                     draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,

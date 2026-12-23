@@ -80,6 +80,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "ENTRADAS" to "INPUTS",
         "La sección Entradas muestra el Circle Pad, joystick derecho, botones, gatillos y estado táctil recibido. L2/R2 pueden ser analógicos (presión gradual) o digitales (pulsado/liberado). Las coordenadas táctiles son telemetría: Android no convierte esa pantalla táctil de 3DS en toques de pantalla." to "The Inputs section shows the Circle Pad, right stick, buttons, triggers and received touch state. L2/R2 can be analog (gradual pressure) or digital (pressed/released). Touch coordinates are telemetry: Android does not convert the 3DS touchscreen into Android screen taps.",
         "AJUSTES Y DIAGNÓSTICO" to "SETTINGS AND DIAGNOSTICS",
+        "En Ajustes también encontrarás Guías con explicaciones más detalladas de las funciones del programa." to "Settings also contains More Guides with deeper explanations of the app's features.",
         "En Ajustes puedes cambiar idioma y tema, configurar el inicio automático, batería y notificaciones, editar teclas, perfiles por juego y sensibilidad/zona muerta independiente para cada joystick. Diagnóstico muestra paquetes, pérdidas, tiempos, Shizuku/HID y permite copiar un informe sin IP ni MAC." to "Settings lets you change language and theme, auto-start, battery and notifications, keyboard mappings, per-game profiles, and independent dead zone/sensitivity for each stick. Diagnostics shows packets, losses, timing, Shizuku/HID state and lets you copy a report without IP or MAC addresses.",
         "CIRCLE PAD" to "CIRCLE PAD",
         "JOYSTICK DERECHO" to "RIGHT STICK",
@@ -2135,7 +2136,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         )
         AlertDialog.Builder(this)
             .setTitle(tr("TUTORIALES ADICIONALES"))
-            .setMessage(tr("Toca una guía para ver sus instrucciones."))
             .setItems(topics) { _, index -> showAdditionalTutorial(index) }
             .setNegativeButton(tr("Cerrar"), null)
             .show()
@@ -2176,7 +2176,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             tr("CONEXIÓN") to tr("Conecta la 3DS y el dispositivo Android a la misma red Wi-Fi o al mismo hotspot. El receptor UDP se inicia al abrir la app; usa la IP local que aparece aquí y el mismo puerto (4950 por defecto) en la 3DS."),
             tr("MODOS DE CONTROL") to tr("Gamepad requiere Shizuku activo y autorizado, además de que la ROM permita /system/bin/hid. Teclado requiere habilitar y seleccionar WAWIctrl Keyboard en los ajustes de métodos de entrada. Key Mapper es una integración opcional."),
             tr("ENTRADAS") to tr("La sección Entradas muestra el Circle Pad, joystick derecho, botones, gatillos y estado táctil recibido. L2/R2 pueden ser analógicos (presión gradual) o digitales (pulsado/liberado). Las coordenadas táctiles son telemetría: Android no convierte esa pantalla táctil de 3DS en toques de pantalla."),
-            tr("AJUSTES Y DIAGNÓSTICO") to tr("En Ajustes puedes cambiar idioma y tema, configurar el inicio automático, batería y notificaciones, editar teclas, perfiles por juego y sensibilidad/zona muerta independiente para cada joystick. Diagnóstico muestra paquetes, pérdidas, tiempos, Shizuku/HID y permite copiar un informe sin IP ni MAC.")
+            tr("AJUSTES Y DIAGNÓSTICO") to tr("En Ajustes puedes cambiar idioma y tema, configurar el inicio automático, batería y notificaciones, editar teclas, perfiles por juego y sensibilidad/zona muerta independiente para cada joystick. Diagnóstico muestra paquetes, pérdidas, tiempos, Shizuku/HID y permite copiar un informe sin IP ni MAC. En Ajustes también encontrarás Guías con explicaciones más detalladas de las funciones del programa.")
         )
         if (index !in pages.indices) {
             if (firstRun) {

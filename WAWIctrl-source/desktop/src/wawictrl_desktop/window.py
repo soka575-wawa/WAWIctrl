@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSlider,
     QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
     QHeaderView, QAbstractItemView, QSizePolicy, QSpacerItem, QGroupBox,
-    QFormLayout, QInputDialog,
+    QFormLayout, QDialog, QDialogButtonBox, QListWidget,
 )
 
 from . import __version__
@@ -948,17 +948,40 @@ class MainWindow(QMainWindow):
             "guide_macros", "guide_sticks", "guide_diagnostics",
         ]
         labels = [tr(language, key) for key in topic_keys]
-        topic, accepted = QInputDialog.getItem(
-            self,
-            "WAWIctrl · " + ("Guias adicionales" if language == "es" else "Additional guides"),
-            "Selecciona una guia:" if language == "es" else "Choose a guide:",
-            labels,
-            0,
-            False,
+        dialog = QDialog(self)
+        dialog.setWindowTitle(
+            "WAWIctrl · " + ("Guias adicionales" if language == "es" else "Additional guides")
         )
-        if not accepted:
+        dialog.resize(440, 320)
+        dialog_layout = QVBoxLayout(dialog)
+        prompt = QLabel(
+            "Selecciona una guia para ver sus instrucciones:"
+            if language == "es" else "Select a guide to read its instructions:"
+        )
+        dialog_layout.addWidget(prompt)
+        topic_list = QListWidget(dialog)
+        topic_list.addItems(labels)
+        topic_list.setSelectionMode(QAbstractItemView.SingleSelection)
+        topic_list.setCurrentRow(0)
+        dialog_layout.addWidget(topic_list, 1)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.Ok | QDialogButtonBox.Cancel, dialog
+        )
+        buttons.button(QDialogButtonBox.Ok).setText(
+            "Abrir" if language == "es" else "Open"
+        )
+        buttons.button(QDialogButtonBox.Cancel).setText(
+            "Cerrar" if language == "es" else "Cancel"
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        topic_list.itemDoubleClicked.connect(lambda _item: dialog.accept())
+        dialog_layout.addWidget(buttons)
+        if dialog.exec() != QDialog.Accepted:
             return
-        index = labels.index(topic)
+        index = topic_list.currentRow()
+        if index < 0:
+            return
         contents = [
             (
                 "El modo Mando virtual crea un dispositivo XInput. En Windows necesita ViGEmBus, que puedes instalar desde la pagina Conexion; acepta el aviso de administrador y reinicia WAWIctrl cuando termine. En Linux crea un dispositivo virtual mediante /dev/uinput: configura los permisos del dispositivo y vuelve a iniciar sesion; no ejecutes la aplicacion como root."
@@ -1033,9 +1056,9 @@ class MainWindow(QMainWindow):
             ),
             (
                 "Ajustes y diagnóstico" if language == "es" else "Settings and diagnostics",
-                "En Ajustes puedes cambiar idioma, tema, puerto, asignaciones y zona muerta/sensibilidad de ambos sticks de forma independiente. Diagnóstico muestra el estado UDP, paquetes, secuencias, ACK, jitter y backend; el informe copiado omite IP y MAC."
+                "En Ajustes puedes cambiar idioma, tema, puerto, asignaciones y zona muerta/sensibilidad de ambos sticks de forma independiente. Diagnóstico muestra el estado UDP, paquetes, secuencias, ACK, jitter y backend; el informe copiado omite IP y MAC. En Ajustes también puedes abrir Más guías para consultar explicaciones detalladas de las funciones."
                 if language == "es" else
-                "Settings lets you change language, theme, port, mappings and independent dead-zone/sensitivity for both sticks. Diagnostics shows UDP state, packets, sequences, ACKs, jitter and backend status; copied reports omit IP and MAC."
+                "Settings lets you change language, theme, port, mappings and independent dead-zone/sensitivity for both sticks. Diagnostics shows UDP state, packets, sequences, ACKs, jitter and backend status; copied reports omit IP and MAC. Settings also includes More Guides for deeper explanations of the app's features."
             ),
             ("Requisitos de plataforma" if language == "es" else "Platform requirements", platform_requirement),
         ]
