@@ -313,6 +313,12 @@ class ReceiverDiagnostics:
         invalid_reasons = ", ".join(
             f"{reason}={count}" for reason, count in sorted(self.invalid_reasons.items())
         ) or "none"
+        if self.bind_address in ("0.0.0.0", ""):
+            bind_scope = "all IPv4 interfaces (0.0.0.0)"
+        elif self.bind_address == "127.0.0.1":
+            bind_scope = "loopback only (127.0.0.1)"
+        else:
+            bind_scope = "specific local IPv4 interface (address redacted)"
         protocol_counts = ", ".join(
             f"v{version}={self.protocol_counts[version]}" for version in (1, 2, 4, 5)
         )
@@ -344,7 +350,7 @@ class ReceiverDiagnostics:
             f"Host OS: {platform.platform()}",
             f"Machine architecture: {platform.machine() or 'unknown'}",
             f"Python version: {platform.python_version()}",
-            f"UDP bind address: {self.bind_address}",
+            f"UDP bind scope: {bind_scope}",
             f"UDP port: {self.port}",
             f"Socket listening: {self.listening}",
             f"Socket error: {self.socket_error or 'none'}",
@@ -373,7 +379,7 @@ class ReceiverDiagnostics:
             *input_rows,
             "Recent events:",
             *(list(self._events) or ["none"]),
-            "Privacy: sender IP, UDP source port, MAC address and Wi-Fi network name are omitted.",
+            "Privacy: sender IP/UDP port, specific local IP, MAC address and Wi-Fi network name are omitted.",
         ]
         return "\n".join(rows)
 
