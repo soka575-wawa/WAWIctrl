@@ -5,6 +5,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /** Converts controller input into the 21-byte Android-compatible HID gamepad report. */
 object HidReportEncoder {
@@ -38,6 +40,13 @@ object HidReportEncoder {
             input.leftTrigger.coerceIn(0, 255).toByte(),
             input.rightTrigger.coerceIn(0, 255).toByte()
         ))
+        report.putShort(input.gyroX.coerceIn(-32768, 32767).toShort())
+        report.putShort(input.gyroY.coerceIn(-32768, 32767).toShort())
+        report.putShort(input.gyroZ.coerceIn(-32768, 32767).toShort())
+        report.putShort(input.accelX.coerceIn(-32768, 32767).toShort())
+        report.putShort(input.accelY.coerceIn(-32768, 32767).toShort())
+        report.putShort(input.accelZ.coerceIn(-32768, 32767).toShort())
+        return report.array())
         report.putShort(input.gyroX.coerceIn(-32768, 32767).toShort())
         report.putShort(input.gyroY.coerceIn(-32768, 32767).toShort())
         report.putShort(input.gyroZ.coerceIn(-32768, 32767).toShort())

@@ -193,11 +193,11 @@ data class ControllerPacket(
                 rightStickY = rightStickY,
                 leftTriggerValue = leftTriggerValue,
                 rightTriggerValue = rightTriggerValue,
-                leftTriggerDigitalMode = version == 2 &&
+                leftTriggerDigitalMode = version >= 2 &&
                     (flags and FLAG_L2_DIGITAL) != 0,
-                rightTriggerDigitalMode = version == 2 &&
+                rightTriggerDigitalMode = version >= 2 &&
                     (flags and FLAG_R2_DIGITAL) != 0,
-                leftTriggerPressed = version == 2 &&
+                leftTriggerPressed = version >= 2 &&
                     (flags and FLAG_L2_PRESSED) != 0,
                 rightTriggerPressed = version >= 2 &&
                     (flags and FLAG_R2_PRESSED) != 0,
