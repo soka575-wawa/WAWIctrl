@@ -111,11 +111,11 @@ class HidDeviceProtocolTest {
         assertTrue(sensors.contains("0xa,0x56,0x14")) // Gyrometer change sensitivity.
         assertTrue(sensors.contains("0xa,0x52,0x24")) // Accelerometer maximum.
         assertTrue(sensors.contains("0xa,0x56,0x34")) // Gyrometer minimum.
-        assertTrue(sensors.contains("0x25,0x5")) // Six defined sensor event selectors.
+        assertTrue(sensors.contains("0x25,0x6")) // Six defined sensor event selectors.
         assertTrue(sensors.contains("0x81,0x0")) // State and event are data input fields.
-        assertTrue(sensors.contains("0x15,0x01,0x25,0x03")) // Connection selectors start at 1.
-        assertTrue(sensors.contains("0x15,0x01,0x25,0x06")) // Reporting and power selectors use 1..6.
-        assertTrue(sensors.contains("0x15,0x01,0x25,0x07")) // Sensor State selectors use 1..7.
+        assertTrue(sensors.contains("0x15,0x1,0x25,0x3")) // Connection selectors start at 1.
+        assertTrue(sensors.contains("0x15,0x1,0x25,0x6")) // Reporting and power selectors use 1..6.
+        assertTrue(sensors.contains("0x15,0x1,0x25,0x7")) // Sensor State selectors use 1..7.
         assertTrue(sensors.contains("0xa,0x53,0x4")) // Accelerometer X.
         assertTrue(sensors.contains("0xa,0x57,0x4")) // Gyrometer X.
 
