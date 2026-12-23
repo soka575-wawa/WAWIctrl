@@ -1567,21 +1567,23 @@ static void ui_draw_button(PrintConsole *console, int x, int y, int width, int h
                            const char *label, UiColor fill, bool selected) {
     ui_draw_panel(console, x, y, width, height, fill,
                   selected ? UI_ACCENT : UI_BORDER);
-    int textWidth = (int)strlen(label) * 8;
-    int textX = x + (width - textWidth) / 2;
-    int textY = y + (height - 8) / 2;
-    if (textX < x + 4) textX = x + 4;
-    ui_print_label(console, textX, textY, x + width - textX,
-                   label, UI_TEXT_COLOR, fill);
+    char visible[UI_CACHE_WIDTH];
+    const int maxCells = width > 8 ? (width - 8) / 8 : 0;
+    snprintf(visible, sizeof(visible), "%.*s", maxCells, label ? label : "");
+    const int textWidth = (int)strlen(visible) * 8;
+    const int textX = x + (width - textWidth) / 2;
+    const int textY = y + (height - 8) / 2;
+    ui_print_label(console, textX, textY, textWidth,
+                   visible, UI_TEXT_COLOR, fill);
 }
 
 static void ui_draw_top_base(void) {
     ui_fill_rect(&topConsole, 0, 0, 400, 240, UI_BACKGROUND);
     ui_draw_panel(&topConsole, 8, 2, 384, 18, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_panel(&topConsole, 8, 28, 384, 38, UI_PANEL, UI_BORDER);
-    ui_draw_panel(&topConsole, 8, 70, 384, 30, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_panel(&topConsole, 8, 104, 384, 50, UI_PANEL, UI_BORDER);
-    ui_draw_panel(&topConsole, 8, 158, 384, 42, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 14, 384, 42, UI_PANEL, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 54, 384, 42, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 102, 384, 66, UI_PANEL, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 172, 384, 54, UI_PANEL_ALT, UI_BORDER);
 }
 
 static void ui_draw_bottom_base(void) {
@@ -1772,36 +1774,35 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
     draw_battery_indicator(redrawTopBase);
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(48, "RED Y RECEPTOR");
+    print_ui_line(48, "%s", UI_TEXT("RED Y RECEPTOR", "NETWORK AND RECEIVER"));
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
     print_ui_line(48, "IP 3DS: %s", localIp);
-    print_ui_line(48, "DESTINO: %s:%d", targetIp, targetPort);
-    print_ui_line(48, "ENVIO UDP: %s",
-                  lastError ? UI_TEXT("ERROR DE ENVIO", "SEND ERROR")
-                            : UI_TEXT("ACTIVO", "ACTIVE"));
+    print_ui_line(48, "%s: %s:%d", UI_TEXT("DESTINO", "TARGET"), targetIp, targetPort);
+    print_ui_line(48, "%s: %s",
+                  UI_TEXT("ENVIO UDP", "UDP SEND"),
+                  lastError ? UI_TEXT("ERROR", "ERROR") : UI_TEXT("ACTIVO", "ACTIVE"));
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
     print_ui_line(48, "");
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(48, "TRAFICO");
+    print_ui_line(48, "%s", UI_TEXT("TRAFICO", "TRAFFIC"));
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
-    print_ui_line(48, "FRECUENCIA: HASTA 60 Hz  RECEPTOR: %s",
-                  receiverConnected ? "OK" : UI_TEXT("ESPERANDO", "WAITING"));
-    print_ui_line(48, "ULTIMO ERROR: %s [%d]",
-                   lastError ? strerror(lastError) : "NINGUNO", lastError);
-    print_ui_line(48, "IP LOCAL: %s (SOCU %d)",
-                   networkInfoAvailable ? "DISPONIBLE" : "NO DISPONIBLE",
-                   lastNetworkInfoError);
-    print_ui_line(48, "REAPERTURAS SOCKET: %lu", socketRecoveryCount);
-    print_ui_line(48, "ERROR RECUPERACION: %s [%d]",
-                   lastSocketRecoveryError ? strerror(lastSocketRecoveryError) : "NINGUNO",
-                   lastSocketRecoveryError);
+    print_ui_line(48, "%s: %s [%d]",
+                  UI_TEXT("ULTIMO ERROR", "LAST ERROR"),
+                  lastError ? strerror(lastError) : UI_TEXT("NINGUNO", "NONE"), lastError);
+    print_ui_line(48, "%s: %lu",
+                  UI_TEXT("REAPERTURAS SOCKET", "SOCKET REOPENS"), socketRecoveryCount);
+    print_ui_line(48, "%s: %s [%d]",
+                  UI_TEXT("ERROR RECUPERACION", "RECOVERY ERROR"),
+                  lastSocketRecoveryError ? strerror(lastSocketRecoveryError)
+                                          : UI_TEXT("NINGUNO", "NONE"),
+                  lastSocketRecoveryError);
     print_ui_line(48, "LOG: /3ds/WAWIctrl/network.log");
 
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
     print_ui_line(48, "");
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(48, "ENTRADAS FISICAS");
+    print_ui_line(48, "%s", UI_TEXT("ENTRADAS FISICAS", "PHYSICAL INPUTS"));
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
     print_ui_line(48, "A:%c B:%c X:%c Y:%c     L:%c R:%c",
            (buttons & BTN_A) ? 'X' : '-', (buttons & BTN_B) ? 'X' : '-',
@@ -1817,10 +1818,31 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
                               : UI_TEXT("SIN TOQUE", "NOT TOUCHING"),
                   (unsigned int)touchX, (unsigned int)touchY);
 
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(48, "%s", UI_TEXT("SENSORES DE MOVIMIENTO", "MOTION SENSORS"));
+    ui_set_text_style((gyroInputEnabled && latestGyroSampleValid) ? UI_TEXT_COLOR : UI_MUTED,
+                      UI_PANEL);
+    if (latestGyroSampleValid) {
+        print_ui_line(48, "%s X:%d Y:%d Z:%d",
+                      UI_TEXT("GIROSCOPIO", "GYROSCOPE"),
+                      latestGyroX, latestGyroY, latestGyroZ);
+    } else {
+        print_ui_line(48, "%s X:-- Y:-- Z:--", UI_TEXT("GIROSCOPIO", "GYROSCOPE"));
+    }
+    ui_set_text_style((accelInputEnabled && latestAccelSampleValid) ? UI_TEXT_COLOR : UI_MUTED,
+                      UI_PANEL);
+    if (latestAccelSampleValid) {
+        print_ui_line(48, "%s X:%d Y:%d Z:%d",
+                      UI_TEXT("ACELEROMETRO", "ACCELEROMETER"),
+                      latestAccelX, latestAccelY, latestAccelZ);
+    } else {
+        print_ui_line(48, "%s X:-- Y:-- Z:--", UI_TEXT("ACELEROMETRO", "ACCELEROMETER"));
+    }
+
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
     print_ui_line(48, "");
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(48, "ESTADO");
+    print_ui_line(48, "%s", UI_TEXT("ESTADO", "STATUS"));
     ui_set_text_style(receiverConnected && !lastError ? UI_GOOD : UI_WARNING, UI_PANEL_ALT);
     print_ui_line(48, "%s", connectionStatus ? connectionStatus : UI_TEXT("Iniciando...", "Starting..."));
     ui_set_text_style(statusMessage && statusMessage[0] ? UI_WARNING : UI_MUTED, UI_PANEL_ALT);
@@ -2162,23 +2184,6 @@ static void draw_input_sources_menu(void) {
                        enabled[i] ? UI_PANEL_ALT : UI_PANEL, false);
     }
 
-    char gyroLine[72], accelLine[72];
-    if (latestGyroSampleValid) {
-        snprintf(gyroLine, sizeof(gyroLine), "%s X:%d Y:%d Z:%d",
-                 UI_TEXT("GIRO", "GYRO"), latestGyroX, latestGyroY, latestGyroZ);
-    } else {
-        snprintf(gyroLine, sizeof(gyroLine), "%s X:-- Y:-- Z:--", UI_TEXT("GIRO", "GYRO"));
-    }
-    if (latestAccelSampleValid) {
-        snprintf(accelLine, sizeof(accelLine), "%s X:%d Y:%d Z:%d",
-                 UI_TEXT("ACEL", "ACCEL"), latestAccelX, latestAccelY, latestAccelZ);
-    } else {
-        snprintf(accelLine, sizeof(accelLine), "%s X:-- Y:-- Z:--", UI_TEXT("ACEL", "ACCEL"));
-    }
-    ui_print_label(&bottomConsole, 8, 178, 304, gyroLine,
-                   gyroInputEnabled ? UI_GOOD : UI_MUTED, UI_BACKGROUND);
-    ui_print_label(&bottomConsole, 8, 198, 304, accelLine,
-                   accelInputEnabled ? UI_GOOD : UI_MUTED, UI_BACKGROUND);
 }
 
 static const char *touch_control_label(const TouchLayoutControl *control) {
