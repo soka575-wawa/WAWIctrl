@@ -262,8 +262,8 @@ class HidReportEncoderTest {
         assertEquals(true, registration.contains("0x73"))
         assertEquals(true, registration.contains("0x76"))
         assertEquals(true, registration.contains("feature_reports"))
-        assertEquals(true, registration.contains("""{"id":1,"data":[1,2,2,2,2,0,16,0,0,0,0,0,255,127,1,128]}"""))
-        assertEquals(true, registration.contains("""{"id":2,"data":[2,2,2,2,2,0,16,0,0,0,0,0,255,127,1,128]}"""))
+        assertEquals(true, registration.contains("""{"id":1,"data":[1,2,2,2,2,0,16,0,0,0,0,0]}"""))
+        assertEquals(true, registration.contains("""{"id":2,"data":[2,2,2,2,2,0,16,0,0,0,0,0]}"""))
         assertEquals(HidDeviceProtocol.SENSOR_FEATURE_REPORT_SIZE, HidDeviceProtocol.sensorFeatureReport(2).size)
         val reply = """{"id":3,"command":"send_set_report_reply","success":"true"}"""
         assertEquals(reply, HidDeviceProtocol.setReportReplyCommand())
