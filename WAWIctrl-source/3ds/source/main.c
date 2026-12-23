@@ -3538,8 +3538,9 @@ int main(int argc, char **argv) {
             if (screenCombo) physicalHeldForMapping &= ~screenComboMask;
             if (comboConflict) physicalHeldForMapping &= ~(ipComboMask | screenComboMask);
         }
-        if (new3ds_input_sources_available() && new3dsControlsEnabled &&
-            !captureModeAtFrameStart && comboCaptureMode == CAPTURE_NONE) {
+        if (physicalControlsEnabled && new3ds_input_sources_available() &&
+            new3dsControlsEnabled && !captureModeAtFrameStart &&
+            comboCaptureMode == CAPTURE_NONE) {
             physicalHeldForMapping |= held & (KEY_ZL | KEY_ZR);
         }
 
