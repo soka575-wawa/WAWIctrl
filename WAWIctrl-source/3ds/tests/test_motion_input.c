@@ -92,6 +92,26 @@ static void test_unavailable_sample_clears_previous_axes(void) {
     assert(sample.x == -40 && sample.y == 50 && sample.z == -60);
 }
 
+static void test_unavailable_gyroscope_sample_clears_previous_axes(void) {
+    volatile uint32_t memory[SHARED_WORDS];
+    memset((void *)memory, 0, sizeof(memory));
+    MotionInputSample sample = { -111, 222, -333 };
+
+    /* A stale sample at the initial ring index must not be retransmitted. */
+    set_section(memory, GYRO_WORD, 0, 700, 700);
+    put_entry(memory, GYRO_WORD, 0, 10, 20, 30);
+    assert(!motion_input_read_latest_or_zero(
+        memory, SHARED_WORDS, GYRO_WORD, 32, true, &sample));
+    assert(sample.x == 0 && sample.y == 0 && sample.z == 0);
+
+    /* Gyroscope shared memory stores X, Z, Y and must be reordered on refresh. */
+    set_section(memory, GYRO_WORD, 0, 700, 701);
+    put_entry(memory, GYRO_WORD, 0, -41, 62, -83);
+    assert(motion_input_read_latest_or_zero(
+        memory, SHARED_WORDS, GYRO_WORD, 32, true, &sample));
+    assert(sample.x == -41 && sample.y == -83 && sample.z == 62);
+}
+
 static void test_index_is_clamped_like_libctru(void) {
     volatile uint32_t memory[SHARED_WORDS];
     memset((void *)memory, 0, sizeof(memory));
@@ -116,6 +136,7 @@ int main(void) {
     test_gyroscope_ring_order_and_sign();
     test_timestamp_gate_matches_libctru_only_at_index_zero();
     test_unavailable_sample_clears_previous_axes();
+    test_unavailable_gyroscope_sample_clears_previous_axes();
     test_index_is_clamped_like_libctru();
     test_invalid_memory_arguments_are_rejected();
     puts("motion_input: all tests passed");
