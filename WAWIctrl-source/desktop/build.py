@@ -45,6 +45,16 @@ def main() -> int:
     ]
     if sys.platform == "win32":
         command += ["--collect-binaries", "vgamepad"]
+    else:
+        # Linux VDS4Gamepad exposes gyro/accelerometer as a dedicated evdev
+        # sensor device; collect its dynamic imports as well as the mouse evdev
+        # backend. libevdev's shared library remains a system runtime dependency.
+        command += [
+            "--collect-submodules", "vgamepad",
+            "--collect-submodules", "libevdev",
+            "--hidden-import", "vgamepad",
+            "--hidden-import", "libevdev",
+        ]
     print("Building one-file WAWIctrl Desktop for", sys.platform)
     with tempfile.TemporaryDirectory(prefix="wawictrl-icon-") as temp_dir:
         if sys.platform == "win32":
