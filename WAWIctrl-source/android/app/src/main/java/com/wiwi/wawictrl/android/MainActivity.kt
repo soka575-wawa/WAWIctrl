@@ -346,6 +346,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private lateinit var sequenceView: TextView
     private lateinit var axisView: TextView
     private lateinit var touchValueView: TextView
+    private lateinit var motionValueView: TextView
     private lateinit var receiverButton: Button
     private lateinit var modeStatusView: TextView
     private lateinit var keyboardActionsView: LinearLayout
@@ -1160,6 +1161,12 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             setPadding(0, dp(5), 0, dp(4))
         }
         inputCard.addView(touchValueView)
+        inputCard.addView(sectionTitle("SENSORES DE MOVIMIENTO"))
+        motionValueView = label("GYRO  X: 0  Y: 0  Z: 0\\nACCEL X: 0  Y: 0  Z: 0", 11f, mutedColor, false).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(6), 0, dp(4))
+        }
+        inputCard.addView(motionValueView)
         inputsPage.addView(inputCard, verticalParams(bottom = 12))
 
         // Diagnóstico de origen del datagrama recibido.
