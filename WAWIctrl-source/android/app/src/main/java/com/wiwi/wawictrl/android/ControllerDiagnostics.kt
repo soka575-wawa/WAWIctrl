@@ -17,8 +17,13 @@ internal object ControllerDiagnostics {
         val validPackets: Long,
         val stateChanges: Long,
         val maintenancePackets: Long,
+        val receivedDatagrams: Long,
+        val ackSentPackets: Long,
         val invalidPackets: Long,
+        val invalidPacketReasons: Map<String, Long>,
         val stalePackets: Long,
+        val duplicatePackets: Long,
+        val outOfOrderPackets: Long,
         val estimatedLostPackets: Long,
         val estimatedLossPercent: Double,
         val packetsPerSecond: Int,
@@ -27,6 +32,11 @@ internal object ControllerDiagnostics {
         val lastPacketAgeMs: Long?,
         val connected: Boolean,
         val lastSequence: Int?,
+        val protocolV1Packets: Long,
+        val protocolV2Packets: Long,
+        val protocolV4Packets: Long,
+        val protocolV5Packets: Long,
+        val intervalSampleCount: Int,
         val circleX: Int,
         val circleY: Int,
         val buttons: Long,
@@ -85,6 +95,16 @@ internal object ControllerDiagnostics {
     private var receiverStartedAtMs = 0L
     private var serviceRunning = false
     private var serviceStartedAtMs = 0L
+    private var receivedDatagrams = 0L
+    private var ackSentPackets = 0L
+    private val invalidPacketReasons = linkedMapOf<String, Long>()
+    private var duplicatePackets = 0L
+    private var outOfOrderPackets = 0L
+    private var staleOtherPackets = 0L
+    private var protocolV1Packets = 0L
+    private var protocolV2Packets = 0L
+    private var protocolV4Packets = 0L
+    private var protocolV5Packets = 0L
     private var validPackets = 0L
     private var stateChanges = 0L
     private var maintenancePackets = 0L
@@ -223,6 +243,12 @@ internal object ControllerDiagnostics {
         previousSequence = packet.sequence
         lastSequence = packet.sequence
         lastPacketAtMs = nowMs
+        when (packet.protocolVersion) {
+            1 -> protocolV1Packets++
+            2 -> protocolV2Packets++
+            4 -> protocolV4Packets++
+            5 -> protocolV5Packets++
+        }
         validPackets++
         circleX = packet.circleX
         circleY = packet.circleY
@@ -235,12 +261,34 @@ internal object ControllerDiagnostics {
         trimPacketTimes(nowMs)
     }
 
-    fun recordInvalidPacket() = synchronized(lock) {
-        invalidPackets++
+    fun recordDatagramReceived() = synchronized(lock) {
+        receivedDatagrams++
     }
 
-    fun recordStalePacket() = synchronized(lock) {
+    fun recordAckSendSuccess() = synchronized(lock) {
+        ackSentPackets++
+    }
+
+    fun recordInvalidPacket(reason: String) = synchronized(lock) {
+        invalidPackets++
+        val key = reason.take(80)
+        invalidPacketReasons[key] = (invalidPacketReasons[key] ?: 0L) + 1L
+        addEventLocked("Datagrama invalido: $key")
+    }
+
+    fun recordStalePacket(sender: String, sequence: Int) = synchronized(lock) {
         stalePackets++
+        val previous = previousSequence
+        if (sender == previousSender && previous != null) {
+            val delta = (sequence - previous + 65_536) % 65_536
+            when {
+                delta == 0 -> duplicatePackets++
+                delta >= 32_768 -> outOfOrderPackets++
+                else -> staleOtherPackets++
+            }
+        } else {
+            staleOtherPackets++
+        }
     }
 
     fun setControlMode(mode: String) = synchronized(lock) {
@@ -270,7 +318,8 @@ internal object ControllerDiagnostics {
         }
         val age = if (lastPacketAtMs == 0L) null else (nowMs - lastPacketAtMs).coerceAtLeast(0L)
         val connected = receiverListening && age != null && age <= CONNECTION_TIMEOUT_MS
-        val denominator = validPackets + estimatedLostPackets
+        val sequenceProgressPackets = (validPackets - stalePackets).coerceAtLeast(0L)
+        val denominator = sequenceProgressPackets + estimatedLostPackets
         val lossPercent = if (denominator == 0L) 0.0
             else estimatedLostPackets.toDouble() * 100.0 / denominator.toDouble()
 
@@ -281,8 +330,13 @@ internal object ControllerDiagnostics {
             validPackets = validPackets,
             stateChanges = stateChanges,
             maintenancePackets = maintenancePackets,
+            receivedDatagrams = receivedDatagrams,
+            ackSentPackets = ackSentPackets,
             invalidPackets = invalidPackets,
+            invalidPacketReasons = invalidPacketReasons.toMap(),
             stalePackets = stalePackets,
+            duplicatePackets = duplicatePackets,
+            outOfOrderPackets = outOfOrderPackets,
             estimatedLostPackets = estimatedLostPackets,
             estimatedLossPercent = lossPercent,
             packetsPerSecond = packetTimes.size,
@@ -291,6 +345,11 @@ internal object ControllerDiagnostics {
             lastPacketAgeMs = age,
             connected = connected,
             lastSequence = lastSequence,
+            protocolV1Packets = protocolV1Packets,
+            protocolV2Packets = protocolV2Packets,
+            protocolV4Packets = protocolV4Packets,
+            protocolV5Packets = protocolV5Packets,
+            intervalSampleCount = intervalSamples.size,
             circleX = circleX,
             circleY = circleY,
             buttons = buttons,
@@ -339,8 +398,18 @@ internal object ControllerDiagnostics {
         stateChanges = 0L
         maintenancePackets = 0L
         previousControlPacket = null
+        receivedDatagrams = 0L
+        ackSentPackets = 0L
         invalidPackets = 0L
+        invalidPacketReasons.clear()
         stalePackets = 0L
+        duplicatePackets = 0L
+        outOfOrderPackets = 0L
+        staleOtherPackets = 0L
+        protocolV1Packets = 0L
+        protocolV2Packets = 0L
+        protocolV4Packets = 0L
+        protocolV5Packets = 0L
         estimatedLostPackets = 0L
         lastPacketAtMs = 0L
         previousSequence = null
