@@ -53,6 +53,19 @@ class HidDeviceProtocolTest {
     }
 
     @Test
+    fun reportCommandRoutesBothSensorReportIdsAndRejectsUnknownIds() {
+        val gyroReport = byteArrayOf(2, 1, 3, 0, 0, 0, 0, 0, 0)
+        assertTrue(HidDeviceProtocol.reportCommand(gyroReport).startsWith("{\"id\":3"))
+
+        try {
+            HidDeviceProtocol.reportCommand(byteArrayOf(0, 1, 3, 0, 0, 0, 0, 0, 0))
+            throw AssertionError("Expected an unknown sensor report ID check.")
+        } catch (expected: IllegalArgumentException) {
+            assertEquals("ID de informe de sensor no reconocido.", expected.message)
+        }
+    }
+
+    @Test
     fun reportCommandRejectsIncorrectReportLength() {
         try {
             HidDeviceProtocol.reportCommand(byteArrayOf(0, 8, 0, 0))
