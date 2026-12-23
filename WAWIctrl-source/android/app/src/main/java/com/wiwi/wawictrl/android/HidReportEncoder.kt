@@ -6,7 +6,7 @@ import kotlin.math.sign
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Converts controller input into the 21-byte Android-compatible HID gamepad report. */
+/** Encodes the Android-compatible gamepad and dedicated HID sensor reports. */
 object HidReportEncoder {
     /** Backwards-compatible adapter for the existing 3DCP v1 packet source. */
     fun encode(
@@ -38,14 +38,28 @@ object HidReportEncoder {
             input.leftTrigger.coerceIn(0, 255).toByte(),
             input.rightTrigger.coerceIn(0, 255).toByte()
         ))
-        report.putShort(input.gyroX.coerceIn(-32768, 32767).toShort())
-        report.putShort(input.gyroY.coerceIn(-32768, 32767).toShort())
-        report.putShort(input.gyroZ.coerceIn(-32768, 32767).toShort())
-        report.putShort(input.accelX.coerceIn(-32768, 32767).toShort())
-        report.putShort(input.accelY.coerceIn(-32768, 32767).toShort())
-        report.putShort(input.accelZ.coerceIn(-32768, 32767).toShort())
         return report.array()
     }
+
+    /**
+     * Standard HID Sensor Hub input report: accelerometer XYZ, then gyrometer
+     * XYZ. Values are signed 16-bit little-endian and each sensor has its own
+     * Physical collection in HidDeviceProtocol.sensorDescriptor.
+     */
+    fun encodeSensors(packet: ControllerPacket): ByteArray {
+        val report = ByteBuffer.allocate(HidDeviceProtocol.SENSOR_REPORT_SIZE)
+            .order(ByteOrder.LITTLE_ENDIAN)
+        val accel = if (packet.accelActive) {
+            intArrayOf(packet.accelX, packet.accelY, packet.accelZ)
+        } else intArrayOf(0, 0, 0)
+        val gyro = if (packet.gyroActive) {
+            intArrayOf(packet.gyroX, packet.gyroY, packet.gyroZ)
+        } else intArrayOf(0, 0, 0)
+        (accel + gyro).forEach { report.putShort(it.coerceIn(-32768, 32767).toShort()) }
+        return report.array()
+    }
+
+    fun neutralSensors(): ByteArray = ByteArray(HidDeviceProtocol.SENSOR_REPORT_SIZE)
 
     fun neutral(): ByteArray = encodeState(ControllerInputState())
 
