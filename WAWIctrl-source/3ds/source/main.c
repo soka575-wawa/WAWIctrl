@@ -3097,6 +3097,7 @@ int main(int argc, char **argv) {
     tutorialPage = 0;
     load_saved_theme();
     load_saved_brightness();
+    load_input_sources();
     update_battery_status(true);
     int targetPort = TARGET_PORT;
     load_saved_port(&targetPort);
@@ -3191,6 +3192,10 @@ int main(int argc, char **argv) {
 
         circlePosition circle;
         hidCircleRead(&circle);
+        angularRate gyro = { 0 };
+        accelVector accel = { 0 };
+        if (gyroInputEnabled) (void)hidGyroRead(&gyro);
+        if (accelInputEnabled) (void)hidAccelRead(&accel);
 
         touchPosition touch;
         bool touchActive = (held & KEY_TOUCH) != 0;
@@ -3243,6 +3248,20 @@ int main(int argc, char **argv) {
                 }
             } else if (layoutEditorMode) {
                 handle_layout_editor_touch(&pressedTouch, &modeChanged, &forceUiRefresh);
+            } else if (inputSourcesMenuMode) {
+                if (editor_back_touched(&pressedTouch)) {
+                    inputSourcesMenuMode = false;
+                    modeChanged = true;
+                } else if (touchY >= 55 && touchY < 89) {
+                    set_gyro_enabled(!gyroInputEnabled);
+                } else if (touchY >= 97 && touchY < 131) {
+                    set_accel_enabled(!accelInputEnabled);
+                } else if (touchY >= 139 && touchY < 173) {
+                    set_physical_controls_enabled(!physicalControlsEnabled);
+                } else if (touchY >= 181 && touchY < 215) {
+                    set_touchscreen_controls_enabled(!touchscreenControlsEnabled);
+                }
+                forceUiRefresh = true;
             } else if (touch_on_game_config(&pressedTouch)) {
                 /* La misma flecha permite volver al mando desde Red, Atajos o Ajustes. */
                 enter_gamepad_mode(statusMessage);
@@ -3358,6 +3377,11 @@ int main(int argc, char **argv) {
                 }
                 forceUiRefresh = true;
             } else if (configTab == 2 && !resetConfirmPending &&
+                       touch_in_rows(touchY, TOUCH_ROW_INPUT_SOURCES, 4)) {
+                inputSourcesMenuMode = true;
+                modeChanged = true;
+                forceUiRefresh = true;
+            } else if (configTab == 2 && !resetConfirmPending &&
                        touch_in_rows(touchY, TOUCH_ROW_TUTORIAL, 4)) {
                 if (touch_on_full_width_row(&pressedTouch, TOUCH_ROW_TUTORIAL, 4)) {
                     tutorialMode = true;
@@ -3386,12 +3410,12 @@ int main(int argc, char **argv) {
             (touchX < 32 || touchX >= 288);
 
         TouchLayoutInput touchInput;
+        const bool touchControlsActive = controllerMode && !modeChanged && touchActive &&
+            !configTouchActive && touchscreenControlsEnabled;
+        if (!touchscreenControlsEnabled) touch_layout_cancel_touchpad(&touchLayout);
+        const u64 frameNowMs = osGetTime();
         touch_layout_apply(
-            &touchLayout,
-            controllerMode && !modeChanged && touchActive && !configTouchActive,
-            touchX,
-            touchY,
-            &touchInput
+            &touchLayout, touchControlsActive, touchX, touchY, frameNowMs, &touchInput
         );
 
         /* Repintar la perilla mientras se mueve y una vez al soltar para centrarla. */
@@ -3404,7 +3428,7 @@ int main(int argc, char **argv) {
         renderedRightStickY = renderedRightStickActive ? touchInput.rightStickY : 0;
 
         u32 physicalHeldForMapping = held;
-        if (captureModeAtFrameStart || comboCaptureMode != CAPTURE_NONE) {
+        if (!physicalControlsEnabled || captureModeAtFrameStart || comboCaptureMode != CAPTURE_NONE) {
             physicalHeldForMapping = 0;
         } else {
             if (ipCombo) physicalHeldForMapping &= ~ipComboMask;
@@ -3430,20 +3454,34 @@ int main(int argc, char **argv) {
         buttons |= ((uint32_t)((touchInput.macroMask | physicalMacroMask) & 0x0Fu) << 14);
 
         ControllerFrameState currentState = {
-            .flags = (uint8_t)((touchActive ? 1u : 0u) |
+            .flags = (uint8_t)((touchControlsActive ? 1u : 0u) |
                 (touchInput.leftTriggerDigitalMode || physicalL2DigitalMode ? (1u << 1) : 0u) |
                 (touchInput.rightTriggerDigitalMode || physicalR2DigitalMode ? (1u << 2) : 0u) |
                 (touchInput.leftTriggerPressed || physicalL2Pressed ? (1u << 3) : 0u) |
                 (touchInput.rightTriggerPressed || physicalR2Pressed ? (1u << 4) : 0u)),
+            .sourceFlags = (uint8_t)((gyroInputEnabled ? 1u : 0u) |
+                (accelInputEnabled ? 2u : 0u) |
+                (physicalControlsEnabled ? 4u : 0u) |
+                (touchscreenControlsEnabled ? 8u : 0u)),
+            .touchpadFlags = (uint8_t)((touchInput.touchpadContact ? 1u : 0u) |
+                (touchInput.mouseLeftClick ? 2u : 0u) |
+                (touchInput.mouseRightClick ? 4u : 0u)),
             .buttons = buttons,
-            .circleX = (int16_t)circle.dx,
-            .circleY = (int16_t)circle.dy,
+            .circleX = physicalControlsEnabled ? (int16_t)circle.dx : 0,
+            .circleY = physicalControlsEnabled ? (int16_t)circle.dy : 0,
             .touchX = touchActive ? touchX : 0,
             .touchY = touchActive ? touchY : 0,
             .rightStickX = (int16_t)touchInput.rightStickX,
             .rightStickY = (int16_t)touchInput.rightStickY,
-            .leftTrigger = touchInput.leftTrigger,
-            .rightTrigger = touchInput.rightTrigger
+            .leftTrigger = touchscreenControlsEnabled ? touchInput.leftTrigger : 0,
+            .rightTrigger = touchscreenControlsEnabled ? touchInput.rightTrigger : 0,
+            .mouseDx = touchInput.mouseDx, .mouseDy = touchInput.mouseDy,
+            .gyroX = gyroInputEnabled ? gyro.x : 0,
+            .gyroY = gyroInputEnabled ? gyro.y : 0,
+            .gyroZ = gyroInputEnabled ? gyro.z : 0,
+            .accelX = accelInputEnabled ? accel.x : 0,
+            .accelY = accelInputEnabled ? accel.y : 0,
+            .accelZ = accelInputEnabled ? accel.z : 0
         };
 
         const u64 nowMs = osGetTime();
@@ -3477,9 +3515,11 @@ int main(int argc, char **argv) {
             }
         }
 
-        const bool stateChanged = lastSendFailed
+        const bool relativeMouseEvent = currentState.mouseDx != 0 || currentState.mouseDy != 0 ||
+            currentState.touchpadFlags != 0;
+        const bool stateChanged = relativeMouseEvent || (lastSendFailed
             ? (!hasLastAttemptedState || !controller_frame_state_equal(&currentState, &lastAttemptedState))
-            : (!hasLastSentState || !controller_frame_state_equal(&currentState, &lastSentState));
+            : (!hasLastSentState || !controller_frame_state_equal(&currentState, &lastSentState)));
         const bool keepaliveDue = !hasLastSentState ||
             nowMs - lastSuccessfulSendMs >= SEND_KEEPALIVE_INTERVAL_MS;
         const bool retryBlocked = lastSendFailed &&
@@ -3488,10 +3528,7 @@ int main(int argc, char **argv) {
 
         if (shouldSend) {
             uint8_t packet[PACKET_SIZE];
-            build_packet(packet, sequence, currentState.buttons,
-                         currentState.circleX, currentState.circleY,
-                         touchActive, currentState.touchX, currentState.touchY,
-                         currentState.flags, &touchInput);
+            build_packet(packet, sequence, &currentState);
             lastAttemptedState = currentState;
             hasLastAttemptedState = true;
             lastSendAttemptMs = nowMs;
