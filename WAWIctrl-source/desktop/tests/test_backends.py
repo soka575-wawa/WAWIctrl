@@ -3,7 +3,7 @@ import sys
 import types
 import unittest
 from unittest.mock import Mock, patch
-from wawictrl_desktop.backends import KeyboardBackend, LinuxGamepadBackend, WindowsGamepadBackend, normalize_axis
+from wawictrl_desktop.backends import DesktopMouseBackend, KeyboardBackend, LinuxGamepadBackend, WindowsGamepadBackend, normalize_axis
 from wawictrl_desktop.protocol import ControllerPacket
 
 
@@ -42,6 +42,8 @@ def fake_ecodes():
         "BTN_THUMBL": 317, "BTN_THUMBR": 318, "BTN_TL2": 312, "BTN_TR2": 313, "BTN_MODE": 316,
         "ABS_X": 0, "ABS_Y": 1, "ABS_Z": 2, "ABS_RX": 3, "ABS_RY": 4, "ABS_RZ": 5,
         "ABS_HAT2X": 10, "ABS_HAT2Y": 11,
+        "ABS_THROTTLE": 12, "ABS_RUDDER": 13, "ABS_WHEEL": 14, "ABS_GAS": 15,
+        "EV_REL": 2, "REL_X": 0, "REL_Y": 1, "BTN_LEFT": 272, "BTN_RIGHT": 273,
     }
     return types.SimpleNamespace(**values)
 
