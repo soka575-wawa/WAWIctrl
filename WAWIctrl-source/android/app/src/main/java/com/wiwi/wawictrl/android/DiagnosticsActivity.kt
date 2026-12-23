@@ -291,6 +291,7 @@ class DiagnosticsActivity : Activity() {
         } catch (_: Exception) {
             "unknown"
         }
+        val packet = snapshot.lastControllerPacket
         val report = listOf(
             "WAWIctrl diagnostics",
             "App version: $appVersion",
@@ -329,7 +330,22 @@ class DiagnosticsActivity : Activity() {
             "Keyboard IME enabled: $imeEnabled",
             "Keyboard IME selected: $imeSelected",
             "InputConnection available: ${KeyboardInputBridge.inputConnectionAvailable}",
+            "Protocol version: ${packet?.protocolVersion ?: "n/a"}",
+            "Last sequence: ${snapshot.lastSequence ?: "n/a"}",
             "Circle Pad: ${snapshot.circleX},${snapshot.circleY}",
+            "Right stick: ${packet?.let { "${it.rightStickX},${it.rightStickY}" } ?: "n/a"}",
+            "New 3DS inputs enabled: ${packet?.new3dsInputsEnabled ?: "n/a"}",
+            "New 3DS C-stick: ${packet?.let { "${it.new3dsCStickX},${it.new3dsCStickY}" } ?: "n/a"}",
+            "New 3DS ZL/ZR: ${packet?.new3dsZlPressed ?: "n/a"}/${packet?.new3dsZrPressed ?: "n/a"}",
+            "Physical inputs enabled: ${packet?.physicalEnabled ?: "n/a"}",
+            "Touchscreen enabled: ${packet?.touchscreenEnabled ?: "n/a"}",
+            "L2/R2 values: ${packet?.leftTriggerValue ?: "n/a"}/${packet?.rightTriggerValue ?: "n/a"}",
+            "L2/R2 digital: ${packet?.leftTriggerDigitalMode ?: "n/a"}/${packet?.rightTriggerDigitalMode ?: "n/a"}",
+            "L2/R2 pressed: ${packet?.leftTriggerPressed ?: "n/a"}/${packet?.rightTriggerPressed ?: "n/a"}",
+            "Touch coordinates: ${if (snapshot.touching) "${snapshot.touchX},${snapshot.touchY}" else "n/a"}",
+            "Touchpad contact: ${packet?.touchpadContact ?: "n/a"}",
+            "Mouse delta: ${packet?.let { "${it.mouseDx},${it.mouseDy}" } ?: "n/a"}",
+            "Mouse left/right click: ${packet?.mouseLeftClick ?: "n/a"}/${packet?.mouseRightClick ?: "n/a"}",
             "Buttons: 0x${snapshot.buttons.toString(16)}",
             "Touch active: ${snapshot.touching}",
             "Recent events:",
