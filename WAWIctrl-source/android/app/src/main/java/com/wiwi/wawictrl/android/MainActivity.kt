@@ -37,6 +37,7 @@ import rikka.shizuku.Shizuku
 
 class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private var languageCode = "es"
+    private val touchpadMotionScaler = RelativeMotionScaler()
 
     private val englishText = mapOf(
         "WAWICTRL FOR ANDROID" to "WAWIctrl for Android",
@@ -84,6 +85,8 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "En Ajustes puedes cambiar idioma y tema, configurar el inicio automático, batería y notificaciones, editar teclas, perfiles por juego y sensibilidad/zona muerta independiente para cada joystick. Diagnóstico muestra paquetes, pérdidas, tiempos, Shizuku/HID y permite copiar un informe sin IP ni MAC." to "Settings lets you change language and theme, auto-start, battery and notifications, keyboard mappings, per-game profiles, and independent dead zone/sensitivity for each stick. Diagnostics shows packets, losses, timing, Shizuku/HID state and lets you copy a report without IP or MAC addresses.",
         "CIRCLE PAD" to "CIRCLE PAD",
         "JOYSTICK DERECHO" to "RIGHT STICK",
+        "SENSIBILIDAD DEL TOUCHPAD" to "TOUCHPAD SENSITIVITY",
+        "Ajusta cuánto se desplaza el puntero por cada movimiento de la 3DS." to "Adjust how far the pointer moves for each 3DS movement.",
         "Ajusta la zona muerta y sensibilidad de cada joystick por separado." to "Adjust the dead zone and sensitivity of each stick independently.",
         "AVISO DE OPTIMIZACIÓN DE BATERÍA" to "BATTERY OPTIMIZATION NOTICE",
         "Para mantener la conexión mientras WAWIctrl está en segundo plano, excluye la app de la optimización de batería de Android y revisa también las restricciones de batería, suspensión y autoinicio del fabricante de tu teléfono. La opción Configurar abre el ajuste de Android; las restricciones del fabricante pueden requerir cambios manuales." to "To keep the connection alive while WAWIctrl is in the background, exempt the app from Android battery optimization and also review your phone manufacturer's battery, sleep, and auto-start restrictions. Configure opens the Android setting; manufacturer restrictions may need to be changed manually.",
@@ -736,6 +739,40 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         })
         settingsPage.addView(backgroundCard, verticalParams(bottom = 12))
 
+        val touchpadCard = card()
+        touchpadCard.addView(label("SENSIBILIDAD DEL TOUCHPAD", 11f, mutedColor, true))
+        val touchpadSensitivityValue = label(
+            "${ControllerTuningStore.current.touchpadSensitivityPercent}%", 13f, Color.WHITE, true
+        )
+        touchpadCard.addView(touchpadSensitivityValue, verticalParams(top = 5))
+        val touchpadSensitivitySlider = SeekBar(this).apply {
+            max = 275
+            progress = ControllerTuningStore.current.touchpadSensitivityPercent.coerceIn(25, 300) - 25
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val sensitivity = 25 + progress.coerceIn(0, 275)
+                    touchpadSensitivityValue.text = "$sensitivity%"
+                    if (fromUser) {
+                        ControllerTuningStore.save(
+                            this@MainActivity,
+                            ControllerTuningStore.current.copy(touchpadSensitivityPercent = sensitivity)
+                        )
+                    }
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        touchpadCard.addView(touchpadSensitivitySlider, verticalParams(top = 2))
+        touchpadCard.addView(label(
+            "Ajusta cuánto se desplaza el puntero por cada movimiento de la 3DS.",
+            11f, mutedColor, false
+        ).apply {
+            setPadding(0, dp(2), 0, dp(5))
+        })
+        settingsPage.addView(touchpadCard, verticalParams(bottom = 12))
+
         val maintenanceCard = card()
         maintenanceCard.addView(label("MANTENIMIENTO", 11f, mutedColor, true))
         val tutorialRow = LinearLayout(this).apply {
@@ -1312,7 +1349,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private fun showResetConfigurationDialog() {
         AlertDialog.Builder(this)
             .setTitle(tr("Restablecer configuración"))
-            .setMessage(tr("Se restaurarán el idioma español, el tema inicial, el puerto 4950, el modo Gamepad, las asignaciones de teclas y los ajustes del Circle Pad. La dirección IP detectada no se modifica."))
+            .setMessage(tr("Se restaurarán el idioma español, el tema inicial, el puerto 4950, el modo Gamepad, las asignaciones de teclas, los ajustes de sticks y la sensibilidad del touchpad. La dirección IP detectada no se modifica."))
             .setNegativeButton(tr("Cancelar"), null)
             .setPositiveButton(tr("Restablecer")) { _, _ ->
                 val restartReceiver = listening
@@ -1538,8 +1575,13 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private fun sendTouchpadMouse(packet: ControllerPacket) {
         if (!hidActive) return
 
-        var dx = packet.mouseDx
-        var dy = packet.mouseDy
+        val scaled = touchpadMotionScaler.scale(
+            packet.mouseDx,
+            packet.mouseDy,
+            ControllerTuningStore.current.touchpadSensitivityPercent
+        )
+        var dx = scaled.first
+        var dy = scaled.second
         val moved = dx != 0 || dy != 0
         while (dx != 0 || dy != 0) {
             val stepX = dx.coerceIn(-127, 127)
