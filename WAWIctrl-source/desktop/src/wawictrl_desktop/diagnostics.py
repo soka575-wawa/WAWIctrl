@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import platform
-import sys
 import threading
 import time
 from collections import Counter, deque
@@ -197,7 +196,7 @@ class Diagnostics:
         with self._lock:
             self._trim_packet_times(now)
             age = None if self.last_packet_at is None else max(0.0, now - self.last_packet_at)
-            denominator = self.valid_packets + self.lost_packets
+            denominator = self.sequence_progress_packets + self.lost_packets
             loss_percent = 100.0 * self.lost_packets / denominator if denominator else 0.0
             return {
                 "listening": self.listening,
