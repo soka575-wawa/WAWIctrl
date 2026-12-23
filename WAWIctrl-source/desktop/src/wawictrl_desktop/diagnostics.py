@@ -266,6 +266,7 @@ class Diagnostics:
             f"Process ID: {snap['process_id']}",
             f"Process uptime seconds: {snap['process_uptime_seconds']}",
             f"UDP receiver listening: {snap['listening']}",
+            f"UDP bind address: {snap['bind_address']}",
             f"UDP port: {snap['port']}",
             f"ACK packets sent: {snap['ack_sent_packets']}",
             f"ACK send errors: {snap['ack_errors']}",
