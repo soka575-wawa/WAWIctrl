@@ -124,6 +124,11 @@ class LinuxGamepadBackend:
         self._closed = False
         self._pressed: set[int] = set()
         self._axes: dict[int, int] = {}
+        self._motion_axes = (
+            (ecodes.ABS_Z, "gyro_x"), (ecodes.ABS_RZ, "gyro_y"),
+            (ecodes.ABS_THROTTLE, "gyro_z"), (ecodes.ABS_RUDDER, "accel_x"),
+            (ecodes.ABS_WHEEL, "accel_y"), (ecodes.ABS_GAS, "accel_z"),
+        )
 
         self._buttons = {
             0: ecodes.BTN_SOUTH,
@@ -161,6 +166,12 @@ class LinuxGamepadBackend:
                 # and HAT2X (R2), not the legacy Z/RZ axes.
                 (ecodes.ABS_HAT2Y, abs_info(0, 255)),
                 (ecodes.ABS_HAT2X, abs_info(0, 255)),
+                (ecodes.ABS_Z, abs_info(-32768, 32767)),
+                (ecodes.ABS_RZ, abs_info(-32768, 32767)),
+                (ecodes.ABS_THROTTLE, abs_info(-32768, 32767)),
+                (ecodes.ABS_RUDDER, abs_info(-32768, 32767)),
+                (ecodes.ABS_WHEEL, abs_info(-32768, 32767)),
+                (ecodes.ABS_GAS, abs_info(-32768, 32767)),
             ],
         }
         try:
@@ -213,6 +224,9 @@ class LinuxGamepadBackend:
         self._write_axis(self.ec.ABS_RY, right_y)
         self._write_axis(self.ec.ABS_HAT2Y, left_trigger)
         self._write_axis(self.ec.ABS_HAT2X, right_trigger)
+        for code, field in self._motion_axes:
+            enabled = packet.gyro_active if field.startswith("gyro_") else packet.accel_active
+            self._write_axis(code, int(getattr(packet, field)) if enabled else 0)
         self.device.syn()
 
     def release_all(self) -> None:
@@ -225,6 +239,8 @@ class LinuxGamepadBackend:
             self._write_axis(axis, 0)
         self._write_axis(self.ec.ABS_HAT2Y, 0)
         self._write_axis(self.ec.ABS_HAT2X, 0)
+        for code, _field in self._motion_axes:
+            self._write_axis(code, 0)
         self.device.syn()
 
     def close(self) -> None:
