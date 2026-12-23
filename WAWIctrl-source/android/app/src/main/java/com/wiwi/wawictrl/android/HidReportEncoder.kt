@@ -27,7 +27,7 @@ object HidReportEncoder {
         val buttons = input.buttonMask and BUTTON_MASK
         val hat = input.hat.takeIf { it in 0..8 } ?: 8
         val report = ByteBuffer.allocate(HidDeviceProtocol.REPORT_SIZE).order(ByteOrder.LITTLE_ENDIAN)
-        report.put(1) // Gamepad report ID.
+        report.put(1.toByte()) // Gamepad report ID.
         report.put(byteArrayOf(
             buttons.toByte(),
             (buttons ushr 8).toByte(),
@@ -69,8 +69,8 @@ object HidReportEncoder {
         val report = ByteBuffer.allocate(HidDeviceProtocol.SENSOR_REPORT_SIZE)
             .order(ByteOrder.LITTLE_ENDIAN)
         report.put(reportId.toByte())
-        report.put(1) // HID Sensor State: Ready.
-        report.put(3) // HID Sensor Event: Data Updated.
+        report.put(1.toByte()) // HID Sensor State: Ready.
+        report.put(3.toByte()) // HID Sensor Event: Data Updated.
         values.forEach { report.putShort(it.coerceIn(-32768, 32767).toShort()) }
         return report.array()
     }
