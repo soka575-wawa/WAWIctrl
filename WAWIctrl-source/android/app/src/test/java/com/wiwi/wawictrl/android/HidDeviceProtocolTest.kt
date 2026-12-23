@@ -9,7 +9,7 @@ class HidDeviceProtocolTest {
     fun registrationSeparatesGamepadAndStandardMotionSensorHub() {
         val gamepad = HidDeviceProtocol.registrationCommand()
 
-        assertTrue(gamepad.startsWith("""{"id":1,"command":"register""""))
+        assertTrue(gamepad.startsWith("{\"id\":1,\"command\":\"register\""))
         assertTrue(gamepad.contains("WAWIctrl Gamepad"))
         assertTrue(gamepad.contains("0x18d1"))
         assertTrue(gamepad.contains("0x3d01"))
@@ -45,8 +45,8 @@ class HidDeviceProtocolTest {
             """{"id":1,"command":"report","report":[0,255,128,127,254,1,2,3,255]}""",
             HidDeviceProtocol.reportCommand(gamepadReport)
         )
-        assertTrue(HidDeviceProtocol.reportCommand(ByteArray(12)).startsWith("""{"id":3,"command":"report""""))
-        assertTrue(HidDeviceProtocol.reportCommand(ByteArray(3)).startsWith("""{"id":2,"command":"report""""))
+        assertTrue(HidDeviceProtocol.reportCommand(ByteArray(12)).startsWith("{\"id\":3,\"command\":\"report\""))
+        assertTrue(HidDeviceProtocol.reportCommand(ByteArray(3)).startsWith("{\"id\":2,\"command\":\"report\""))
     }
 
     @Test
