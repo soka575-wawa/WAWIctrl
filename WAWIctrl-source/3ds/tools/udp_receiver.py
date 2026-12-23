@@ -182,6 +182,7 @@ class ReceiverDiagnostics:
         self.socket_error: str | None = None
         self.received_datagrams = 0
         self.valid_packets = 0
+        self.stale_packets = 0
         self.invalid_packets = 0
         self.invalid_reasons: Counter[str] = Counter()
         self.ack_sent = 0
@@ -230,9 +231,6 @@ class ReceiverDiagnostics:
         self._event(f"Rejected datagram: {reason}")
 
     def record_packet(self, packet: DecodedPacket, now: float, sender: tuple[str, int]) -> None:
-        self.valid_packets += 1
-        self.protocol_counts[packet.protocol_version] += 1
-
         new_session = (
             self._last_sender != sender
             or self.last_packet_at is None
@@ -249,10 +247,12 @@ class ReceiverDiagnostics:
             previous = self._sequence_baseline
             delta = (packet.sequence - previous) & 0xFFFF if previous is not None else 1
             if delta == 0:
+                self.stale_packets += 1
                 self.duplicate_sequences += 1
                 self._event("Duplicate sequence received", now)
                 return
             if delta >= 0x8000:
+                self.stale_packets += 1
                 self.out_of_order_sequences += 1
                 self._event("Out-of-order sequence received", now)
                 return
@@ -263,6 +263,8 @@ class ReceiverDiagnostics:
                 self._intervals.append(max(0.0, (now - self.last_packet_at) * 1000.0))
             self._sequence_baseline = packet.sequence
 
+        self.valid_packets += 1
+        self.protocol_counts[packet.protocol_version] += 1
         previous_state = self._last_state
         state = packet._replace(sequence=0)
         if previous_state is None or state != previous_state:
@@ -353,6 +355,7 @@ class ReceiverDiagnostics:
             f"Valid 3DCP packets: {self.valid_packets}",
             f"Invalid datagrams: {self.invalid_packets}",
             f"Invalid reasons: {invalid_reasons}",
+            f"Stale packets (duplicate/out-of-order): {self.stale_packets}",
             f"Protocol versions: {protocol_counts}",
             f"ACK packets sent: {self.ack_sent}",
             f"ACK send errors: {self.ack_errors}",
