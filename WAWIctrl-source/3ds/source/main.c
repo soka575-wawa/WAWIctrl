@@ -3540,8 +3540,8 @@ int main(int argc, char **argv) {
                 (touchInput.rightTriggerDigitalMode || physicalR2DigitalMode ? (1u << 2) : 0u) |
                 (touchInput.leftTriggerPressed || physicalL2Pressed ? (1u << 3) : 0u) |
                 (touchInput.rightTriggerPressed || physicalR2Pressed ? (1u << 4) : 0u)),
-            .sourceFlags = (uint8_t)((gyroInputEnabled ? 1u : 0u) |
-                (accelInputEnabled ? 2u : 0u) |
+            .sourceFlags = (uint8_t)(((gyroInputEnabled && latestGyroSampleValid) ? 1u : 0u) |
+                ((accelInputEnabled && latestAccelSampleValid) ? 2u : 0u) |
                 (physicalControlsEnabled ? 4u : 0u) |
                 (touchscreenControlsEnabled ? 8u : 0u)),
             .touchpadFlags = (uint8_t)((touchInput.touchpadContact ? 1u : 0u) |
