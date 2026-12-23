@@ -141,8 +141,6 @@ class LinuxMouseBackendTests(unittest.TestCase):
             self.assertIn((ec.EV_KEY, ec.BTN_LEFT, 0), writes)
             self.assertIn((ec.EV_KEY, ec.BTN_RIGHT, 1), writes)
             self.assertIn((ec.EV_KEY, ec.BTN_RIGHT, 0), writes)
-            backend.apply(packet(left_trigger_digital=True, left_trigger_pressed=False))
-            self.assertIn(("release_button", {"button": buttons.DS4_BUTTON_TRIGGER_LEFT}), backend.pad.calls)
             backend.close()
 
 class FakeDS4Pad(FakeXboxPad):
@@ -195,6 +193,8 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             backend.apply(packet(gyro_active=False, accel_active=False))
             self.assertIn(("gyroscope", {"x_value": 0, "y_value": 0, "z_value": 0}), backend.pad.calls)
             self.assertIn(("accelerometer", {"x_value": 0, "y_value": 0, "z_value": 0}), backend.pad.calls)
+            backend.apply(packet(left_trigger_digital=True, left_trigger_pressed=False))
+            self.assertIn(("release_button", {"button": buttons.DS4_BUTTON_TRIGGER_LEFT}), backend.pad.calls)
             backend.close()
 
 @unittest.skipUnless(sys.platform == "win32", "Win32 SendInput API only")
