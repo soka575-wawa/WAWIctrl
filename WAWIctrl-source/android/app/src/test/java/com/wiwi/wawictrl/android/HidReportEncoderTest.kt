@@ -298,19 +298,19 @@ class HidReportEncoderTest {
         assertEquals(
             successReply,
             HidDeviceProtocol.setReportReplyForOutputEvent(
-                """{"eventId":13,"deviceId":3,"reportType":2,"reportData":[1,2,2,2,2,0,16,0,0,0,0,0]}"""
+                """{"eventId":13,"deviceId":3,"reportType":0,"reportData":[1,2,2,2,2,0,16,0,0,0,0,0]}"""
             )
         )
         assertEquals(
             successReply,
             HidDeviceProtocol.setReportReplyForOutputEvent(
-                """{"eventId":13,"deviceId":3,"reportType":2,"reportData":[2,2,2,2,2,0,16,0,0,0,0,0]}"""
+                """{"eventId":13,"deviceId":3,"reportType":0,"reportData":[2,2,2,2,2,0,16,0,0,0,0,0]}"""
             )
         )
         assertEquals(
             failureReply,
             HidDeviceProtocol.setReportReplyForOutputEvent(
-                """{"eventId":13,"deviceId":3,"reportType":2,"reportData":[1,2,2,2,2,0,32,0,0,0,0,0]}"""
+                """{"eventId":13,"deviceId":3,"reportType":0,"reportData":[1,2,2,2,2,0,32,0,0,0,0,0]}"""
             )
         )
         assertEquals(
@@ -322,7 +322,7 @@ class HidReportEncoderTest {
         assertEquals(
             failureReply,
             HidDeviceProtocol.setReportReplyForOutputEvent(
-                """{"eventId":13,"deviceId":3,"reportType":2,"reportData":[1,2,2]}"""
+                """{"eventId":13,"deviceId":3,"reportType":0,"reportData":[1,2,2]}"""
             )
         )
         assertEquals(
@@ -332,7 +332,7 @@ class HidReportEncoderTest {
         assertEquals(
             null,
             HidDeviceProtocol.setReportReplyForOutputEvent(
-                """{"eventId":13,"deviceId":1,"reportType":2,"reportData":[1,2,2,2,2,0,16,0,0,0,0,0]}"""
+                """{"eventId":13,"deviceId":1,"reportType":0,"reportData":[1,2,2,2,2,0,16,0,0,0,0,0]}"""
             )
         )
     }
