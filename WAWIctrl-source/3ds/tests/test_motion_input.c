@@ -20,10 +20,12 @@ static void put_entry(volatile uint32_t *memory, size_t section_word,
 }
 
 static void set_section(volatile uint32_t *memory, size_t section_word,
-                        unsigned int index, uint32_t tick) {
+                        unsigned int index, uint64_t tick0, uint64_t tick1) {
     volatile uint32_t *section = memory + section_word;
-    section[0] = tick;
-    section[1] = 0;
+    section[0] = (uint32_t)tick0;
+    section[1] = (uint32_t)(tick0 >> 32);
+    section[2] = (uint32_t)tick1;
+    section[3] = (uint32_t)(tick1 >> 32);
     section[4] = index;
 }
 
@@ -31,59 +33,70 @@ static void test_accelerometer_order_and_sign(void) {
     volatile uint32_t memory[SHARED_WORDS];
     memset((void *)memory, 0, sizeof(memory));
     MotionInputSample sample = { 0 };
-    set_section(memory, ACCEL_WORD, 5, 1234);
+    set_section(memory, ACCEL_WORD, 5, 1234, 5678);
     put_entry(memory, ACCEL_WORD, 5, 16384, -8192, -327);
     assert(motion_input_read_latest(memory, SHARED_WORDS, ACCEL_WORD, 8, false, &sample));
-    assert(sample.x == 16384);
-    assert(sample.y == -8192);
-    assert(sample.z == -327);
+    assert(sample.x == 16384 && sample.y == -8192 && sample.z == -327);
 }
 
 static void test_gyroscope_ring_order_and_sign(void) {
     volatile uint32_t memory[SHARED_WORDS];
     memset((void *)memory, 0, sizeof(memory));
     MotionInputSample sample = { 0 };
-    set_section(memory, GYRO_WORD, 31, 9876);
-    /* Shared memory ring order is X, Z, Y. */
+    set_section(memory, GYRO_WORD, 31, 9876, 12345);
+    /* libctru angularRate is stored X, Z, Y. */
     put_entry(memory, GYRO_WORD, 31, -120, 340, -560);
     assert(motion_input_read_latest(memory, SHARED_WORDS, GYRO_WORD, 32, true, &sample));
-    assert(sample.x == -120);
-    assert(sample.y == -560);
-    assert(sample.z == 340);
+    assert(sample.x == -120 && sample.y == -560 && sample.z == 340);
 }
 
-static void test_invalid_or_uninitialized_samples_are_rejected(void) {
+static void test_timestamp_gate_matches_libctru_only_at_index_zero(void) {
     volatile uint32_t memory[SHARED_WORDS];
     memset((void *)memory, 0, sizeof(memory));
-    MotionInputSample sample = { 1, 2, 3 };
+    MotionInputSample sample = { 7, 8, 9 };
 
-    set_section(memory, ACCEL_WORD, 8, 1);
-    assert(!motion_input_read_latest(memory, SHARED_WORDS, ACCEL_WORD, 8, false, &sample));
-    assert(sample.x == 1 && sample.y == 2 && sample.z == 3);
+    /* Non-zero indices do not depend on the section timestamps. */
+    set_section(memory, ACCEL_WORD, 3, 0, 0);
+    put_entry(memory, ACCEL_WORD, 3, 31, 32, 33);
+    assert(motion_input_read_latest(memory, SHARED_WORDS, ACCEL_WORD, 8, false, &sample));
+    assert(sample.x == 31 && sample.y == 32 && sample.z == 33);
 
-    set_section(memory, ACCEL_WORD, 0, 0);
+    /* At index zero libctru requires two distinct, non-negative timestamps. */
+    set_section(memory, ACCEL_WORD, 0, 100, 100);
     assert(!motion_input_read_latest(memory, SHARED_WORDS, ACCEL_WORD, 8, false, &sample));
-    assert(!motion_input_read_latest(memory, SHARED_WORDS, SHARED_WORDS - 1, 8, false, &sample));
-    assert(!motion_input_read_latest(NULL, SHARED_WORDS, ACCEL_WORD, 8, false, &sample));
-    assert(!motion_input_read_latest(memory, SHARED_WORDS, ACCEL_WORD, 8, false, NULL));
+    set_section(memory, ACCEL_WORD, 0, UINT64_C(0x8000000000000001), 7);
+    assert(!motion_input_read_latest(memory, SHARED_WORDS, ACCEL_WORD, 8, false, &sample));
+    set_section(memory, ACCEL_WORD, 0, 100, 101);
+    put_entry(memory, ACCEL_WORD, 0, -1, -2, -3);
+    assert(motion_input_read_latest(memory, SHARED_WORDS, ACCEL_WORD, 8, false, &sample));
+    assert(sample.x == -1 && sample.y == -2 && sample.z == -3);
 }
 
-static void test_latest_ring_index_is_used(void) {
+static void test_index_is_clamped_like_libctru(void) {
     volatile uint32_t memory[SHARED_WORDS];
     memset((void *)memory, 0, sizeof(memory));
     MotionInputSample sample = { 0 };
-    set_section(memory, ACCEL_WORD, 2, 456);
-    put_entry(memory, ACCEL_WORD, 1, 1, 2, 3);
-    put_entry(memory, ACCEL_WORD, 2, 11, 22, 33);
+    set_section(memory, ACCEL_WORD, 99, 0, 0);
+    put_entry(memory, ACCEL_WORD, 7, 71, 72, 73);
     assert(motion_input_read_latest(memory, SHARED_WORDS, ACCEL_WORD, 8, false, &sample));
-    assert(sample.x == 11 && sample.y == 22 && sample.z == 33);
+    assert(sample.x == 71 && sample.y == 72 && sample.z == 73);
+}
+
+static void test_invalid_memory_arguments_are_rejected(void) {
+    volatile uint32_t memory[SHARED_WORDS];
+    memset((void *)memory, 0, sizeof(memory));
+    MotionInputSample sample = { 1, 2, 3 };
+    assert(!motion_input_read_latest(memory, SHARED_WORDS, SHARED_WORDS - 1u, 8, false, &sample));
+    assert(!motion_input_read_latest(NULL, SHARED_WORDS, ACCEL_WORD, 8, false, &sample));
+    assert(!motion_input_read_latest(memory, SHARED_WORDS, ACCEL_WORD, 8, false, NULL));
 }
 
 int main(void) {
     test_accelerometer_order_and_sign();
     test_gyroscope_ring_order_and_sign();
-    test_invalid_or_uninitialized_samples_are_rejected();
-    test_latest_ring_index_is_used();
+    test_timestamp_gate_matches_libctru_only_at_index_zero();
+    test_index_is_clamped_like_libctru();
+    test_invalid_memory_arguments_are_rejected();
     puts("motion_input: all tests passed");
     return 0;
 }
