@@ -134,7 +134,7 @@ internal class ShizukuRemoteProcessHidController {
             val event = JSONObject(line)
             if (event.optInt("eventId") == 13 && event.optInt("deviceId") == 3) {
                 synchronized(writer) {
-                    writer.write("""{"id":3,"command":"send_set_report_reply","success":"true"}""")
+                    writer.write(HidDeviceProtocol.setReportReplyCommand())
                     writer.newLine()
                     writer.flush()
                 }
