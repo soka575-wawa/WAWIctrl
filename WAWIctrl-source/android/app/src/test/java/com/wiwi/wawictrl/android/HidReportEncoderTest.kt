@@ -229,9 +229,9 @@ class HidReportEncoderTest {
         assertEquals(-32767, axis(reports[0], 3))
         assertEquals(32767, axis(reports[0], 5))
         assertEquals(-32767, axis(reports[0], 7))
-        assertEquals(32767, axis(reports[1], 3))
-        assertEquals(-32767, axis(reports[1], 5))
-        assertEquals(32767, axis(reports[1], 7))
+        assertEquals(22794, axis(reports[1], 3)) // Gyroscope values are scaled to deci-deg/s.
+        assertEquals(-22795, axis(reports[1], 5))
+        assertEquals(22794, axis(reports[1], 7))
     }
 
     @Test
