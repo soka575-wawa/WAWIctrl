@@ -214,11 +214,11 @@ class ReceiverDiagnostics:
     def record_socket_listening(self) -> None:
         self.listening = True
         self.socket_error = None
-        self._event(f"UDP socket bound on {self.bind_address}:{self.port}")
+        self._event(f"UDP socket bound on {self.port}; bind address redacted")
 
     def record_socket_error(self, error: BaseException) -> None:
         self.listening = False
-        self.socket_error = f"{type(error).__name__}: {error}"[:240]
+        self.socket_error = f"{type(error).__name__}: {error}".replace(self.bind_address, "[redacted]")[:240]
         self._event(f"UDP socket error: {self.socket_error}")
 
     def record_datagram(self, now: float) -> None:
