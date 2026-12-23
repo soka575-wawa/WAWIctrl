@@ -21,7 +21,12 @@ class HidDeviceProtocolTest {
         assertTrue(command.contains("0x5,0x2")) // Simulation Controls page
         assertTrue(command.contains("0xa,0xc5,0x0")) // Left trigger
         assertTrue(command.contains("0xa,0xc4,0x0")) // Right trigger
-        assertTrue(command.contains("0x9,0x33")) // First extended motion axis
+        assertTrue(command.contains("0x9,0x33")) // Gyro X (Rx)
+        assertTrue(command.contains("0x9,0x34")) // Gyro Y (Ry)
+        assertTrue(command.contains("0x9,0x36")) // Gyro Z (Slider), not duplicated Z/Rz
+        assertTrue(command.contains("0x9,0x37")) // Accelerometer X (Dial)
+        assertTrue(command.contains("0x9,0x38")) // Accelerometer Y (Wheel)
+        assertTrue(command.contains("0x9,0x40")) // Accelerometer Z (Vx)
         assertTrue(command.contains("0x95,0x6")) // Six motion axes
         val mouse = HidDeviceProtocol.mouseRegistrationCommand()
         assertTrue(mouse.contains("WAWIctrl Mouse"))
