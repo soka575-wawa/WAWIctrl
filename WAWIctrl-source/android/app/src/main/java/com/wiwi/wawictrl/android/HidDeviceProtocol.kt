@@ -202,12 +202,12 @@ internal object HidDeviceProtocol {
 
     fun setReportReplyForOutputEvent(message: String): String? {
         fun intField(name: String): Int? {
-            val match = Regex("\\\"$name\\\"\\\\s*:\\\\s*(-?\\\\d+)").find(message) ?: return null
+            val match = Regex("\\\"$name\\\"\\s*:\\s*(-?\\d+)").find(message) ?: return null
             return match.groupValues[1].toIntOrNull()
         }
 
         fun byteArrayField(name: String): List<Int>? {
-            val match = Regex("\\\"$name\\\"\\\\s*:\\\\s*\\\\[([^]]*)]").find(message)
+            val match = Regex("\\\"$name\\\"\\s*:\\s*\\[([^]]*)\\]").find(message)
                 ?: return null
             val content = match.groupValues[1].trim()
             if (content.isEmpty()) return emptyList()
@@ -225,8 +225,8 @@ internal object HidDeviceProtocol {
         val reportData = byteArrayField("reportData")
         val reportId = reportData?.firstOrNull()
         val supported = reportType == 2 &&
-            reportId in 1..2 &&
-            reportData == sensorFeatureReport(reportId!!).map { it.toInt() and 0xFF }
+            reportId != null && reportId in 1..2 &&
+            reportData == sensorFeatureReport(reportId).map { it.toInt() and 0xFF }
         return setReportReplyCommand(success = supported)
     }
 
