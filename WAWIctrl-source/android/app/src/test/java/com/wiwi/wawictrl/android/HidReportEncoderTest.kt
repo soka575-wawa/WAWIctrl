@@ -292,11 +292,38 @@ class HidReportEncoderTest {
         assertEquals(true, registration.contains("""{"id":1,"data":[1,2,2,2,2,0,16,0,0,0,0,0]}"""))
         assertEquals(true, registration.contains("""{"id":2,"data":[2,2,2,2,2,0,16,0,0,0,0,0]}"""))
         assertEquals(HidDeviceProtocol.SENSOR_FEATURE_REPORT_SIZE, HidDeviceProtocol.sensorFeatureReport(2).size)
-        val reply = """{"id":3,"command":"send_set_report_reply","success":"true"}"""
-        assertEquals(reply, HidDeviceProtocol.setReportReplyCommand())
+        val successReply = """{"id":3,"command":"send_set_report_reply","success":"true"}"""
+        val failureReply = """{"id":3,"command":"send_set_report_reply","success":"false"}"""
+        assertEquals(successReply, HidDeviceProtocol.setReportReplyCommand())
         assertEquals(
-            reply,
-            HidDeviceProtocol.setReportReplyForOutputEvent("""{"eventId":13,"deviceId":3}""")
+            successReply,
+            HidDeviceProtocol.setReportReplyForOutputEvent(
+                """{"eventId":13,"deviceId":3,"reportType":2,"reportData":[1,2,2,2,2,0,16,0,0,0,0,0]}"""
+            )
+        )
+        assertEquals(
+            successReply,
+            HidDeviceProtocol.setReportReplyForOutputEvent(
+                """{"eventId":13,"deviceId":3,"reportType":2,"reportData":[2,2,2,2,2,0,16,0,0,0,0,0]}"""
+            )
+        )
+        assertEquals(
+            failureReply,
+            HidDeviceProtocol.setReportReplyForOutputEvent(
+                """{"eventId":13,"deviceId":3,"reportType":2,"reportData":[1,2,2,2,2,0,32,0,0,0,0,0]}"""
+            )
+        )
+        assertEquals(
+            failureReply,
+            HidDeviceProtocol.setReportReplyForOutputEvent(
+                """{"eventId":13,"deviceId":3,"reportType":1,"reportData":[1,2,2,2,2,0,16,0,0,0,0,0]}"""
+            )
+        )
+        assertEquals(
+            failureReply,
+            HidDeviceProtocol.setReportReplyForOutputEvent(
+                """{"eventId":13,"deviceId":3,"reportType":2,"reportData":[1,2,2]}"""
+            )
         )
         assertEquals(
             null,
@@ -304,7 +331,9 @@ class HidReportEncoderTest {
         )
         assertEquals(
             null,
-            HidDeviceProtocol.setReportReplyForOutputEvent("""{"eventId":13,"deviceId":1}""")
+            HidDeviceProtocol.setReportReplyForOutputEvent(
+                """{"eventId":13,"deviceId":1,"reportType":2,"reportData":[1,2,2,2,2,0,16,0,0,0,0,0]}"""
+            )
         )
     }
     @Test
