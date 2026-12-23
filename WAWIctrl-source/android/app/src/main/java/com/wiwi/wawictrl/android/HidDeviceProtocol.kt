@@ -5,7 +5,8 @@ package com.wiwi.wawictrl.android
  * must register exactly the same descriptor and send exactly the same reports.
  */
 internal object HidDeviceProtocol {
-    const val REPORT_SIZE = 9
+    const val REPORT_SIZE = 21
+    const val MOUSE_REPORT_SIZE = 3
 
     private val descriptor = intArrayOf(
         0x05, 0x01,       // Usage Page (Generic Desktop)
@@ -75,6 +76,14 @@ internal object HidDeviceProtocol {
         0x75, 0x08,             // Report Size (8)
         0x95, 0x02,             // Report Count (2 triggers)
         0x81, 0x02,             // Input (Data, Variable, Absolute)
+        // Six signed 16-bit extended axes for gyro XYZ and accelerometer XYZ.
+        0x09, 0x33, 0x09, 0x34, 0x09, 0x35,
+        0x09, 0x36, 0x09, 0x37, 0x09, 0x38,
+        0x16, 0x00, 0x80,       // Logical Minimum (-32768)
+        0x26, 0xFF, 0x7F,       // Logical Maximum (32767)
+        0x75, 0x10,             // Report Size (16)
+        0x95, 0x06,             // Report Count (6)
+        0x81, 0x02,             // Input (Data, Variable, Absolute)
         0xC0                    // End Collection
     )
 
@@ -83,11 +92,29 @@ internal object HidDeviceProtocol {
         return """{"id":1,"command":"register","name":"WAWIctrl Gamepad","vid":0x18d1,"pid":0x3d01,"bus":"bluetooth","descriptor":[$descriptorJson]}"""
     }
 
+    private val mouseDescriptor = intArrayOf(
+        0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, // Mouse application
+        0x09, 0x01, 0xA1, 0x00,             // Pointer physical collection
+        0x05, 0x09, 0x19, 0x01, 0x29, 0x02, // Buttons 1-2
+        0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x02,
+        0x81, 0x02, 0x75, 0x01, 0x95, 0x06, 0x81, 0x03,
+        0x05, 0x01, 0x09, 0x30, 0x09, 0x31, // Relative X/Y
+        0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x02,
+        0x81, 0x06, 0xC0, 0xC0
+    )
+
+    fun mouseRegistrationCommand(): String {
+        val descriptorJson = mouseDescriptor.joinToString(",") { "0x${it.toString(16)}" }
+        return """{"id":2,"command":"register","name":"WAWIctrl Mouse","vid":0x18d1,"pid":0x3d02,"bus":"bluetooth","descriptor":[$descriptorJson]}"""
+    }
+
     fun reportCommand(report: ByteArray): String {
-        require(report.size == REPORT_SIZE) {
-            "El informe HID debe medir $REPORT_SIZE bytes."
+        val deviceId = when (report.size) {
+            REPORT_SIZE -> 1
+            MOUSE_REPORT_SIZE -> 2
+            else -> throw IllegalArgumentException("Longitud de informe HID no reconocida: ${report.size}.")
         }
         val values = report.joinToString(",") { (it.toInt() and 0xFF).toString() }
-        return """{"id":1,"command":"report","report":[$values]}"""
+        return """{"id":$deviceId,"command":"report","report":[$values]}"""
     }
 }

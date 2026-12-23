@@ -52,8 +52,9 @@ class HidUserService : IHidUserService.Stub() {
         val writer = BufferedWriter(OutputStreamWriter(process.outputStream, StandardCharsets.UTF_8))
         hidWriter = writer
 
-        val register = HidDeviceProtocol.registrationCommand()
-        writer.write(register)
+        writer.write(HidDeviceProtocol.registrationCommand())
+        writer.newLine()
+        writer.write(HidDeviceProtocol.mouseRegistrationCommand())
         writer.newLine()
         writer.flush()
 
@@ -70,8 +71,9 @@ class HidUserService : IHidUserService.Stub() {
 
     @Synchronized
     override fun sendReport(report: ByteArray) {
-        require(report.size == HidDeviceProtocol.REPORT_SIZE) {
-            "El informe HID debe medir ${HidDeviceProtocol.REPORT_SIZE} bytes."
+        require(report.size == HidDeviceProtocol.REPORT_SIZE ||
+            report.size == HidDeviceProtocol.MOUSE_REPORT_SIZE) {
+            "Longitud de informe HID no reconocida: ${report.size} bytes."
         }
         val process = hidProcess
         val writer = hidWriter

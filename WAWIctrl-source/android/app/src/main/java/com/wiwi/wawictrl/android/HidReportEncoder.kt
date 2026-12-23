@@ -3,8 +3,10 @@ package com.wiwi.wawictrl.android
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
-/** Converts controller input into the 9-byte Android-compatible HID gamepad report. */
+/** Converts controller input into the 21-byte Android-compatible HID gamepad report. */
 object HidReportEncoder {
     /** Backwards-compatible adapter for the existing 3DCP v1 packet source. */
     fun encode(
@@ -24,7 +26,8 @@ object HidReportEncoder {
     ): ByteArray {
         val buttons = input.buttonMask and BUTTON_MASK
         val hat = input.hat.takeIf { it in 0..8 } ?: 8
-        return byteArrayOf(
+        val report = ByteBuffer.allocate(HidDeviceProtocol.REPORT_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+        report.put(byteArrayOf(
             buttons.toByte(),
             (buttons ushr 8).toByte(),
             hat.toByte(),
@@ -34,7 +37,14 @@ object HidReportEncoder {
             axis(input.rightStickY, invert = true, tuning.rightDeadzonePercent, tuning.rightSensitivityPercent),
             input.leftTrigger.coerceIn(0, 255).toByte(),
             input.rightTrigger.coerceIn(0, 255).toByte()
-        )
+        ))
+        report.putShort(input.gyroX.coerceIn(-32768, 32767).toShort())
+        report.putShort(input.gyroY.coerceIn(-32768, 32767).toShort())
+        report.putShort(input.gyroZ.coerceIn(-32768, 32767).toShort())
+        report.putShort(input.accelX.coerceIn(-32768, 32767).toShort())
+        report.putShort(input.accelY.coerceIn(-32768, 32767).toShort())
+        report.putShort(input.accelZ.coerceIn(-32768, 32767).toShort())
+        return report.array()
     }
 
     fun neutral(): ByteArray = encodeState(ControllerInputState())
