@@ -2029,6 +2029,11 @@ static void draw_bottom_controls(const char *statusMessage) {
         return;
     }
 
+    if (inputSourcesMenuMode) {
+        draw_input_sources_menu();
+        return;
+    }
+
     if (comboCaptureMode != CAPTURE_NONE) {
         draw_screen_power_icon();
         draw_back_arrow_icon();
@@ -2125,9 +2130,31 @@ static void draw_bottom_controls(const char *statusMessage) {
         drawingUiRow = TOUCH_ROW_TUTORIAL;
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_full(UI_TEXT("TUTORIAL", "TUTORIAL"));
+        drawingUiRow = TOUCH_ROW_INPUT_SOURCES;
+        draw_touch_button_full(UI_TEXT("ENTRADAS Y SENSORES", "INPUT SOURCES"));
     }
 
 }
+static void draw_input_sources_menu(void) {
+    ui_draw_bottom_base();
+    consoleSelect(&bottomConsole);
+    drawingBottomUi = true;
+    draw_screen_power_icon();
+    draw_back_arrow_icon();
+    ui_print_label(&bottomConsole, 50, 4, 220, UI_TEXT("ENTRADAS Y SENSORES", "INPUT SOURCES"), UI_ACCENT, UI_BACKGROUND);
+    ui_print_label(&bottomConsole, 12, 28, 296, UI_TEXT("Activa solo las entradas que quieras transmitir.", "Enable only the inputs you want to transmit."), UI_MUTED, UI_BACKGROUND);
+    const char *labels[] = {
+        UI_TEXT("GIROSCOPIO", "GYROSCOPE"), UI_TEXT("ACELEROMETRO", "ACCELEROMETER"),
+        UI_TEXT("BOTONES FISICOS", "PHYSICAL BUTTONS"), UI_TEXT("MANDO TACTIL", "TOUCH CONTROLS")
+    };
+    const bool enabled[] = { gyroInputEnabled, accelInputEnabled, physicalControlsEnabled, touchscreenControlsEnabled };
+    for (unsigned int i = 0; i < 4; ++i) {
+        char row[40];
+        snprintf(row, sizeof(row), "%s: %s", labels[i], enabled[i] ? "ON" : "OFF");
+        ui_draw_button(&bottomConsole, 8, 55 + (int)i * 42, 304, 34, row, enabled[i] ? UI_PANEL_ALT : UI_PANEL, false);
+    }
+}
+
 static const char *touch_control_label(const TouchLayoutControl *control) {
     if (!control) return "?";
 
@@ -2144,6 +2171,7 @@ static const char *touch_control_label(const TouchLayoutControl *control) {
         case TOUCH_CONTROL_MACRO3: return "M3";
         case TOUCH_CONTROL_MACRO4: return "M4";
         case TOUCH_CONTROL_HOME: return "HOME";
+        case TOUCH_CONTROL_TOUCHPAD: return "MOUSE";
         default: return "?";
     }
 }
@@ -2233,6 +2261,16 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
         ui_fill_rect(&bottomConsole, centerX - 1, centerY + radius - 6, 2, 2, UI_TEXT_COLOR);
         ui_fill_rect(&bottomConsole, centerX - radius + 4, centerY - 1, 2, 2, UI_TEXT_COLOR);
         ui_fill_rect(&bottomConsole, centerX + radius - 6, centerY - 1, 2, 2, UI_TEXT_COLOR);
+    } else if (control->id == TOUCH_CONTROL_TOUCHPAD) {
+        int stripHeight = height / 5;
+        if (stripHeight < 12) stripHeight = 12;
+        if (stripHeight > height / 2) stripHeight = height / 2;
+        ui_draw_panel(&bottomConsole, x + 1, y + 1, width - 2, height - stripHeight, UI_PANEL_ALT, border);
+        ui_print_label(&bottomConsole, x + 3, y + (height - stripHeight) / 2 - 4, width - 6, "MOUSE", UI_TEXT_COLOR, UI_PANEL_ALT);
+        const UiColor strip = (control->mode & 2u) ? UI_ACCENT : UI_PANEL;
+        ui_draw_panel(&bottomConsole, x + 1, y + height - stripHeight, width - 2, stripHeight - 1, strip, border);
+        ui_print_label(&bottomConsole, x + 3, y + height - stripHeight + (stripHeight - 8) / 2, width - 6, "RIGHT", UI_TEXT_COLOR, strip);
+        if (!(control->mode & 1u)) ui_print_label(&bottomConsole, x + width - 14, y + 3, 12, "OFF", UI_WARNING, UI_PANEL_ALT);
     } else {
         ui_draw_button(&bottomConsole, x + 1, y + 1, width - 2, height - 2,
                        touch_control_label(control), fill, selected);
@@ -2733,7 +2771,7 @@ static void draw_layout_hidden_list(void) {
 }
 
 static bool editor_control_supports_hold(const TouchLayoutControl *control) {
-    if (!control || control->id == TOUCH_CONTROL_RIGHT_STICK) return false;
+    if (!control || control->id == TOUCH_CONTROL_RIGHT_STICK || control->id == TOUCH_CONTROL_TOUCHPAD) return false;
     if ((control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2) &&
         control->mode != TOUCH_TRIGGER_DIGITAL) return false;
     return true;
@@ -2772,12 +2810,17 @@ static void draw_layout_editor_detail(void) {
                                    UI_TEXT("ALTO", "HEIGHT"), control->h);
     }
 
-    if (control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2) {
+    if (control->id == TOUCH_CONTROL_TOUCHPAD) {
+        char leftClickLabel[32], rightClickLabel[32];
+        snprintf(leftClickLabel, sizeof(leftClickLabel), "%s: %s", UI_TEXT("CLICK IZQ.", "LEFT CLICK"), (control->mode & 1u) ? "ON" : "OFF");
+        snprintf(rightClickLabel, sizeof(rightClickLabel), "%s: %s", UI_TEXT("CLICK DER.", "RIGHT CLICK"), (control->mode & 2u) ? "ON" : "OFF");
         drawingUiRow = LAYOUT_EDITOR_ACTION_ROW;
-        draw_touch_button_pair(
-            visibilityLabel,
-            control->mode == TOUCH_TRIGGER_ANALOG ? UI_TEXT("MODO DIGITAL", "DIGITAL MODE")
-                                                   : UI_TEXT("MODO ANALOGICO", "ANALOG MODE"));
+        draw_touch_button_pair(visibilityLabel, leftClickLabel);
+        drawingUiRow = LAYOUT_EDITOR_HOLD_ROW;
+        draw_touch_button_full(rightClickLabel);
+    } else if (control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2) {
+        drawingUiRow = LAYOUT_EDITOR_ACTION_ROW;
+        draw_touch_button_pair(visibilityLabel, control->mode == TOUCH_TRIGGER_ANALOG ? UI_TEXT("MODO DIGITAL", "DIGITAL MODE") : UI_TEXT("MODO ANALOGICO", "ANALOG MODE"));
     } else if (control->id >= TOUCH_CONTROL_MACRO1 && control->id <= TOUCH_CONTROL_MACRO4) {
         drawingUiRow = LAYOUT_EDITOR_ACTION_ROW;
         draw_touch_button_pair(
@@ -2956,7 +2999,17 @@ static void handle_layout_editor_touch(
         return;
     }
 
-    if (control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2 ||
+    if (control->id == TOUCH_CONTROL_TOUCHPAD) {
+        if (touch_on_pair_button(touch, LAYOUT_EDITOR_ACTION_ROW, false)) {
+            editor_toggle_visibility();
+        } else if (touch_on_pair_button(touch, LAYOUT_EDITOR_ACTION_ROW, true)) {
+            control->mode ^= 1u;
+            editor_save_layout();
+        } else if (touch_on_full_width_row(touch, LAYOUT_EDITOR_HOLD_ROW, 4)) {
+            control->mode ^= 2u;
+            editor_save_layout();
+        }
+    } else if (control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2 ||
         (control->id >= TOUCH_CONTROL_MACRO1 && control->id <= TOUCH_CONTROL_MACRO4)) {
         if (touch_on_pair_button(touch, LAYOUT_EDITOR_ACTION_ROW, false)) {
             editor_toggle_visibility();
