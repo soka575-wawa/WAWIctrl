@@ -77,6 +77,7 @@ TEXT = {
         "buttons": "BOTONES", "triggers": "GATILLOS", "macros": "MACROS",
         "new3ds_inputs": "ENTRADAS NEW 3DS", "new3ds_cstick": "C-STICK",
         "new3ds_zl": "ZL", "new3ds_zr": "ZR", "new3ds_not_enabled": "NEW 3DS: NO ACTIVADO",
+        "new3ds_data_not_available": "DATOS NEW 3DS NO DISPONIBLES CON ESTE PROTOCOLO",
         "recent_events": "Eventos recientes", "open_folder": "Carpeta de ajustes",
         "copy": "Copiar", "system": "Sistema", "auto_start": "Iniciar recepción al abrir",
         "app_title": "WAWIctrl for PC",
@@ -170,6 +171,7 @@ TEXT = {
         "buttons": "BUTTONS", "triggers": "TRIGGERS", "macros": "MACROS",
         "new3ds_inputs": "NEW 3DS INPUTS", "new3ds_cstick": "C-STICK",
         "new3ds_zl": "ZL", "new3ds_zr": "ZR", "new3ds_not_enabled": "NEW 3DS: NOT ENABLED",
+        "new3ds_data_not_available": "NEW 3DS DATA NOT AVAILABLE WITH THIS PROTOCOL",
         "recent_events": "Recent events", "open_folder": "Settings folder",
         "copy": "Copy", "system": "System", "auto_start": "Start receiving on launch",
         "app_title": "WAWIctrl for PC",
@@ -477,6 +479,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(button_card)
 
         new3ds_card = card(tr(self.data["language"], "new3ds_inputs"))
+        self.new3ds_card = new3ds_card
         new3ds_grid = QGridLayout()
         self.new3ds_tiles: dict[str, QLabel] = {}
         for index, key in enumerate(("ZL", "ZR")):
@@ -941,6 +944,8 @@ class MainWindow(QMainWindow):
         self.gamepad_note.setText(tr(language, "gamepad_note"))
         self.install_driver_button.setText(tr(language, "install_driver"))
         self.input_card.layout().itemAt(0).widget().setText(tr(language, "buttons"))
+        self.new3ds_card.layout().itemAt(0).widget().setText(tr(language, "new3ds_inputs"))
+        self._refresh_new3ds_monitor()
         self.circle_card.layout().itemAt(0).widget().setText(tr(language, "circle"))
         self.right_card.layout().itemAt(0).widget().setText(tr(language, "right_stick"))
         self.touch_card.layout().itemAt(0).widget().setText(tr(language, "touch"))
@@ -1397,15 +1402,24 @@ class MainWindow(QMainWindow):
             f"{tr(self.data['language'], 'touching')} · X: {packet.touch_x}  Y: {packet.touch_y}"
             if packet.touching else tr(self.data["language"], "no_touch")
         )
+        self._refresh_new3ds_monitor()
+
+    def _refresh_new3ds_monitor(self) -> None:
+        packet = self._latest_packet
+        language = self.data["language"]
+        enabled = packet is not None and packet.new3ds_inputs_enabled
         self.new3ds_status.setText(
-            tr(self.data["language"], "new3ds_inputs") + " · ON"
-            if packet.new3ds_inputs_enabled else tr(self.data["language"], "new3ds_not_enabled")
+            tr(language, "new3ds_inputs") + " · ON"
+            if enabled else tr(language, "new3ds_not_enabled")
         )
-        self.new3ds_cstick_value.setText(
-            f"C-STICK · X: {packet.new3ds_cstick_x:4d}     Y: {packet.new3ds_cstick_y:4d}"
-            if packet.protocol_version >= 5 and packet.new3ds_inputs_enabled
-            else "C-STICK · X: —     Y: —"
-        )
+        if enabled and packet.protocol_version >= 5:
+            self.new3ds_cstick_value.setText(
+                f"C-STICK · X: {packet.new3ds_cstick_x:4d}     Y: {packet.new3ds_cstick_y:4d}"
+            )
+        elif enabled:
+            self.new3ds_cstick_value.setText(tr(language, "new3ds_data_not_available"))
+        else:
+            self.new3ds_cstick_value.setText("C-STICK · X: —     Y: —")
 
     def _refresh_input_tiles(self) -> None:
         packet = self._latest_packet
