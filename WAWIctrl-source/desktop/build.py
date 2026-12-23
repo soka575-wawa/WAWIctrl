@@ -52,6 +52,7 @@ def main() -> int:
         command += [
             "--collect-submodules", "vgamepad",
             "--collect-submodules", "libevdev",
+            "--collect-binaries", "libevdev",
             "--hidden-import", "vgamepad",
             "--hidden-import", "libevdev",
         ]
