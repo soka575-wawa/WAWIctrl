@@ -191,8 +191,8 @@ class HidReportEncoderTest {
         assertEquals(9, accel.size)
         assertEquals(9, gyro.size)
         assertEquals(1, accel[0].toInt() and 0xFF) // Accelerometer report ID.
-        assertEquals(1, accel[1].toInt() and 0xFF) // Ready.
-        assertEquals(3, accel[2].toInt() and 0xFF) // Data Updated.
+        assertEquals(2, accel[1].toInt() and 0xFF) // Ready.
+        assertEquals(4, accel[2].toInt() and 0xFF) // Data Updated.
         assertEquals(0x70, accel[3].toInt() and 0xFF) // -400
         assertEquals(0xFE, accel[4].toInt() and 0xFF)
         assertEquals(0xF4, accel[5].toInt() and 0xFF) // 500
@@ -200,8 +200,8 @@ class HidReportEncoderTest {
         assertEquals(0xA8, accel[7].toInt() and 0xFF) // -600
         assertEquals(0xFD, accel[8].toInt() and 0xFF)
         assertEquals(2, gyro[0].toInt() and 0xFF) // Gyrometer report ID.
-        assertEquals(1, gyro[1].toInt() and 0xFF)
-        assertEquals(3, gyro[2].toInt() and 0xFF)
+        assertEquals(2, gyro[1].toInt() and 0xFF)
+        assertEquals(4, gyro[2].toInt() and 0xFF)
         assertEquals(0x34, gyro[3].toInt() and 0xFF) // 0x1234
         assertEquals(0x12, gyro[4].toInt() and 0xFF)
         assertEquals(0xFE, gyro[5].toInt() and 0xFF) // -2
@@ -218,8 +218,8 @@ class HidReportEncoderTest {
         val neutral = HidReportEncoder.neutralSensors()
         assertEquals(2, actual.size)
         for (report in actual) {
-            assertEquals(2, report[1].toInt() and 0xFF) // Not Available.
-            assertEquals(1, report[2].toInt() and 0xFF) // State Changed.
+            assertEquals(3, report[1].toInt() and 0xFF) // Not Available.
+            assertEquals(2, report[2].toInt() and 0xFF) // State Changed.
         }
         assertArrayEquals(neutral[0], actual[0])
         assertArrayEquals(neutral[1], actual[1])
@@ -244,14 +244,14 @@ class HidReportEncoderTest {
         assertEquals(0, axisX(accelReport[1]))
         assertEquals(0, axisX(gyroReport[0]))
         assertEquals(900, axisX(gyroReport[1]))
-        assertEquals(1, accelReport[0][1].toInt() and 0xFF) // Accelerometer Ready.
-        assertEquals(3, accelReport[0][2].toInt() and 0xFF) // Accelerometer Data Updated.
-        assertEquals(2, accelReport[1][1].toInt() and 0xFF) // Gyrometer Not Available.
-        assertEquals(1, accelReport[1][2].toInt() and 0xFF) // Gyrometer State Changed.
-        assertEquals(2, gyroReport[0][1].toInt() and 0xFF) // Accelerometer Not Available.
-        assertEquals(1, gyroReport[0][2].toInt() and 0xFF) // Accelerometer State Changed.
-        assertEquals(1, gyroReport[1][1].toInt() and 0xFF) // Gyrometer Ready.
-        assertEquals(3, gyroReport[1][2].toInt() and 0xFF) // Gyrometer Data Updated.
+        assertEquals(2, accelReport[0][1].toInt() and 0xFF) // Accelerometer Ready.
+        assertEquals(4, accelReport[0][2].toInt() and 0xFF) // Accelerometer Data Updated.
+        assertEquals(3, accelReport[1][1].toInt() and 0xFF) // Gyrometer Not Available.
+        assertEquals(2, accelReport[1][2].toInt() and 0xFF) // Gyrometer State Changed.
+        assertEquals(3, gyroReport[0][1].toInt() and 0xFF) // Accelerometer Not Available.
+        assertEquals(2, gyroReport[0][2].toInt() and 0xFF) // Accelerometer State Changed.
+        assertEquals(2, gyroReport[1][1].toInt() and 0xFF) // Gyrometer Ready.
+        assertEquals(4, gyroReport[1][2].toInt() and 0xFF) // Gyrometer Data Updated.
     }
 
     @Test
@@ -262,8 +262,8 @@ class HidReportEncoderTest {
         assertEquals(true, registration.contains("0x73"))
         assertEquals(true, registration.contains("0x76"))
         assertEquals(true, registration.contains("feature_reports"))
-        assertEquals(true, registration.contains("""{"id":1,"data":[1,1,1,1,1,0,16,0,0,0,0,0,255,127,1,128]}"""))
-        assertEquals(true, registration.contains("""{"id":2,"data":[2,1,1,1,1,0,16,0,0,0,0,0,255,127,1,128]}"""))
+        assertEquals(true, registration.contains("""{"id":1,"data":[1,2,2,2,2,0,16,0,0,0,0,0,255,127,1,128]}"""))
+        assertEquals(true, registration.contains("""{"id":2,"data":[2,2,2,2,2,0,16,0,0,0,0,0,255,127,1,128]}"""))
         assertEquals(HidDeviceProtocol.SENSOR_FEATURE_REPORT_SIZE, HidDeviceProtocol.sensorFeatureReport(2).size)
         val reply = """{"id":3,"command":"send_set_report_reply","success":"true"}"""
         assertEquals(reply, HidDeviceProtocol.setReportReplyCommand())
