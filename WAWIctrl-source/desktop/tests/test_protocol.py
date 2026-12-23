@@ -41,7 +41,7 @@ def make_v3(sequence=7, *, source_flags=0x0F, touchpad_flags=0x07,
     base = make_v2(sequence=sequence, buttons=0x1234, x=12, y=-34,
                    rx=56, ry=-78, lt=99, rt=201, flags=0x1F)
     return (
-        base[:26] + bytes([source_flags, touchpad_flags])
+        base[:4] + bytes([3]) + base[5:26] + bytes([source_flags, touchpad_flags])
         + dx.to_bytes(2, "big", signed=True)
         + dy.to_bytes(2, "big", signed=True)
         + b"".join(value.to_bytes(2, "big", signed=True) for value in (*gyro, *accel))

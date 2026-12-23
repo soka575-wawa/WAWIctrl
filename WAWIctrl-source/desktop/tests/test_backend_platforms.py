@@ -40,46 +40,44 @@ class FakeXboxPad:
         self.right_trigger_value = None
         self.pressed = []
         self.released = []
+        self.special_pressed = []
+        self.special_released = []
+        self.motion = {}
 
-    def reset(self):
-        pass
-
-    def update(self):
-        pass
-
-    def press_button(self, button):
-        self.pressed.append(button)
-
-    def release_button(self, button):
-        self.released.append(button)
-
-    def left_joystick_float(self, **values):
-        self.left_stick = values
-
-    def right_joystick_float(self, **values):
-        self.right_stick = values
-
-    def left_trigger(self, value):
-        self.left_trigger_value = value
-
-    def right_trigger(self, value):
-        self.right_trigger_value = value
+    def reset(self): pass
+    def update(self): pass
+    def press_button(self, button): self.pressed.append(button)
+    def release_button(self, button): self.released.append(button)
+    def press_special_button(self, special_button): self.special_pressed.append(special_button)
+    def release_special_button(self, special_button): self.special_released.append(special_button)
+    def directional_pad(self, direction): self.dpad = direction
+    def gyroscope(self, **values): self.motion['gyro'] = values
+    def accelerometer(self, **values): self.motion['accel'] = values
+    def left_joystick_float(self, **values): self.left_stick = values
+    def right_joystick_float(self, **values): self.right_stick = values
+    def left_trigger(self, value): self.left_trigger_value = value
+    def right_trigger(self, value): self.right_trigger_value = value
 
 
 class WindowsGamepadBackendTests(unittest.TestCase):
     def test_right_stick_axes_and_both_trigger_channels_are_independent(self):
         button_names = (
-            "A", "B", "X", "Y", "LEFT_SHOULDER", "RIGHT_SHOULDER",
-            "START", "BACK", "DPAD_UP", "DPAD_DOWN", "DPAD_LEFT",
-            "DPAD_RIGHT", "LEFT_THUMB", "RIGHT_THUMB", "GUIDE",
-        )
-        buttons = SimpleNamespace(**{
-            f"XUSB_GAMEPAD_{name}": index + 1
-            for index, name in enumerate(button_names)
-        })
+            "DS4_BUTTON_CROSS DS4_BUTTON_CIRCLE DS4_BUTTON_SQUARE DS4_BUTTON_TRIANGLE "
+            "DS4_BUTTON_SHOULDER_LEFT DS4_BUTTON_SHOULDER_RIGHT DS4_BUTTON_OPTIONS "
+            "DS4_BUTTON_SHARE DS4_BUTTON_THUMB_LEFT DS4_BUTTON_THUMB_RIGHT "
+            "DS4_BUTTON_TRIGGER_LEFT DS4_BUTTON_TRIGGER_RIGHT"
+        ).split()
+        buttons = SimpleNamespace(**{name: index + 1 for index, name in enumerate(button_names)})
+        dpad = SimpleNamespace(DS4_BUTTON_DPAD_NONE=8, DS4_BUTTON_DPAD_NORTH=0,
+                               DS4_BUTTON_DPAD_NORTHEAST=1, DS4_BUTTON_DPAD_EAST=2,
+                               DS4_BUTTON_DPAD_SOUTHEAST=3, DS4_BUTTON_DPAD_SOUTH=4,
+                               DS4_BUTTON_DPAD_SOUTHWEST=5, DS4_BUTTON_DPAD_WEST=6,
+                               DS4_BUTTON_DPAD_NORTHWEST=7)
         fake_module = ModuleType("vgamepad")
-        fake_module.XUSB_BUTTON = buttons
-        fake_module.VX360Gamepad = FakeXboxPad
+        fake_module.DS4_BUTTONS = buttons
+        fake_module.DS4_SPECIAL_BUTTONS = SimpleNamespace(DS4_SPECIAL_BUTTON_PS=1)
+        fake_module.DS4_DPAD_DIRECTIONS = dpad
+        fake_module.VDS4Gamepad = FakeXboxPad
 
         with patch.dict(sys.modules, {"vgamepad": fake_module}):
             backend = WindowsGamepadBackend(deadzone=0, sensitivity=100, right_deadzone=0, right_sensitivity=100)
@@ -89,8 +87,8 @@ class WindowsGamepadBackendTests(unittest.TestCase):
                 self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], -1.0)
                 self.assertEqual(backend.pad.left_trigger_value, 128)
                 self.assertEqual(backend.pad.right_trigger_value, 255)
-                self.assertIn(buttons.XUSB_GAMEPAD_A, backend.pad.pressed)
-                self.assertIn(buttons.XUSB_GAMEPAD_GUIDE, backend.pad.pressed)
+                self.assertIn(buttons.DS4_BUTTON_CROSS, backend.pad.pressed)
+                self.assertIn(1, backend.pad.special_pressed)
             finally:
                 backend.close()
 
@@ -132,7 +130,7 @@ class LinuxGamepadBackendTests(unittest.TestCase):
             "BTN_NORTH", "BTN_TL", "BTN_TR", "BTN_START", "BTN_SELECT",
             "BTN_DPAD_UP", "BTN_DPAD_DOWN", "BTN_DPAD_LEFT", "BTN_DPAD_RIGHT",
             "BTN_THUMBL", "BTN_THUMBR", "BTN_TL2", "BTN_TR2", "BTN_MODE",
-            "ABS_X", "ABS_Y", "ABS_RX", "ABS_RY", "ABS_HAT2Y", "ABS_HAT2X",
+            "ABS_X", "ABS_Y", "ABS_RX", "ABS_RY", "ABS_HAT2Y", "ABS_HAT2X", "ABS_Z", "ABS_RZ", "ABS_THROTTLE", "ABS_RUDDER", "ABS_WHEEL", "ABS_GAS",
         )
         values = {name: index + 1 for index, name in enumerate(names)}
         self.ecodes = SimpleNamespace(**values)

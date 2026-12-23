@@ -65,7 +65,7 @@ class UdpReceiverTests(unittest.TestCase):
 
     def test_decodes_v3_motion_touchpad_and_source_flags(self):
         base = udp_receiver.PACKET_V2.pack(b"3DCP", 2, 0x1F, 5, 0x1234, -20, 35, 100, 200, -50, 60, 123, 234)
-        packet = base[:26] + bytes((0x0F, 0x07)) + struct.pack(">hhhhhhhh", -11, 22, 100, -200, 300, -400, 500, -600)
+        packet = base[:4] + bytes((3,)) + base[5:26] + bytes((0x0F, 0x07)) + struct.pack(">hhhhhhhh", -11, 22, 100, -200, 300, -400, 500, -600)
         decoded = udp_receiver.decode(packet)
         self.assertIsNotNone(decoded)
         self.assertEqual(3, decoded.protocol_version)
