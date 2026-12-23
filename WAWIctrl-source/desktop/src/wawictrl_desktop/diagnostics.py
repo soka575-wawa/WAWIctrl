@@ -203,12 +203,14 @@ class Diagnostics:
                 "last_network_event": self.last_network_event,
                 "backend_status": self.backend_status,
                 "mode": self.mode,
+                "last_controller_packet": self._last_packet,
                 "recent_events": list(self._events),
             }
 
     def report(self) -> str:
         snap = self.snapshot()
         loss = f"{snap['loss_percent']:.1f}%"
+        packet = snap["last_controller_packet"]
         rows = [
             "WAWIctrl Desktop diagnostics",
             f"App version: {__version__}",
@@ -241,6 +243,22 @@ class Diagnostics:
             f"Output backend: {snap['backend_status']}",
             f"Last output error: {snap['last_backend_error'] or 'none'}",
             f"Last network event: {snap['last_network_event'] or 'none'}",
+            f"Protocol version: {packet.protocol_version if packet else 'n/a'}",
+            f"Controller buttons: {hex(packet.buttons) if packet else 'n/a'}",
+            f"Circle Pad: {(packet.circle_x, packet.circle_y) if packet else 'n/a'}",
+            f"Right stick: {(packet.right_stick_x, packet.right_stick_y) if packet else 'n/a'}",
+            f"New 3DS inputs enabled: {packet.new3ds_inputs_enabled if packet else 'n/a'}",
+            f"New 3DS C-stick: {(packet.new3ds_cstick_x, packet.new3ds_cstick_y) if packet else 'n/a'}",
+            f"New 3DS ZL/ZR: {(packet.new3ds_zl_pressed, packet.new3ds_zr_pressed) if packet else 'n/a'}",
+            f"Physical/touchscreen enabled: {(packet.physical_enabled, packet.touchscreen_enabled) if packet else 'n/a'}",
+            f"L2/R2 values: {(packet.left_trigger, packet.right_trigger) if packet else 'n/a'}",
+            f"L2/R2 digital modes: {(packet.left_trigger_digital, packet.right_trigger_digital) if packet else 'n/a'}",
+            f"L2/R2 pressed: {(packet.left_trigger_pressed, packet.right_trigger_pressed) if packet else 'n/a'}",
+            f"Touch active: {packet.touching if packet else 'n/a'}",
+            f"Touch coordinates: {(packet.touch_x, packet.touch_y) if packet and packet.touching else 'n/a'}",
+            f"Touchpad contact: {packet.touchpad_contact if packet else 'n/a'}",
+            f"Mouse delta: {(packet.mouse_dx, packet.mouse_dy) if packet else 'n/a'}",
+            f"Mouse left/right click: {(packet.mouse_left_click, packet.mouse_right_click) if packet else 'n/a'}",
             "Recent events:",
             *snap["recent_events"],
             "Privacy: sender IP and MAC addresses are not included.",
