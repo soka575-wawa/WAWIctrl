@@ -2561,11 +2561,11 @@ static void draw_layout_template_menu(void) {
     const bool customSlot = selectedTemplateSlot >= 2u;
     ui_draw_button(&bottomConsole, 8, 154, 148, 34,
                    UI_TEXT("GUARDAR", "SAVE"),
-                   customSlot ? UI_PANEL_ALT : UI_PANEL);
+                   customSlot ? UI_PANEL_ALT : UI_PANEL, false);
     ui_draw_button(&bottomConsole, 164, 154, 148, 34,
                    UI_TEXT("CARGAR", "LOAD"),
                    touchLayout.templateOccupied[selectedTemplateSlot]
-                       ? UI_PANEL_ALT : UI_PANEL);
+                       ? UI_PANEL_ALT : UI_PANEL, false);
 }
 
 static bool prompt_template_name(char *name, size_t nameSize) {
