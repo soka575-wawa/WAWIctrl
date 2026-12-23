@@ -228,9 +228,15 @@ internal object HidDeviceProtocol {
 
     fun reportCommand(report: ByteArray): String {
         val deviceId = when (report.size) {
-            REPORT_SIZE -> 1
+            REPORT_SIZE -> {
+                require((report[0].toInt() and 0xFF) == 1) { "ID de informe de mando no reconocido." }
+                1
+            }
             MOUSE_REPORT_SIZE -> 2
-            SENSOR_REPORT_SIZE -> 3
+            SENSOR_REPORT_SIZE -> {
+                require((report[0].toInt() and 0xFF) in 1..2) { "ID de informe de sensor no reconocido." }
+                3
+            }
             else -> throw IllegalArgumentException("Longitud de informe HID no reconocida: ${report.size}.")
         }
         val values = report.joinToString(",") { (it.toInt() and 0xFF).toString() }
