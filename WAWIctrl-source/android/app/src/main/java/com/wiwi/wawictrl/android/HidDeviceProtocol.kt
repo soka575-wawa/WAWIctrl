@@ -218,8 +218,8 @@ internal object HidDeviceProtocol {
         if (intField("eventId") != 13 || intField("deviceId") != 3) return null
 
         // Linux UHID_REPORT_TYPE uses 0=Feature, 1=Output, 2=Input.
-        // feature writes. WAWIctrl currently supports only the exact advertised
-        // defaults; reject other values rather than acknowledging unapplied
+        // WAWIctrl supports only the exact advertised feature defaults; reject
+        // other values rather than acknowledging unapplied configuration.
         // reporting intervals, power states, or sensitivity settings.
         val reportType = intField("reportType")
         val reportData = byteArrayField("reportData")
