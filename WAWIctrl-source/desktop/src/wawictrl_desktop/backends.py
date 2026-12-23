@@ -54,7 +54,7 @@ class WindowsGamepadBackend:
         try:
             self.pad = vg.VDS4Gamepad()
         except Exception as error:
-            detail = ("Revisa /dev/uinput y los permisos de libevdev. " if sys.platform.startswith("linux")
+            detail = ("Revisa /dev/uinput y los permisos del dispositivo de entrada. " if sys.platform.startswith("linux")
                       else "Comprueba ViGEmBus. ")
             raise RuntimeError("No se pudo crear el mando DS4 virtual. " + detail + "Detalle: " + str(error)) from error
         self.deadzone, self.sensitivity = deadzone, sensitivity
