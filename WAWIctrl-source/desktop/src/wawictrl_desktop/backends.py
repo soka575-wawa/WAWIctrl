@@ -45,12 +45,18 @@ class WindowsGamepadBackend:
         try:
             import vgamepad as vg
         except ImportError as error:
-            raise RuntimeError("Falta vgamepad 0.2 o posterior para el mando DS4 virtual.") from error
+            if sys.platform.startswith("linux"):
+                message = "Falta vgamepad>=0.2 y libevdev para crear el mando DS4 y su dispositivo de sensores."
+            else:
+                message = "Falta vgamepad 0.2 o posterior para el mando DS4 virtual."
+            raise RuntimeError(message) from error
         self.vg = vg
         try:
             self.pad = vg.VDS4Gamepad()
         except Exception as error:
-            raise RuntimeError("No se pudo crear el mando DS4 virtual. Comprueba ViGEmBus. Detalle: " + str(error)) from error
+            detail = ("Revisa /dev/uinput y los permisos de libevdev. " if sys.platform.startswith("linux")
+                      else "Comprueba ViGEmBus. ")
+            raise RuntimeError("No se pudo crear el mando DS4 virtual. " + detail + "Detalle: " + str(error)) from error
         self.deadzone, self.sensitivity = deadzone, sensitivity
         self.right_deadzone, self.right_sensitivity = right_deadzone, right_sensitivity
         self._buttons = {
@@ -133,147 +139,18 @@ class WindowsGamepadBackend:
         if not self._closed:
             self.release_all(); self._closed = True
 
-class LinuxGamepadBackend:
-    """Xbox-style evdev gamepad exposed through /dev/uinput."""
+class LinuxGamepadBackend(WindowsGamepadBackend):
+    """DualShock 4 uinput controller with separate Linux motion-sensor device.
 
-    def __init__(self, deadzone: int = 8, sensitivity: int = 100, right_deadzone: int = 8, right_sensitivity: int = 100) -> None:
-        try:
-            from evdev import AbsInfo, UInput, ecodes
-        except ImportError as error:
-            raise RuntimeError("Falta python-evdev. Instala las dependencias Linux de WAWIctrl Desktop.") from error
+    vgamepad 0.2+ creates the standard DS4 gamepad, motion-sensor and touchpad
+    evdev devices. In particular, gyro/accelerometer are no longer disguised as
+    extra joystick axes on the gamepad; they are published through the dedicated
+    Motion Sensors input device with calibration and timestamps.
+    """
 
-        self.ec = ecodes
-        self.deadzone = deadzone
-        self.sensitivity = sensitivity
-        self.right_deadzone = right_deadzone
-        self.right_sensitivity = right_sensitivity
-        self._closed = False
-        self._pressed: set[int] = set()
-        self._axes: dict[int, int] = {}
-        self._motion_axes = (
-            (ecodes.ABS_Z, "gyro_x"), (ecodes.ABS_RZ, "gyro_y"),
-            (ecodes.ABS_THROTTLE, "gyro_z"), (ecodes.ABS_RUDDER, "accel_x"),
-            (ecodes.ABS_WHEEL, "accel_y"), (ecodes.ABS_GAS, "accel_z"),
-        )
-
-        self._buttons = {
-            0: ecodes.BTN_SOUTH,
-            1: ecodes.BTN_EAST,
-            2: ecodes.BTN_WEST,
-            3: ecodes.BTN_NORTH,
-            4: ecodes.BTN_TL,
-            5: ecodes.BTN_TR,
-            6: ecodes.BTN_START,
-            7: ecodes.BTN_SELECT,
-            8: ecodes.BTN_DPAD_UP,
-            9: ecodes.BTN_DPAD_DOWN,
-            10: ecodes.BTN_DPAD_LEFT,
-            11: ecodes.BTN_DPAD_RIGHT,
-            12: ecodes.BTN_THUMBL,
-            13: ecodes.BTN_THUMBR,
-            18: ecodes.BTN_MODE,
-        }
-        self._trigger_buttons = {
-            "left": ecodes.BTN_TL2,
-            "right": ecodes.BTN_TR2,
-        }
-
-        def abs_info(minimum: int, maximum: int) -> Any:
-            return AbsInfo(value=0, min=minimum, max=maximum, fuzz=0, flat=0, resolution=0)
-
-        events = {
-            ecodes.EV_KEY: list(self._buttons.values()) + list(self._trigger_buttons.values()),
-            ecodes.EV_ABS: [
-                (ecodes.ABS_X, abs_info(-32768, 32767)),
-                (ecodes.ABS_Y, abs_info(-32768, 32767)),
-                (ecodes.ABS_RX, abs_info(-32768, 32767)),
-                (ecodes.ABS_RY, abs_info(-32768, 32767)),
-                # Linux Gamepad Specification: lower triggers use HAT2Y (L2)
-                # and HAT2X (R2), not the legacy Z/RZ axes.
-                (ecodes.ABS_HAT2Y, abs_info(0, 255)),
-                (ecodes.ABS_HAT2X, abs_info(0, 255)),
-                (ecodes.ABS_Z, abs_info(-32768, 32767)),
-                (ecodes.ABS_RZ, abs_info(-32768, 32767)),
-                (ecodes.ABS_THROTTLE, abs_info(-32768, 32767)),
-                (ecodes.ABS_RUDDER, abs_info(-32768, 32767)),
-                (ecodes.ABS_WHEEL, abs_info(-32768, 32767)),
-                (ecodes.ABS_GAS, abs_info(-32768, 32767)),
-            ],
-        }
-        try:
-            self.device = UInput(
-                events=events,
-                name="WAWIctrl Virtual Gamepad",
-                vendor=0x1209,
-                product=0x5757,
-                version=1,
-            )
-        except (PermissionError, OSError) as error:
-            raise RuntimeError(
-                "No se pudo abrir /dev/uinput. Configura el permiso del dispositivo uinput y vuelve a iniciar sesión. "
-                f"Detalle: {error}"
-            ) from error
-
-    def _write_key(self, code: int, pressed: bool) -> None:
-        self.device.write(self.ec.EV_KEY, code, 1 if pressed else 0)
-
-    def _write_axis(self, code: int, value: int) -> None:
-        if self._axes.get(code) != value:
-            self.device.write(self.ec.EV_ABS, code, value)
-            self._axes[code] = value
-
-    def apply(self, packet: ControllerPacket) -> None:
-        if self._closed:
-            return
-        pressed = {code for bit, code in self._buttons.items() if packet.pressed(bit)}
-        # In digital mode publish only BTN_TL2/TR2; keep analog trigger axes neutral.
-        left_trigger = 0 if packet.left_trigger_digital else packet.left_trigger
-        right_trigger = 0 if packet.right_trigger_digital else packet.right_trigger
-        if packet.left_trigger_digital and packet.left_trigger_pressed:
-            pressed.add(self._trigger_buttons["left"])
-        if packet.right_trigger_digital and packet.right_trigger_pressed:
-            pressed.add(self._trigger_buttons["right"])
-
-        for code in pressed - self._pressed:
-            self._write_key(code, True)
-        for code in self._pressed - pressed:
-            self._write_key(code, False)
-        self._pressed = pressed
-
-        left_x = round(normalize_axis(packet.circle_x, self.deadzone, self.sensitivity) * 32767)
-        left_y = round(-normalize_axis(packet.circle_y, self.deadzone, self.sensitivity) * 32767)
-        right_x = round(normalize_axis(packet.right_stick_x, self.right_deadzone, self.right_sensitivity) * 32767)
-        right_y = round(-normalize_axis(packet.right_stick_y, self.right_deadzone, self.right_sensitivity) * 32767)
-        self._write_axis(self.ec.ABS_X, left_x)
-        self._write_axis(self.ec.ABS_Y, left_y)
-        self._write_axis(self.ec.ABS_RX, right_x)
-        self._write_axis(self.ec.ABS_RY, right_y)
-        self._write_axis(self.ec.ABS_HAT2Y, left_trigger)
-        self._write_axis(self.ec.ABS_HAT2X, right_trigger)
-        for code, field in self._motion_axes:
-            enabled = packet.gyro_active if field.startswith("gyro_") else packet.accel_active
-            self._write_axis(code, int(getattr(packet, field)) if enabled else 0)
-        self.device.syn()
-
-    def release_all(self) -> None:
-        if self._closed:
-            return
-        for code in list(self._pressed):
-            self._write_key(code, False)
-        self._pressed.clear()
-        for axis in (self.ec.ABS_X, self.ec.ABS_Y, self.ec.ABS_RX, self.ec.ABS_RY):
-            self._write_axis(axis, 0)
-        self._write_axis(self.ec.ABS_HAT2Y, 0)
-        self._write_axis(self.ec.ABS_HAT2X, 0)
-        for code, _field in self._motion_axes:
-            self._write_axis(code, 0)
-        self.device.syn()
-
-    def close(self) -> None:
-        if not self._closed:
-            self.release_all()
-            self.device.close()
-            self._closed = True
+    def __init__(self, deadzone: int = 8, sensitivity: int = 100,
+                 right_deadzone: int = 8, right_sensitivity: int = 100) -> None:
+        super().__init__(deadzone, sensitivity, right_deadzone, right_sensitivity)
 
 
 class DesktopMouseBackend:
