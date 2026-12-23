@@ -26,7 +26,7 @@
 
 #define SOC_ALIGN       0x1000
 #define SOC_BUFFER_SIZE 0x100000
-#define PACKET_SIZE     26
+#define PACKET_SIZE     44
 #define ACK_SIZE        8
 #define RECEIVER_TIMEOUT_MS 1500
 #define ACK_POLL_WINDOW_MS 80
@@ -45,6 +45,7 @@
 #define TUTORIAL_CONFIG_FILE CONFIG_DIR "/tutorial.txt"
 #define EDITOR_MODE_CONFIG_FILE CONFIG_DIR "/editor_mode.txt"
 #define PHYSICAL_REMAP_CONFIG_FILE CONFIG_DIR "/physical_remap.txt"
+#define INPUT_SOURCES_CONFIG_FILE CONFIG_DIR "/input_sources.txt"
 #define PHYSICAL_REMAP_COUNT 12
 #define REMAP_TARGET_COUNT 21
 #define NETWORK_LOG_FILE CONFIG_DIR "/network.log"
@@ -89,6 +90,11 @@ static bool layoutHiddenListMode = false;
 static bool tutorialMode = false;
 static bool layoutTemplateMenuMode = false;
 static bool physicalRemapMenuMode = false;
+static bool inputSourcesMenuMode = false;
+static bool gyroInputEnabled = false;
+static bool accelInputEnabled = false;
+static bool physicalControlsEnabled = true;
+static bool touchscreenControlsEnabled = true;
 static bool remapChoosingTarget = false;
 static unsigned int remapSelectedPhysical = 0;
 static uint8_t physicalRemap[PHYSICAL_REMAP_COUNT];
@@ -221,6 +227,7 @@ static void apply_ui_theme(void) {
 #define TOUCH_ROW_THEME 18
 #define TOUCH_ROW_CONFIRM 12
 #define TOUCH_ROW_TUTORIAL 22
+#define TOUCH_ROW_INPUT_SOURCES 26
 #define TOUCH_ROW_CAPTURE 9
 static char topUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static char bottomUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
@@ -1040,7 +1047,61 @@ static bool poll_receiver_ack(const struct sockaddr_in *destination,
     return acknowledged;
 }
 
+static bool save_input_sources(void) {
+    FILE *file = fopen(INPUT_SOURCES_CONFIG_FILE, "w");
+    if (!file) return false;
+    bool ok = fprintf(file, "%u %u %u %u\n",
+        gyroInputEnabled ? 1u : 0u, accelInputEnabled ? 1u : 0u,
+        physicalControlsEnabled ? 1u : 0u, touchscreenControlsEnabled ? 1u : 0u) > 0;
+    if (fclose(file) != 0) ok = false;
+    return ok;
+}
+
+static void load_input_sources(void) {
+    gyroInputEnabled = false; accelInputEnabled = false;
+    physicalControlsEnabled = true; touchscreenControlsEnabled = true;
+    FILE *file = fopen(INPUT_SOURCES_CONFIG_FILE, "r");
+    if (file) {
+        unsigned int g = 0, a = 0, p = 1, t = 1;
+        if (fscanf(file, "%u %u %u %u", &g, &a, &p, &t) == 4) {
+            gyroInputEnabled = g != 0; accelInputEnabled = a != 0;
+            physicalControlsEnabled = p != 0; touchscreenControlsEnabled = t != 0;
+        }
+        fclose(file);
+    }
+    if (gyroInputEnabled && R_FAILED(HIDUSER_EnableGyroscope())) gyroInputEnabled = false;
+    if (accelInputEnabled && R_FAILED(HIDUSER_EnableAccelerometer())) accelInputEnabled = false;
+    if (!gyroInputEnabled) (void)HIDUSER_DisableGyroscope();
+    if (!accelInputEnabled) (void)HIDUSER_DisableAccelerometer();
+}
+
+static void set_gyro_enabled(bool enabled) {
+    if (enabled && R_FAILED(HIDUSER_EnableGyroscope())) { gyroInputEnabled = false; return; }
+    if (!enabled) (void)HIDUSER_DisableGyroscope();
+    gyroInputEnabled = enabled; (void)save_input_sources();
+}
+
+static void set_accel_enabled(bool enabled) {
+    if (enabled && R_FAILED(HIDUSER_EnableAccelerometer())) { accelInputEnabled = false; return; }
+    if (!enabled) (void)HIDUSER_DisableAccelerometer();
+    accelInputEnabled = enabled; (void)save_input_sources();
+}
+
+static void set_physical_controls_enabled(bool enabled) {
+    physicalControlsEnabled = enabled; (void)save_input_sources();
+}
+
+static void set_touchscreen_controls_enabled(bool enabled) {
+    touchscreenControlsEnabled = enabled;
+    if (!enabled) { touch_layout_cancel_touchpad(&touchLayout); touchLayout.holdMask = 0; }
+    (void)save_input_sources();
+}
+
 static void cleanup(void) {
+    (void)HIDUSER_DisableGyroscope();
+    (void)HIDUSER_DisableAccelerometer();
+    gyroInputEnabled = false;
+    accelInputEnabled = false;
     /* Restaurar siempre las dos pantallas al cerrar el homebrew. */
     if (lcdReady) {
         (void)GSPLCD_PowerOnAllBacklights();
