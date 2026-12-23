@@ -118,7 +118,7 @@ class HidUserService : IHidUserService.Stub() {
         hidWriter = null
         hidProcess = null
         try {
-            writer?.close() // EOF makes hid unregister the virtual device.
+            if (writer != null) synchronized(writer) { writer.close() } // EOF makes hid unregister the virtual device.
         } catch (_: Exception) {
         }
         try {
