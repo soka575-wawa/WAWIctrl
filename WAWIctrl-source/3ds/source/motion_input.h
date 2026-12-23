@@ -29,12 +29,20 @@ static inline bool motion_input_read_latest(
     MotionInputSample *sample
 ) {
     if (!shared_memory || !sample || entry_count == 0 ||
-        section_word > shared_memory_words ||
-        shared_memory_words - section_word < 8u + (size_t)entry_count * 2u) {
+        section_word > shared_memory_words) {
+        return false;
+    }
+
+    const size_t shared_memory_bytes = shared_memory_words * sizeof(uint32_t);
+    const size_t section_byte = section_word * sizeof(uint32_t);
+    const size_t ring_bytes = 0x20u + (size_t)entry_count * 6u;
+    if (section_byte > shared_memory_bytes ||
+        shared_memory_bytes - section_byte < ring_bytes) {
         return false;
     }
 
     const volatile uint32_t *section = shared_memory + section_word;
+    const volatile uint8_t *shared_bytes = (const volatile uint8_t *)shared_memory;
     for (unsigned int attempt = 0; attempt < 3; ++attempt) {
         const uint32_t index_before = section[4];
         const uint32_t tick_low_before = section[0];
@@ -46,12 +54,12 @@ static inline bool motion_input_read_latest(
         }
 
         __sync_synchronize();
-        const size_t entry_word = 8u + (size_t)index_before * 2u;
-        const uint32_t xy = section[entry_word];
-        const uint32_t z_and_padding = section[entry_word + 1u];
-        const int16_t first = (int16_t)(xy & 0xFFFFu);
-        const int16_t second = (int16_t)((xy >> 16) & 0xFFFFu);
-        const int16_t third = (int16_t)(z_and_padding & 0xFFFFu);
+        const size_t entry_byte = section_byte + 0x20u + (size_t)index_before * 6u;
+        const volatile int16_t *entry =
+            (const volatile int16_t *)(shared_bytes + entry_byte);
+        const int16_t first = entry[0];
+        const int16_t second = entry[1];
+        const int16_t third = entry[2];
         __sync_synchronize();
 
         const uint32_t index_after = section[4];
