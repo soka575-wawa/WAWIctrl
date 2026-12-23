@@ -8,7 +8,20 @@ import time
 from collections.abc import Callable
 
 from .diagnostics import Diagnostics
-from .protocol import SequenceTracker, decode_packet, encode_ack
+from .protocol import V1_SIZE, V2_SIZE, V4_SIZE, V5_SIZE, SequenceTracker, decode_packet, encode_ack
+
+
+def invalid_datagram_reason(data: bytes) -> str:
+    if len(data) < 5:
+        return "too_short"
+    if data[:4] != b"3DCP":
+        return "bad_magic"
+    expected = {1: V1_SIZE, 2: V2_SIZE, 4: V4_SIZE, 5: V5_SIZE}.get(data[4])
+    if expected is None:
+        return f"unsupported_version_{data[4]}"
+    if len(data) != expected:
+        return f"wrong_size_v{data[4]}"
+    return "invalid_packet"
 
 
 class UdpReceiver:
@@ -85,15 +98,16 @@ class UdpReceiver:
                     except socket.timeout:
                         continue
 
+                    self.diagnostics.datagram_received()
                     packet = decode_packet(data)
                     if packet is None:
-                        self.diagnostics.invalid_packet(f"longitud={len(data)} o cabecera/version desconocida")
+                        self.diagnostics.invalid_packet(invalid_datagram_reason(data))
                         continue
 
                     now = time.monotonic()
                     accepted, gap, reset = sequence.accept((address[0], address[1]), packet.sequence, now)
                     if not accepted:
-                        self.diagnostics.stale_packet()
+                        self.diagnostics.stale_packet(packet.sequence)
                         continue
                     if reset:
                         self.diagnostics.network_event("Nueva sesion de emisor UDP")
