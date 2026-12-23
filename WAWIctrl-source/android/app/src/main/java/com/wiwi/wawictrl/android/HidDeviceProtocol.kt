@@ -207,13 +207,13 @@ internal object HidDeviceProtocol {
     )
 
     /*
-     * UHID feature data includes the report ID byte. The eight payload bytes
-     * describe PC-attached, report-all, D0/full-power, Ready and a 16 ms interval.
-     * Each physical sensor collection must return its own matching report ID.
+     * The report ID is supplied separately in feature_reports via its id field.
+     * This payload contains only the eight property bytes: PC-attached,
+     * report-all, D0/full-power, Ready and a 16 ms interval.
      */
     internal fun sensorFeatureReport(reportId: Int): ByteArray {
         require(reportId in 1..2) { "ID de informe de sensor no reconocido: $reportId." }
-        return byteArrayOf(reportId.toByte(), 1, 1, 1, 1, 16, 0, 0, 0)
+        return byteArrayOf(1, 1, 1, 1, 16, 0, 0, 0)
     }
 
     fun sensorRegistrationCommand(): String {
