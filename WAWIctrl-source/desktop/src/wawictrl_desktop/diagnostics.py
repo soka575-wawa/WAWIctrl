@@ -249,6 +249,13 @@ class Diagnostics:
         reason_text = ", ".join(
             f"{name}={count}" for name, count in sorted(snap["invalid_packet_reasons"].items())
         ) or "none"
+        bind_address = snap["bind_address"]
+        if bind_address in ("0.0.0.0", ""):
+            bind_scope = "all IPv4 interfaces (0.0.0.0)"
+        elif bind_address == "127.0.0.1":
+            bind_scope = "loopback only (127.0.0.1)"
+        else:
+            bind_scope = "specific local IPv4 interface (address redacted)"
         protocol_text = ", ".join(
             f"v{version}={snap['protocol_versions'].get(version, 0)}" for version in (1, 2, 4, 5)
         )
@@ -267,7 +274,7 @@ class Diagnostics:
             f"Process ID: {snap['process_id']}",
             f"Process uptime seconds: {snap['process_uptime_seconds']}",
             f"UDP receiver listening: {snap['listening']}",
-            f"UDP bind address: {snap['bind_address']}",
+            f"UDP bind scope: {bind_scope}",
             f"UDP port: {snap['port']}",
             f"ACK packets sent: {snap['ack_sent_packets']}",
             f"ACK send errors: {snap['ack_errors']}",
@@ -319,6 +326,6 @@ class Diagnostics:
             f"Mouse left/right click: {(packet.mouse_left_click, packet.mouse_right_click) if packet else 'n/a'}",
             "Recent events:",
             *snap["recent_events"],
-            "Privacy: sender IP and MAC addresses are not included.",
+            "Privacy: sender IP/UDP port, specific local IP, MAC address and Wi-Fi network name are omitted.",
         ]
         return "\n".join(rows)
