@@ -72,6 +72,26 @@ static void test_timestamp_gate_matches_libctru_only_at_index_zero(void) {
     assert(sample.x == -1 && sample.y == -2 && sample.z == -3);
 }
 
+static void test_unavailable_sample_clears_previous_axes(void) {
+    volatile uint32_t memory[SHARED_WORDS];
+    memset((void *)memory, 0, sizeof(memory));
+    MotionInputSample sample = { 111, -222, 333 };
+
+    /* At ring index zero equal timestamps mean there is no valid new sample. */
+    set_section(memory, ACCEL_WORD, 0, 100, 100);
+    put_entry(memory, ACCEL_WORD, 0, 10, 20, 30);
+    assert(!motion_input_read_latest_or_zero(
+        memory, SHARED_WORDS, ACCEL_WORD, 8, false, &sample));
+    assert(sample.x == 0 && sample.y == 0 && sample.z == 0);
+
+    /* Once the section publishes a stable update, the new axes are accepted. */
+    set_section(memory, ACCEL_WORD, 0, 100, 101);
+    put_entry(memory, ACCEL_WORD, 0, -40, 50, -60);
+    assert(motion_input_read_latest_or_zero(
+        memory, SHARED_WORDS, ACCEL_WORD, 8, false, &sample));
+    assert(sample.x == -40 && sample.y == 50 && sample.z == -60);
+}
+
 static void test_index_is_clamped_like_libctru(void) {
     volatile uint32_t memory[SHARED_WORDS];
     memset((void *)memory, 0, sizeof(memory));
@@ -95,6 +115,7 @@ int main(void) {
     test_accelerometer_order_and_sign();
     test_gyroscope_ring_order_and_sign();
     test_timestamp_gate_matches_libctru_only_at_index_zero();
+    test_unavailable_sample_clears_previous_axes();
     test_index_is_clamped_like_libctru();
     test_invalid_memory_arguments_are_rejected();
     puts("motion_input: all tests passed");
