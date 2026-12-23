@@ -1691,19 +1691,18 @@ static void draw_battery_indicator(bool forceRedraw) {
      * Orden horizontal: porcentaje y, a su derecha, bateria.
      * El texto ocupa cuatro celdas fijas y se centra verticalmente con el icono.
      */
-    /* Reservar la bateria en la cabecera evita que los mensajes de estado la tapen. */
-    const int x = 358;
-    const int y = 4;
+    const int x = 365;
+    const int y = 225;
     const int bodyWidth = 22;
     const UiColor outline = UI_TEXT_COLOR;
     const UiColor chargeColor =
         validPercent && batteryPercent <= 25 ? UI_WARNING : UI_GOOD;
 
-    /* Limpia dentro de la cabecera, conservando el color azul del panel. */
-    ui_fill_rect(&topConsole, 304, 3, 80, 12, UI_PANEL_ALT);
-    ui_print_label(&topConsole, 308, 4, 32, percentText, UI_TEXT_COLOR, UI_PANEL_ALT);
+    /* Fondo uniforme fuera de los paneles; espacio fijo para 100%. */
+    ui_fill_rect(&topConsole, 327, 223, 65, 14, UI_BACKGROUND);
+    ui_print_label(&topConsole, 329, 225, 32, percentText, UI_TEXT_COLOR, UI_BACKGROUND);
 
-    /* Bateria compacta de 10 px de alto, completamente dentro de la cabecera. */
+    /* Bateria compacta de 10 px de alto, alineada con el porcentaje. */
     ui_fill_rect(&topConsole, x, y, bodyWidth, 1, outline);
     ui_fill_rect(&topConsole, x, y + 9, bodyWidth, 1, outline);
     ui_fill_rect(&topConsole, x, y, 1, 10, outline);
