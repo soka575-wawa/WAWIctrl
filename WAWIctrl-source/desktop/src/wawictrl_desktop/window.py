@@ -64,6 +64,7 @@ TEXT = {
         "language": "Idioma", "theme": "Paleta de colores",
         "deadzone": "Zona muerta (Circle Pad)", "sensitivity": "Sensibilidad (Circle Pad)",
         "right_deadzone": "Zona muerta (stick derecho)", "right_sensitivity": "Sensibilidad (stick derecho)",
+        "touchpad_sensitivity": "Sensibilidad del touchpad",
         "keyboard_mapping": "ASIGNACIÓN DE TECLAS",
         "macro_mapping": "ATAJOS PARA MACROS M1–M4",
         "control": "Control", "key": "Tecla o combinación",
@@ -156,6 +157,7 @@ TEXT = {
         "language": "Language", "theme": "Color palette",
         "deadzone": "Dead zone (Circle Pad)", "sensitivity": "Sensitivity (Circle Pad)",
         "right_deadzone": "Dead zone (right stick)", "right_sensitivity": "Sensitivity (right stick)",
+        "touchpad_sensitivity": "Touchpad sensitivity",
         "keyboard_mapping": "KEY MAPPING",
         "macro_mapping": "M1–M4 MACRO SHORTCUTS",
         "control": "Control", "key": "Key or combination",
@@ -698,6 +700,32 @@ class MainWindow(QMainWindow):
         self.right_sensitivity_form_label = QLabel(tr(self.data["language"], "right_sensitivity"))
         form.addRow(self.right_sensitivity_form_label, right_sensitivity_row)
 
+        self.touchpad_sensitivity_slider = QSlider(Qt.Horizontal)
+        self.touchpad_sensitivity_slider.setRange(25, 300)
+        self.touchpad_sensitivity_slider.setValue(self.data["touchpad_sensitivity"])
+        self.touchpad_sensitivity_value = QSpinBox()
+        self.touchpad_sensitivity_value.setRange(25, 300)
+        self.touchpad_sensitivity_value.setSuffix(" %")
+        self.touchpad_sensitivity_value.setAlignment(Qt.AlignCenter)
+        self.touchpad_sensitivity_value.setKeyboardTracking(False)
+        self.touchpad_sensitivity_value.setFixedWidth(88)
+        self.touchpad_sensitivity_value.setValue(self.data["touchpad_sensitivity"])
+        touchpad_sensitivity_row = QHBoxLayout()
+        touchpad_sensitivity_row.addWidget(self.touchpad_sensitivity_slider, 1)
+        touchpad_sensitivity_row.addWidget(self.touchpad_sensitivity_value)
+        self.touchpad_sensitivity_slider.valueChanged.connect(
+            lambda v: self._tuning_changed("touchpad_sensitivity", v, "slider")
+        )
+        self.touchpad_sensitivity_slider.sliderReleased.connect(self._save_tuning_settings)
+        self.touchpad_sensitivity_value.valueChanged.connect(
+            lambda v: self._tuning_changed("touchpad_sensitivity", v, "spin")
+        )
+        self.touchpad_sensitivity_value.editingFinished.connect(self._save_tuning_settings)
+        self.touchpad_sensitivity_form_label = QLabel(
+            tr(self.data["language"], "touchpad_sensitivity")
+        )
+        form.addRow(self.touchpad_sensitivity_form_label, touchpad_sensitivity_row)
+
         self.auto_start_checkbox = QCheckBox(tr(self.data["language"], "auto_start"))
         self.auto_start_checkbox.setChecked(bool(self.data.get("autostart", True)))
         self.auto_start_checkbox.toggled.connect(self._autostart_changed)
@@ -934,6 +962,7 @@ class MainWindow(QMainWindow):
         self.sensitivity_form_label.setText(tr(language, "sensitivity"))
         self.right_deadzone_form_label.setText(tr(language, "right_deadzone"))
         self.right_sensitivity_form_label.setText(tr(language, "right_sensitivity"))
+        self.touchpad_sensitivity_form_label.setText(tr(language, "touchpad_sensitivity"))
         self.auto_start_checkbox.setText(tr(language, "auto_start"))
         self.mode_combo.blockSignals(True)
         self.mode_combo.setItemText(0, tr(language, "gamepad"))
@@ -1124,6 +1153,7 @@ class MainWindow(QMainWindow):
             "sensitivity": (self.sensitivity_slider, self.sensitivity_value),
             "right_deadzone": (self.right_deadzone_slider, self.right_deadzone_value),
             "right_sensitivity": (self.right_sensitivity_slider, self.right_sensitivity_value),
+            "touchpad_sensitivity": (self.touchpad_sensitivity_slider, self.touchpad_sensitivity_value),
         }
         slider, number = widgets[key]
         target = number if source == "slider" else slider
@@ -1144,6 +1174,8 @@ class MainWindow(QMainWindow):
                 self._backend.sensitivity = int(self.data["sensitivity"])
                 self._backend.right_deadzone = int(self.data["right_deadzone"])
                 self._backend.right_sensitivity = int(self.data["right_sensitivity"])
+            if self._mouse_backend is not None:
+                self._mouse_backend.set_sensitivity(int(self.data["touchpad_sensitivity"]))
 
     def _save_tuning_settings(self) -> None:
         self._tuning_save_timer.stop()
@@ -1172,7 +1204,7 @@ class MainWindow(QMainWindow):
                     self._backend = create_gamepad_backend(self.data["deadzone"], self.data["sensitivity"], self.data["right_deadzone"], self.data["right_sensitivity"])
                 else:
                     self._backend = KeyboardBackend(self.data["keyboard_mapping"], self.data["macro_mapping"])
-                try: self._mouse_backend = create_mouse_backend()
+                try: self._mouse_backend = create_mouse_backend(self.data["touchpad_sensitivity"])
                 except Exception as error:
                     self._mouse_backend = None
                     self.diagnostics.backend_error(f"Ratón virtual no disponible: {error}")
@@ -1299,6 +1331,8 @@ class MainWindow(QMainWindow):
             (self.right_deadzone_value, self.data["right_deadzone"]),
             (self.right_sensitivity_slider, self.data["right_sensitivity"]),
             (self.right_sensitivity_value, self.data["right_sensitivity"]),
+            (self.touchpad_sensitivity_slider, self.data["touchpad_sensitivity"]),
+            (self.touchpad_sensitivity_value, self.data["touchpad_sensitivity"]),
             (self.auto_start_checkbox, self.data["autostart"]),
         )
         for widget, value in controls:
