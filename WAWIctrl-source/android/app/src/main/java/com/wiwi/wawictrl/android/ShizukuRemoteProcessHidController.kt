@@ -127,10 +127,12 @@ internal class ShizukuRemoteProcessHidController {
     }
 
     private fun handleHidOutputLine(line: String, writer: BufferedWriter) {
-        val reply = HidDeviceProtocol.setReportReplyForOutputEvent(line) ?: return
+        val replies = HidDeviceProtocol.setReportCommandsForOutputEvent(line) ?: return
         synchronized(writer) {
-            writer.write(reply)
-            writer.newLine()
+            replies.forEach { reply ->
+                writer.write(reply)
+                writer.newLine()
+            }
             writer.flush()
         }
     }

@@ -98,30 +98,24 @@ class HidDeviceProtocolTest {
         assertTrue(sensors.contains("0x85,0x1")) // Accelerometer report ID
         assertTrue(sensors.contains("0x85,0x2")) // Gyrometer report ID
         assertTrue(sensors.contains("feature_reports"))
-        assertTrue(sensors.contains("""{"id":1,"data":[1,2,2,2,2,0,16,0,0,0,0,0]}"""))
-        assertTrue(sensors.contains("""{"id":2,"data":[2,2,2,2,2,0,16,0,0,0,0,0]}"""))
-        assertArrayEquals(byteArrayOf(1, 2, 2, 2, 2, 0, 16, 0, 0, 0, 0, 0), HidDeviceProtocol.sensorFeatureReport(1))
-        assertArrayEquals(byteArrayOf(2, 2, 2, 2, 2, 0, 16, 0, 0, 0, 0, 0), HidDeviceProtocol.sensorFeatureReport(2))
+        assertTrue(sensors.contains("""{"id":1,"data":[1,1,1,1,0,0,0,0,16,0,0,0,0,0]}"""))
+        assertTrue(sensors.contains("""{"id":2,"data":[2,1,1,1,0,0,0,0,16,0,0,0,0,0]}"""))
+        assertArrayEquals(byteArrayOf(1, 1, 1, 1, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0), HidDeviceProtocol.sensorFeatureReport(1))
+        assertArrayEquals(byteArrayOf(2, 1, 1, 1, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0), HidDeviceProtocol.sensorFeatureReport(2))
         assertEquals(HidDeviceProtocol.SENSOR_FEATURE_REPORT_SIZE, HidDeviceProtocol.sensorFeatureReport(1).size)
-        assertTrue(sensors.contains("0xa,0x16,0x3")) // Reporting State property.
-        assertTrue(sensors.contains("0xa,0x19,0x3")) // Power State property.
-        assertTrue(sensors.contains("0xa,0x1,0x2")) // Sensor State property.
-        assertTrue(sensors.contains("0xa,0x3,0x3")) // Sensor Status property.
-        assertTrue(sensors.contains("0xa,0xf,0x3")) // Standard Change Sensitivity Absolute property.
-        assertEquals(2, Regex("0x65,0x19,0x55,0x0,0xb1,0x2").findAll(sensors).count()) // Report interval is milliseconds for both sensors.
-        assertTrue(!sensors.contains("0x66,0x1,0x10,0x55,0xd")) // No invalid seconds/meters unit encoding.
-        assertTrue(sensors.contains("0x65,0x0,0x55,0x0")) // Raw sensor counts reset to unitless before input axes.
-        assertTrue(!sensors.contains("0x55,0xe,0x81,0x2")) // Raw axes are not assigned a physical scale.
-        assertTrue(!sensors.contains("0x66,0x14,0xf0")) // Raw gyro samples are not degrees/second.
-
-
-
-
-        assertTrue(sensors.contains("0x25,0x6")) // Six defined sensor event selectors.
-        assertTrue(sensors.contains("0x81,0x0")) // State and event are data input fields.
-        assertTrue(sensors.contains("0x15,0x1,0x25,0x3")) // Connection selectors start at 1.
-        assertTrue(sensors.contains("0x15,0x1,0x25,0x6")) // Reporting and power selectors use 1..6.
-        assertTrue(sensors.contains("0x15,0x1,0x25,0x7")) // Sensor State selectors use 1..7.
+        assertTrue(sensors.contains("0xa,0x16,0x3")) // Reporting State feature.
+        assertTrue(sensors.contains("0xa,0x19,0x3")) // Power State feature.
+        assertTrue(!sensors.contains("0xa,0x1,0x2")) // Sensor State is not a Feature.
+        assertTrue(sensors.contains("0xa,0x3,0x3")) // 32-bit Sensor Status feature.
+        assertTrue(sensors.contains("0xa,0xe,0x3")) // Report Interval feature.
+        assertTrue(sensors.contains("0xa,0xf,0x3")) // Change Sensitivity Absolute feature.
+        assertEquals(2, Regex("0x66,0x1,0x10,0x55,0xd,0xb1,0x2").findAll(sensors).count()) // Interval in ms.
+        assertTrue(sensors.contains("0x65,0x0,0x55,0xd")) // Acceleration in milli-g, Unit=0.
+        assertTrue(sensors.contains("0x65,0x0,0x55,0xf")) // Angular velocity in deci-deg/s, Unit=0.
+        assertTrue(sensors.contains("0x15,0x0,0x25,0x2")) // Connection selectors 0..2.
+        assertTrue(sensors.contains("0x15,0x0,0x25,0x5")) // Reporting and power selectors 0..5.
+        assertTrue(sensors.contains("0x15,0x0,0x25,0x6")) // Sensor State selectors 0..6.
+        assertTrue(sensors.contains("0x15,0x0,0x25,0x10")) // Sensor Event selectors 0..16.
         assertTrue(sensors.contains("0xa,0x53,0x4")) // Accelerometer X.
         assertTrue(sensors.contains("0xa,0x57,0x4")) // Gyrometer X.
 
@@ -137,13 +131,13 @@ class HidDeviceProtocolTest {
 
         // The Report ID is added as one byte to each of these payload bit counts.
         assertEquals(64, reportBits[1 to 1])   // Accelerometer: 8 data bytes.
-        assertEquals(88, reportBits[1 to 3])  // Accelerometer: 11 feature bytes.
+        assertEquals(104, reportBits[1 to 3]) // Accelerometer: 13 feature bytes.
         assertEquals(64, reportBits[2 to 1])   // Gyrometer: 8 data bytes.
-        assertEquals(88, reportBits[2 to 3])  // Gyrometer: 11 feature bytes.
+        assertEquals(104, reportBits[2 to 3]) // Gyrometer: 13 feature bytes.
         assertEquals(setOf(1 to 1, 1 to 3, 2 to 1, 2 to 3), reportBits.keys)
 
         assertEquals(9, HidDeviceProtocol.SENSOR_REPORT_SIZE)
-        assertEquals(12, HidDeviceProtocol.SENSOR_FEATURE_REPORT_SIZE)
+        assertEquals(14, HidDeviceProtocol.SENSOR_FEATURE_REPORT_SIZE)
         assertEquals(HidDeviceProtocol.SENSOR_REPORT_SIZE, 1 + reportBits[1 to 1]!! / 8)
         assertEquals(HidDeviceProtocol.SENSOR_FEATURE_REPORT_SIZE, 1 + reportBits[1 to 3]!! / 8)
     }

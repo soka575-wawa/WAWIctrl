@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.hardware.input.InputManager
 import android.os.Build
 import android.os.Bundle
@@ -145,7 +147,7 @@ class DiagnosticsActivity : Activity() {
         addCard(content, t("MODO TECLADO", "KEYBOARD MODE"), keyboardValue)
 
         motionSensorsValue = valueText().apply { typeface = Typeface.MONOSPACE }
-        addCard(content, t("HUB DE SENSORES HID", "HID SENSOR HUB"), motionSensorsValue)
+        addCard(content, t("SENSORES DE MOVIMIENTO ANDROID", "ANDROID MOTION SENSORS"), motionSensorsValue)
 
         inputsValue = valueText().apply { typeface = Typeface.MONOSPACE }
         addCard(content, t("ÚLTIMAS ENTRADAS RECIBIDAS", "LATEST INPUT VALUES"), inputsValue)
@@ -247,15 +249,7 @@ class DiagnosticsActivity : Activity() {
             t("La app de destino debe aceptar eventos de un método de entrada.", "The target app must accept input-method events.")
         ).joinToString("\n")
 
-        motionSensorSnapshot?.let { sensorSnapshot ->
-            motionSensorsValue.text = MotionSensorHubProbe.format(sensorSnapshot, language == "en")
-            motionSensorsValue.setTextColor(
-                if (sensorSnapshot.bothHubNodesPresent) activeColor else mutedColor
-            )
-        } ?: run {
-            motionSensorsValue.text = t("Consultando nodos del kernel…", "Checking kernel nodes…")
-            motionSensorsValue.setTextColor(mutedColor)
-        }
+        updateMotionSensorStatus()
 
         inputsValue.text = listOf(
             "Circle Pad X: ${snapshot.circleX}",
@@ -265,6 +259,46 @@ class DiagnosticsActivity : Activity() {
             "Touch X: ${if (snapshot.touching) snapshot.touchX else "—"}",
             "Touch Y: ${if (snapshot.touching) snapshot.touchY else "—"}"
         ).joinToString("\n")
+    }
+
+    private fun findPublishedWawiMotionSensors(): List<Sensor> {
+        val manager = getSystemService(SENSOR_SERVICE) as SensorManager
+        return manager.getSensorList(Sensor.TYPE_ALL).filter { sensor ->
+            sensor.name.contains("WAWIctrl Motion Sensors", ignoreCase = true) &&
+                (sensor.type == Sensor.TYPE_ACCELEROMETER || sensor.type == Sensor.TYPE_GYROSCOPE)
+        }
+    }
+
+    private fun updateMotionSensorStatus() {
+        val published = try { findPublishedWawiMotionSensors() } catch (_: Exception) { emptyList() }
+        val accelerometer = published.firstOrNull { it.type == Sensor.TYPE_ACCELEROMETER }
+        val gyroscope = published.firstOrNull { it.type == Sensor.TYPE_GYROSCOPE }
+        val kernel = motionSensorSnapshot?.let {
+            MotionSensorHubProbe.format(it, language == "en").replace("\n", " · ")
+        } ?: t("sin comprobar", "not checked")
+        val lines = mutableListOf(
+            "${t("SensorManager reconoce el acelerómetro", "SensorManager sees accelerometer")}: ${yesNo(accelerometer != null)}",
+            "${t("SensorManager reconoce el giroscopio", "SensorManager sees gyroscope")}: ${yesNo(gyroscope != null)}"
+        )
+        published.forEach { sensor ->
+            val kind = if (sensor.type == Sensor.TYPE_ACCELEROMETER) "ACCELEROMETER" else "GYROSCOPE"
+            lines += "$kind · ${sensor.vendor} · max ${sensor.maximumRange} · resolution ${sensor.resolution}"
+        }
+        if (published.isEmpty()) {
+            lines += t(
+                "Android no ha publicado los sensores HID de WAWIctrl en SensorManager.",
+                "Android has not published WAWIctrl HID sensors through SensorManager."
+            )
+        }
+        lines += "${t("Diagnóstico adicional del kernel", "Additional kernel diagnostics")}: $kernel"
+        lines += t(
+            "Los nodos IIO no bastan: la ROM debe incluir el dynamic HID sensor HAL y permitirle acceder al dispositivo HID.",
+            "IIO nodes are not enough: the ROM must include the dynamic HID sensor HAL and grant it access to the HID device."
+        )
+        motionSensorsValue.text = lines.joinToString("\n")
+        motionSensorsValue.setTextColor(
+            if (accelerometer != null && gyroscope != null) activeColor else mutedColor
+        )
     }
 
     private fun refreshMotionSensorHubProbe(nowMs: Long) {
@@ -288,10 +322,7 @@ class DiagnosticsActivity : Activity() {
                 motionSensorProbeRunning.set(false)
                 if (!isFinishing && !isDestroyed) {
                     motionSensorSnapshot = result
-                    motionSensorsValue.text = MotionSensorHubProbe.format(result, language == "en")
-                    motionSensorsValue.setTextColor(
-                        if (result.bothHubNodesPresent) activeColor else mutedColor
-                    )
+                    updateMotionSensorStatus()
                 }
             }
         }, "WAWIctrl-SensorHubProbe").apply {
@@ -335,6 +366,9 @@ class DiagnosticsActivity : Activity() {
         val (shizukuAvailable, shizukuPermission) = getShizukuState()
         val (imeEnabled, imeSelected) = getKeyboardState()
         val virtualDevice = findVirtualGamepad()
+        val publishedMotionSensors = try { findPublishedWawiMotionSensors() } catch (_: Exception) { emptyList() }
+        val hasPublishedAccelerometer = publishedMotionSensors.any { it.type == Sensor.TYPE_ACCELEROMETER }
+        val hasPublishedGyroscope = publishedMotionSensors.any { it.type == Sensor.TYPE_GYROSCOPE }
         val loss = String.format(Locale.US, "%.1f", snapshot.estimatedLossPercent)
         val appVersion = try {
             packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
@@ -376,6 +410,8 @@ class DiagnosticsActivity : Activity() {
             "HID backend: ${snapshot.hidBackend}",
             "HID status: ${snapshot.hidStatus}",
             "Android recognizes virtual gamepad: ${virtualDevice != null}",
+            "Android Sensors HAL publishes WAWIctrl accelerometer: $hasPublishedAccelerometer",
+            "Android Sensors HAL publishes WAWIctrl gyroscope: $hasPublishedGyroscope",
             "Kernel motion sensor hub: ${motionSensorSnapshot?.let { MotionSensorHubProbe.format(it, true).replace("\n", " | ") } ?: "not checked"}",
             "Kernel accelerometer hub node: ${motionSensorSnapshot?.accelerometerHubNode ?: "unknown"}",
             "Kernel gyrometer hub node: ${motionSensorSnapshot?.gyrometerHubNode ?: "unknown"}",

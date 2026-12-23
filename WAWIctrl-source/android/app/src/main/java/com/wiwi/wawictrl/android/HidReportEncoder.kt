@@ -44,8 +44,9 @@ object HidReportEncoder {
 
     /**
      * Standard HID Sensor Hub reports. Each sensor has its own report ID and
-     * Physical collection. Payload: report ID, Ready state, Data Updated event,
-     * then three signed 16-bit little-endian axes.
+     * Physical collection. Payload: report ID, Sensor State, Sensor Event,
+     * then three signed 16-bit little-endian axes in milli-g (accel) or
+     * deci-degrees/second (gyro).
      */
     fun encodeSensors(packet: ControllerPacket): List<ByteArray> {
         val accel = if (packet.accelActive) {
@@ -74,9 +75,12 @@ object HidReportEncoder {
         val report = ByteBuffer.allocate(HidDeviceProtocol.SENSOR_REPORT_SIZE)
             .order(ByteOrder.LITTLE_ENDIAN)
         report.put(reportId.toByte())
-        report.put(if (available) 2.toByte() else 3.toByte()) // Ready / Not Available.
-        report.put(if (available) 4.toByte() else 2.toByte()) // Data Updated / State Changed.
-        values.forEach { report.putShort(it.coerceIn(-32767, 32767).toShort()) }
+        report.put(if (available) 1.toByte() else 2.toByte()) // Ready / Not Available selector index.
+        report.put(if (available) 3.toByte() else 1.toByte()) // Data Updated / State Changed selector index.
+        val scale = if (reportId == 1) ACCEL_RAW_TO_MILLI_G else GYRO_RAW_TO_DECI_DPS
+        values.forEach { raw ->
+            report.putShort((raw * scale).roundToInt().coerceIn(-32767, 32767).toShort())
+        }
         return report.array()
     }
 
@@ -96,6 +100,11 @@ object HidReportEncoder {
         if (invert) scaled = -scaled
         return (scaled * 127f).roundToInt().toByte()
     }
+
+    // Citra/libctru reference calibration: 512 accelerometer counts per g;
+    // 14.375 gyroscope raw counts per degree per second.
+    private const val ACCEL_RAW_TO_MILLI_G = 1000.0 / 512.0
+    private const val GYRO_RAW_TO_DECI_DPS = 10.0 / 14.375
 
     // Existing controls, digital L2/R2, and the Guide/Home button in bit 12.
     private const val BUTTON_MASK = 0x1FFF

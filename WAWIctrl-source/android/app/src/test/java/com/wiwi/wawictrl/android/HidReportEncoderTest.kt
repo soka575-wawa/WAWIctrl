@@ -179,35 +179,32 @@ class HidReportEncoderTest {
     @Test
     fun v3MotionValuesUseTwoStandardSensorReports() {
         val motion = packet(0L).copy(protocolVersion = 3, gyroActive = true, accelActive = true,
-            gyroX = 0x1234, gyroY = -2, gyroZ = 300, accelX = -400, accelY = 500, accelZ = -600)
+            gyroX = 2, gyroY = -1, gyroZ = 3, accelX = -400, accelY = 500, accelZ = -600)
         val gamepadReport = HidReportEncoder.encode(motion)
         val sensorReports = HidReportEncoder.encodeSensors(motion)
         val accel = sensorReports[0]
         val gyro = sensorReports[1]
+        fun axis(report: ByteArray, offset: Int): Int =
+            ((report[offset].toInt() and 0xFF) or
+                ((report[offset + 1].toInt() and 0xFF) shl 8)).toShort().toInt()
 
         assertEquals(10, gamepadReport.size)
-        assertEquals(1, gamepadReport[0].toInt() and 0xFF) // Gamepad report ID.
+        assertEquals(1, gamepadReport[0].toInt() and 0xFF)
         assertEquals(2, sensorReports.size)
         assertEquals(9, accel.size)
         assertEquals(9, gyro.size)
-        assertEquals(1, accel[0].toInt() and 0xFF) // Accelerometer report ID.
-        assertEquals(2, accel[1].toInt() and 0xFF) // Ready.
-        assertEquals(4, accel[2].toInt() and 0xFF) // Data Updated.
-        assertEquals(0x70, accel[3].toInt() and 0xFF) // -400
-        assertEquals(0xFE, accel[4].toInt() and 0xFF)
-        assertEquals(0xF4, accel[5].toInt() and 0xFF) // 500
-        assertEquals(0x01, accel[6].toInt() and 0xFF)
-        assertEquals(0xA8, accel[7].toInt() and 0xFF) // -600
-        assertEquals(0xFD, accel[8].toInt() and 0xFF)
-        assertEquals(2, gyro[0].toInt() and 0xFF) // Gyrometer report ID.
-        assertEquals(2, gyro[1].toInt() and 0xFF)
-        assertEquals(4, gyro[2].toInt() and 0xFF)
-        assertEquals(0x34, gyro[3].toInt() and 0xFF) // 0x1234
-        assertEquals(0x12, gyro[4].toInt() and 0xFF)
-        assertEquals(0xFE, gyro[5].toInt() and 0xFF) // -2
-        assertEquals(0xFF, gyro[6].toInt() and 0xFF)
-        assertEquals(0x2C, gyro[7].toInt() and 0xFF) // 300
-        assertEquals(0x01, gyro[8].toInt() and 0xFF)
+        assertEquals(1, accel[0].toInt() and 0xFF)
+        assertEquals(1, accel[1].toInt() and 0xFF) // Ready selector index.
+        assertEquals(3, accel[2].toInt() and 0xFF) // Data Updated selector index.
+        assertEquals(-781, axis(accel, 3)) // -400 raw -> milli-g.
+        assertEquals(977, axis(accel, 5)) // 500 raw -> milli-g.
+        assertEquals(-1172, axis(accel, 7)) // -600 raw -> milli-g.
+        assertEquals(2, gyro[0].toInt() and 0xFF)
+        assertEquals(1, gyro[1].toInt() and 0xFF)
+        assertEquals(3, gyro[2].toInt() and 0xFF)
+        assertEquals(1, axis(gyro, 3)) // 2 raw -> ~1.39 deci-deg/s.
+        assertEquals(-1, axis(gyro, 5)) // -1 raw -> ~-0.70 deci-deg/s.
+        assertEquals(2, axis(gyro, 7)) // 3 raw -> ~2.09 deci-deg/s.
     }
 
     @Test
@@ -245,8 +242,8 @@ class HidReportEncoderTest {
         val neutral = HidReportEncoder.neutralSensors()
         assertEquals(2, actual.size)
         for (report in actual) {
-            assertEquals(3, report[1].toInt() and 0xFF) // Not Available.
-            assertEquals(2, report[2].toInt() and 0xFF) // State Changed.
+            assertEquals(2, report[1].toInt() and 0xFF) // Not Available selector index.
+            assertEquals(1, report[2].toInt() and 0xFF) // State Changed selector index.
         }
         assertArrayEquals(neutral[0], actual[0])
         assertArrayEquals(neutral[1], actual[1])
@@ -267,18 +264,18 @@ class HidReportEncoderTest {
         val gyroReport = HidReportEncoder.encodeSensors(gyroOnly)
         fun axisX(report: ByteArray): Int =
             ((report[3].toInt() and 0xFF) or ((report[4].toInt() and 0xFF) shl 8)).toShort().toInt()
-        assertEquals(120, axisX(accelReport[0]))
+        assertEquals(234, axisX(accelReport[0]))
         assertEquals(0, axisX(accelReport[1]))
         assertEquals(0, axisX(gyroReport[0]))
-        assertEquals(900, axisX(gyroReport[1]))
-        assertEquals(2, accelReport[0][1].toInt() and 0xFF) // Accelerometer Ready.
-        assertEquals(4, accelReport[0][2].toInt() and 0xFF) // Accelerometer Data Updated.
-        assertEquals(3, accelReport[1][1].toInt() and 0xFF) // Gyrometer Not Available.
-        assertEquals(2, accelReport[1][2].toInt() and 0xFF) // Gyrometer State Changed.
-        assertEquals(3, gyroReport[0][1].toInt() and 0xFF) // Accelerometer Not Available.
-        assertEquals(2, gyroReport[0][2].toInt() and 0xFF) // Accelerometer State Changed.
-        assertEquals(2, gyroReport[1][1].toInt() and 0xFF) // Gyrometer Ready.
-        assertEquals(4, gyroReport[1][2].toInt() and 0xFF) // Gyrometer Data Updated.
+        assertEquals(626, axisX(gyroReport[1]))
+        assertEquals(1, accelReport[0][1].toInt() and 0xFF) // Accelerometer Ready.
+        assertEquals(3, accelReport[0][2].toInt() and 0xFF) // Accelerometer Data Updated.
+        assertEquals(2, accelReport[1][1].toInt() and 0xFF) // Gyrometer Not Available.
+        assertEquals(1, accelReport[1][2].toInt() and 0xFF) // Gyrometer State Changed.
+        assertEquals(2, gyroReport[0][1].toInt() and 0xFF) // Accelerometer Not Available.
+        assertEquals(1, gyroReport[0][2].toInt() and 0xFF) // Accelerometer State Changed.
+        assertEquals(1, gyroReport[1][1].toInt() and 0xFF) // Gyrometer Ready.
+        assertEquals(3, gyroReport[1][2].toInt() and 0xFF) // Gyrometer Data Updated.
     }
 
     @Test
@@ -289,50 +286,40 @@ class HidReportEncoderTest {
         assertEquals(true, registration.contains("0x73"))
         assertEquals(true, registration.contains("0x76"))
         assertEquals(true, registration.contains("feature_reports"))
-        assertEquals(true, registration.contains("""{"id":1,"data":[1,2,2,2,2,0,16,0,0,0,0,0]}"""))
-        assertEquals(true, registration.contains("""{"id":2,"data":[2,2,2,2,2,0,16,0,0,0,0,0]}"""))
+        assertEquals(true, registration.contains("""{"id":1,"data":[1,1,1,1,0,0,0,0,16,0,0,0,0,0]}"""))
+        assertEquals(true, registration.contains("""{"id":2,"data":[2,1,1,1,0,0,0,0,16,0,0,0,0,0]}"""))
         assertEquals(HidDeviceProtocol.SENSOR_FEATURE_REPORT_SIZE, HidDeviceProtocol.sensorFeatureReport(2).size)
+        assertEquals(14, HidDeviceProtocol.sensorFeatureReport(1).size)
         val successReply = """{"id":3,"command":"send_set_report_reply","success":"true"}"""
         val failureReply = """{"id":3,"command":"send_set_report_reply","success":"false"}"""
         assertEquals(successReply, HidDeviceProtocol.setReportReplyCommand())
+        // UHID_SET_REPORT payload excludes the Report ID and both cache entries must track it.
+        val event = """{"eventId":13,"deviceId":3,"reportType":0,"reportData":[1,1,1,0,0,0,0,16,0,0,0,0,0]}"""
+        val commands = HidDeviceProtocol.setReportCommandsForOutputEvent(event)!!
+        assertEquals(3, commands.size)
+        assertEquals("""{"id":3,"command":"set_get_report_response","report":[1,1,1,1,0,0,0,0,16,0,0,0,0,0]}""", commands[0])
+        assertEquals("""{"id":3,"command":"set_get_report_response","report":[2,1,1,1,0,0,0,0,16,0,0,0,0,0]}""", commands[1])
+        assertEquals(successReply, commands[2])
         assertEquals(
-            successReply,
-            HidDeviceProtocol.setReportReplyForOutputEvent(
-                """{"eventId":13,"deviceId":3,"reportType":0,"reportData":[1,2,2,2,2,0,16,0,0,0,0,0]}"""
+            listOf(failureReply),
+            HidDeviceProtocol.setReportCommandsForOutputEvent(
+                """{"eventId":13,"deviceId":3,"reportType":0,"reportData":[1,1,1,0,0,0,0,8,0,0,0,0,0]}"""
             )
         )
         assertEquals(
-            successReply,
-            HidDeviceProtocol.setReportReplyForOutputEvent(
-                """{"eventId":13,"deviceId":3,"reportType":0,"reportData":[2,2,2,2,2,0,16,0,0,0,0,0]}"""
-            )
-        )
-        assertEquals(
-            failureReply,
-            HidDeviceProtocol.setReportReplyForOutputEvent(
-                """{"eventId":13,"deviceId":3,"reportType":0,"reportData":[1,2,2,2,2,0,32,0,0,0,0,0]}"""
-            )
-        )
-        assertEquals(
-            failureReply,
-            HidDeviceProtocol.setReportReplyForOutputEvent(
-                """{"eventId":13,"deviceId":3,"reportType":1,"reportData":[1,2,2,2,2,0,16,0,0,0,0,0]}"""
-            )
-        )
-        assertEquals(
-            failureReply,
-            HidDeviceProtocol.setReportReplyForOutputEvent(
-                """{"eventId":13,"deviceId":3,"reportType":0,"reportData":[1,2,2]}"""
+            listOf(failureReply),
+            HidDeviceProtocol.setReportCommandsForOutputEvent(
+                """{"eventId":13,"deviceId":3,"reportType":1,"reportData":[1,1,1,0,0,0,0,16,0,0,0,0,0]}"""
             )
         )
         assertEquals(
             null,
-            HidDeviceProtocol.setReportReplyForOutputEvent("""{"eventId":6,"deviceId":3}""")
+            HidDeviceProtocol.setReportCommandsForOutputEvent("""{"eventId":6,"deviceId":3}""")
         )
         assertEquals(
             null,
-            HidDeviceProtocol.setReportReplyForOutputEvent(
-                """{"eventId":13,"deviceId":1,"reportType":0,"reportData":[1,2,2,2,2,0,16,0,0,0,0,0]}"""
+            HidDeviceProtocol.setReportCommandsForOutputEvent(
+                """{"eventId":13,"deviceId":1,"reportType":0,"reportData":[1,1,1,0,0,0,0,16,0,0,0,0,0]}"""
             )
         )
     }
