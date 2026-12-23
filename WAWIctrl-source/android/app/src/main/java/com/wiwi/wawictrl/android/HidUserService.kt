@@ -6,7 +6,6 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
-import org.json.JSONObject
 
 /**
  * This class is instantiated by Shizuku as a shell-identity UserService.
@@ -94,19 +93,11 @@ class HidUserService : IHidUserService.Stub() {
     }
 
     private fun handleHidOutputLine(line: String, writer: BufferedWriter) {
-        try {
-            val event = JSONObject(line)
-            // HID Sensor Hub drivers send SET_REPORT when powering sensors or
-            // changing their reporting interval. Acknowledge the sensor device.
-            if (event.optInt("eventId") == 13 && event.optInt("deviceId") == 3) {
-                synchronized(writer) {
-                    writer.write(HidDeviceProtocol.setReportReplyCommand())
-                    writer.newLine()
-                    writer.flush()
-                }
-            }
-        } catch (_: Exception) {
-            // Ordinary hid diagnostics are not JSON device events.
+        val reply = HidDeviceProtocol.setReportReplyForOutputEvent(line) ?: return
+        synchronized(writer) {
+            writer.write(reply)
+            writer.newLine()
+            writer.flush()
         }
     }
 
