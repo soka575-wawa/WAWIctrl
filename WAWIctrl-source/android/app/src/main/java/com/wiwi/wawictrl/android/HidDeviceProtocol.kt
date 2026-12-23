@@ -138,7 +138,7 @@ internal object HidDeviceProtocol {
 
     fun sensorRegistrationCommand(): String {
         val descriptorJson = sensorDescriptor.joinToString(",") { "0x${it.toString(16)}" }
-        return """{"id":3,"command":"register","name":"WAWIctrl Motion Sensors","vid":0x18d1,"pid":0x3d03,"bus":"bluetooth","descriptor":[${descriptorJson}],"feature_reports":[{"id":0,"data":[1,1,16,0,1,1,16,0]}]}"""
+        return """{"id":3,"command":"register","name":"WAWIctrl Motion Sensors","vid":0x18d1,"pid":0x3d03,"bus":"bluetooth","descriptor":[${descriptorJson}],"feature_reports":[{"id":0,"data":[2,1,16,0,2,1,16,0]}]}"""
     }
 
     fun setReportReplyCommand(success: Boolean = true): String =
