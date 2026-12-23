@@ -87,6 +87,8 @@ class Diagnostics:
             self.last_packet_at = None
             self.last_sequence = None
             self._intervals.clear()
+            self.average_interval_ms = 0.0
+            self.jitter_ms = 0.0
             self._packet_times.clear()
             self._last_packet = None
             self._sequence_baseline = None
