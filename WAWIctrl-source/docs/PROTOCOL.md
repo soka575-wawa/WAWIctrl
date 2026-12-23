@@ -62,7 +62,7 @@ Version 3 preserves the complete v2 payload at offsets 0–25 and appends the in
 | Offset | Size | Field | Description |
 | ---: | ---: | --- | --- |
 | 0–25 | 26 | v2 base | Same fields and meanings as `3DCP` v2, including the button bit assignments above |
-| 26 | 1 | Source flags | Bit 0: gyroscope enabled/read; bit 1: accelerometer enabled/read; bit 2: physical buttons/Circle Pad forwarding enabled; bit 3: touchscreen-control forwarding enabled; bits 4–7 reserved |
+| 26 | 1 | Source flags | Bit 0: a valid gyroscope sample is available in this packet; bit 1: a valid accelerometer sample is available in this packet; bit 2: physical buttons/Circle Pad forwarding enabled; bit 3: touchscreen-control forwarding enabled; bits 4–7 reserved |
 | 27 | 1 | Touchpad flags | Bit 0: touchpad contact; bit 1: left-click pulse; bit 2: right-click pulse; bits 3–7 reserved |
 | 28 | 2 | Mouse delta X | Signed 16-bit relative movement since the previous sample |
 | 30 | 2 | Mouse delta Y | Signed 16-bit relative movement since the previous sample |
@@ -73,13 +73,13 @@ Version 3 preserves the complete v2 payload at offsets 0–25 and appends the in
 | 40 | 2 | Accelerometer Y | Signed 16-bit raw sensor value |
 | 42 | 2 | Accelerometer Z | Signed 16-bit raw sensor value |
 
-The six motion values are the raw signed samples returned by libctru; they are not converted to degrees per second or m/s² by the 3DS sender. A clear gyro/accelerometer source flag means that the corresponding sensor is disabled and its three payload values are zero.
+The six motion values are the raw signed samples returned by libctru; they are not converted to degrees per second or m/s² by the 3DS sender. A clear gyro/accelerometer source flag means that the sensor is disabled or that no valid sample was available for that packet; its three payload values are zero. The flag is set only when a complete sample was read successfully.
 
 The physical-input source flag controls forwarding of the physical buttons and Circle Pad. The touchscreen source flag controls forwarding of touchscreen virtual controls, including the touchpad. These switches do not disable the 3DS touchscreen or buttons for WAWIctrl's own settings/editor interface.
 
 The touchpad sends relative deltas, not absolute screen coordinates. A short tap produces a left-click pulse; two taps of the same click zone within the double-tap interval produce two distinct pulses. The bottom strip of the touchpad produces right-click pulses. There is no dedicated double-click bit in the wire format: the receiver receives two click pulses. The touchpad's left- and right-click functions can be enabled or disabled independently in the 3DS editor.
 
-Android's Shizuku HID path registers a separate relative mouse device and exposes the six motion values as additional raw HID axes. Windows exposes the samples through the virtual DualShock 4 extended motion report. Linux exposes them as six additional absolute axes on the virtual evdev gamepad and exposes the touchpad through a separate uinput mouse. These are device-level inputs, not a universal sensor API: a game or application must support the relevant controller/axis format to consume motion data. In particular, XInput-only games do not automatically gain gyro support.
+Android's Shizuku HID path registers a separate relative mouse and a separate HID Sensor Hub with accelerometer and gyrometer collections; the gamepad is not overloaded with motion axes. The kernel/ROM must support HID Sensor Hub for applications to consume those sensors, so the app can confirm the gamepad through InputManager but cannot assume that every Android build exposes the sensor hub through the same API. Windows exposes the samples through the virtual DualShock 4 extended motion report. Linux exposes them through the virtual controller's dedicated motion-sensor interface when the installed vgamepad/evdev stack supports it; the touchpad uses a separate uinput mouse. These are device-level inputs, not a universal sensor API: a game or application must support the relevant controller or sensor interface to consume motion data. In particular, XInput-only games do not automatically gain gyro support.
 
 ## Legacy input packet: `3DCP` v1 (20 bytes)
 
