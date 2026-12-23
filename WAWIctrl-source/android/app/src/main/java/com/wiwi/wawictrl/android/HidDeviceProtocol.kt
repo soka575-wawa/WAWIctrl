@@ -145,14 +145,13 @@ internal object HidDeviceProtocol {
         """{"id":3,"command":"send_set_report_reply","success":"$success"}"""
 
     fun setReportReplyForOutputEvent(message: String): String? {
-        return try {
-            val event = org.json.JSONObject(message)
-            if (event.optInt("eventId") == 13 && event.optInt("deviceId") == 3) {
-                setReportReplyCommand()
-            } else {
-                null
-            }
-        } catch (_: Exception) {
+        fun intField(name: String): Int? {
+            val match = Regex("\\\"$name\\\"\\s*:\\s*(-?\\d+)").find(message) ?: return null
+            return match.groupValues[1].toIntOrNull()
+        }
+        return if (intField("eventId") == 13 && intField("deviceId") == 3) {
+            setReportReplyCommand()
+        } else {
             null
         }
     }
