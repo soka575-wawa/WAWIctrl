@@ -1,7 +1,6 @@
 package com.wiwi.wawictrl.android
 
 import rikka.shizuku.Shizuku
-import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.InputStream
 import java.io.InputStreamReader
