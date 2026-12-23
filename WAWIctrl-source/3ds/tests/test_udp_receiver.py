@@ -1,6 +1,7 @@
 import sys
 import unittest
 import struct
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -139,7 +140,7 @@ class UdpReceiverTests(unittest.TestCase):
 
     def test_diagnostics_tracks_ack_loss_wrap_stale_state_and_v5_inputs(self):
         diagnostics = udp_receiver.ReceiverDiagnostics(4950)
-        start = __import__("time").monotonic()
+        start = time.monotonic()
         diagnostics.started_at = start - 2.0
         diagnostics.record_socket_listening()
         sender = ("192.0.2.10", 40000)
@@ -174,12 +175,13 @@ class UdpReceiverTests(unittest.TestCase):
         self.assertIn("Out-of-order sequences: 1", report)
         self.assertIn("Estimated missing sequence numbers: 2 (50.0%)", report)
         self.assertIn("Protocol version: 5", report)
-        self.assertIn("New 3DS C-stick: (-31, 42)", report)
-        self.assertIn("New 3DS ZL/ZR: (True, False)", report)
+        self.assertIn("New 3DS C-stick: -31,42", report)
+        self.assertIn("New 3DS ZL/ZR: True/False", report)
         self.assertIn("Touchpad: contact=True", report)
         self.assertIn("Connected (valid packet within 1.8s): True", report)
         self.assertNotIn("192.0.2.10", report)
         self.assertNotIn("40000", report)
+        self.assertIn("RTT: unavailable", report)
 
 
 if __name__ == "__main__":
