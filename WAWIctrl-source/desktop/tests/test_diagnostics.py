@@ -13,6 +13,31 @@ class ReceiverDiagnosticsTests(unittest.TestCase):
         self.assertEqual("unsupported_version_3", invalid_datagram_reason(b"3DCP\x03"))
         self.assertEqual("wrong_size_v5", invalid_datagram_reason(b"3DCP\x05" + bytes(31)))
 
+    def test_receiver_restart_clears_previous_interval_window(self):
+        diagnostics = Diagnostics()
+        now = time.monotonic()
+        packet = ControllerPacket(
+            sequence=1, buttons=0, circle_x=0, circle_y=0,
+            touching=False, touch_x=0, touch_y=0,
+        )
+        diagnostics.receiver_started(4950)
+        diagnostics.accepted_packet(packet, now, gap=0, session_reset=True)
+        diagnostics.accepted_packet(
+            ControllerPacket(
+                sequence=2, buttons=0, circle_x=0, circle_y=0,
+                touching=False, touch_x=0, touch_y=0,
+            ),
+            now + 0.02, gap=0,
+        )
+        self.assertEqual(20.0, diagnostics.snapshot()["average_interval_ms"])
+
+        diagnostics.receiver_started(4950)
+        snapshot = diagnostics.snapshot()
+        self.assertEqual(0.0, snapshot["average_interval_ms"])
+        self.assertEqual(0.0, snapshot["jitter_ms"])
+        self.assertIsNone(snapshot["last_controller_packet"])
+        self.assertEqual(0, snapshot["interval_sample_count"])
+
     def test_report_contains_runtime_network_and_last_controller_state(self):
         diagnostics = Diagnostics()
         start = time.monotonic()
