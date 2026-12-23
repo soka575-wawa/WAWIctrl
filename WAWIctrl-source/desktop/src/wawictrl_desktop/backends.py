@@ -53,6 +53,11 @@ class WindowsGamepadBackend:
             12: vg.DS4_BUTTONS.DS4_BUTTON_THUMB_LEFT, 13: vg.DS4_BUTTONS.DS4_BUTTON_THUMB_RIGHT,
         }
         self._pressed: set[int] = set()
+        self._trigger_buttons = {
+            "left": vg.DS4_BUTTONS.DS4_BUTTON_TRIGGER_LEFT,
+            "right": vg.DS4_BUTTONS.DS4_BUTTON_TRIGGER_RIGHT,
+        }
+        self._trigger_pressed = {"left": False, "right": False}
         self._guide_pressed = False
         self._closed = False
         self.pad.reset(); self.pad.update()
@@ -88,6 +93,18 @@ class WindowsGamepadBackend:
                                      y_value_float=-normalize_axis(packet.circle_y, self.deadzone, self.sensitivity))
         self.pad.right_joystick_float(x_value_float=normalize_axis(packet.right_stick_x, self.right_deadzone, self.right_sensitivity),
                                       y_value_float=-normalize_axis(packet.right_stick_y, self.right_deadzone, self.right_sensitivity))
+        trigger_states = {
+            "left": packet.left_trigger_digital and packet.left_trigger_pressed,
+            "right": packet.right_trigger_digital and packet.right_trigger_pressed,
+        }
+        for side, pressed_trigger in trigger_states.items():
+            button = self._trigger_buttons[side]
+            was_pressed = self._trigger_pressed[side]
+            if pressed_trigger and not was_pressed:
+                self.pad.press_button(button=button)
+            elif was_pressed and not pressed_trigger:
+                self.pad.release_button(button=button)
+            self._trigger_pressed[side] = pressed_trigger
         self.pad.left_trigger(value=_digital_trigger(packet, left=True))
         self.pad.right_trigger(value=_digital_trigger(packet, left=False))
         self.pad.gyroscope(x_value=packet.gyro_x if packet.gyro_active else 0,
@@ -102,6 +119,7 @@ class WindowsGamepadBackend:
         if self._closed: return
         self.pad.reset(); self.pad.update()
         self._pressed.clear(); self._guide_pressed = False
+        self._trigger_pressed = {"left": False, "right": False}
 
     def close(self) -> None:
         if not self._closed:

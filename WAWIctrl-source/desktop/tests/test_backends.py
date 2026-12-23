@@ -141,6 +141,8 @@ class LinuxMouseBackendTests(unittest.TestCase):
             self.assertIn((ec.EV_KEY, ec.BTN_LEFT, 0), writes)
             self.assertIn((ec.EV_KEY, ec.BTN_RIGHT, 1), writes)
             self.assertIn((ec.EV_KEY, ec.BTN_RIGHT, 0), writes)
+            backend.apply(packet(left_trigger_digital=True, left_trigger_pressed=False))
+            self.assertIn(("release_button", {"button": buttons.DS4_BUTTON_TRIGGER_LEFT}), backend.pad.calls)
             backend.close()
 
 class FakeDS4Pad(FakeXboxPad):
@@ -156,7 +158,7 @@ class WindowsGamepadBackendTests(unittest.TestCase):
         button_names = (
             "DS4_BUTTON_CROSS DS4_BUTTON_CIRCLE DS4_BUTTON_SQUARE DS4_BUTTON_TRIANGLE "
             "DS4_BUTTON_SHOULDER_LEFT DS4_BUTTON_SHOULDER_RIGHT DS4_BUTTON_OPTIONS "
-            "DS4_BUTTON_SHARE DS4_BUTTON_THUMB_LEFT DS4_BUTTON_THUMB_RIGHT"
+            "DS4_BUTTON_SHARE DS4_BUTTON_THUMB_LEFT DS4_BUTTON_THUMB_RIGHT DS4_BUTTON_TRIGGER_LEFT DS4_BUTTON_TRIGGER_RIGHT"
         ).split()
         buttons = types.SimpleNamespace(**{name: index for index, name in enumerate(button_names)})
         special = types.SimpleNamespace(DS4_SPECIAL_BUTTON_PS=1)
@@ -186,6 +188,8 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             self.assertIn(("directional_pad", {"direction": 1}), calls)
             self.assertIn(("left_trigger", {"value": 255}), calls)
             self.assertIn(("right_trigger", {"value": 124}), calls)
+            self.assertIn(("press_button", {"button": buttons.DS4_BUTTON_TRIGGER_LEFT}), calls)
+            self.assertNotIn(("press_button", {"button": buttons.DS4_BUTTON_TRIGGER_RIGHT}), calls)
             self.assertIn(("gyroscope", {"x_value": 101, "y_value": -202, "z_value": 303}), calls)
             self.assertIn(("accelerometer", {"x_value": -404, "y_value": 505, "z_value": -606}), calls)
             backend.apply(packet(gyro_active=False, accel_active=False))
