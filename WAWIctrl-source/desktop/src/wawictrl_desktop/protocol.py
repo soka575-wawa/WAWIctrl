@@ -10,6 +10,7 @@ ACK_MAGIC = b"3DCA"
 V1_SIZE = 20
 V2_SIZE = 26
 V4_SIZE = 32
+V5_SIZE = 37
 ACK_SIZE = 8
 DEFAULT_PORT = 4950
 
@@ -53,6 +54,10 @@ class ControllerPacket:
     left_trigger_pressed: bool = False
     right_trigger_pressed: bool = False
     new3ds_inputs_enabled: bool = False
+    new3ds_cstick_x: int = 0
+    new3ds_cstick_y: int = 0
+    new3ds_zl_pressed: bool = False
+    new3ds_zr_pressed: bool = False
     physical_enabled: bool = True
     touchscreen_enabled: bool = True
     touchpad_contact: bool = False
@@ -86,6 +91,10 @@ class ControllerPacket:
             and (not self.touching or (self.touch_x, self.touch_y) == (other.touch_x, other.touch_y))
             and self.protocol_version == other.protocol_version
             and self.new3ds_inputs_enabled == other.new3ds_inputs_enabled
+            and self.new3ds_cstick_x == other.new3ds_cstick_x
+            and self.new3ds_cstick_y == other.new3ds_cstick_y
+            and self.new3ds_zl_pressed == other.new3ds_zl_pressed
+            and self.new3ds_zr_pressed == other.new3ds_zr_pressed
             and self.physical_enabled == other.physical_enabled
             and self.touchscreen_enabled == other.touchscreen_enabled
             and self.touchpad_contact == other.touchpad_contact
@@ -96,13 +105,13 @@ class ControllerPacket:
 
 
 def decode_packet(data: bytes | bytearray | memoryview) -> Optional[ControllerPacket]:
-    """Decode exactly one 3DCP v1/v2/v4 datagram; return None for invalid input."""
+    """Decode exactly one 3DCP v1/v2/v4/v5 datagram; return None for invalid input."""
     view = memoryview(data)
     if len(view) < 5 or bytes(view[:4]) != PACKET_MAGIC:
         return None
 
     version = int(view[4])
-    expected = V1_SIZE if version == 1 else V2_SIZE if version == 2 else V4_SIZE if version == 4 else -1
+    expected = V1_SIZE if version == 1 else V2_SIZE if version == 2 else V4_SIZE if version == 4 else V5_SIZE if version == 5 else -1
     if len(view) != expected:
         return None
 
@@ -129,10 +138,12 @@ def decode_packet(data: bytes | bytearray | memoryview) -> Optional[ControllerPa
         r2_pressed = bool(flags & FLAG_R2_PRESSED)
 
     new3ds_inputs_enabled = False
+    new3ds_cstick_x = new3ds_cstick_y = 0
+    new3ds_zl_pressed = new3ds_zr_pressed = False
     physical_enabled = touchscreen_enabled = True
     touchpad_contact = mouse_left_click = mouse_right_click = False
     mouse_dx = mouse_dy = 0
-    if version >= 3:
+    if version in (4, 5):
         source_flags = int(view[26])
         touchpad_flags = int(view[27])
         physical_enabled = bool(source_flags & SOURCE_PHYSICAL_ENABLED)
@@ -143,6 +154,12 @@ def decode_packet(data: bytes | bytearray | memoryview) -> Optional[ControllerPa
         mouse_right_click = bool(touchpad_flags & TOUCHPAD_RIGHT_CLICK)
         mouse_dx = int.from_bytes(view[28:30], "big", signed=True)
         mouse_dy = int.from_bytes(view[30:32], "big", signed=True)
+        if version == 5:
+            new3ds_cstick_x = int.from_bytes(view[32:34], "big", signed=True)
+            new3ds_cstick_y = int.from_bytes(view[34:36], "big", signed=True)
+            new3ds_button_flags = int(view[36])
+            new3ds_zl_pressed = bool(new3ds_button_flags & 1)
+            new3ds_zr_pressed = bool(new3ds_button_flags & 2)
 
     return ControllerPacket(
         sequence=sequence,
@@ -162,6 +179,10 @@ def decode_packet(data: bytes | bytearray | memoryview) -> Optional[ControllerPa
         left_trigger_pressed=l2_pressed,
         right_trigger_pressed=r2_pressed,
         new3ds_inputs_enabled=new3ds_inputs_enabled,
+        new3ds_cstick_x=new3ds_cstick_x,
+        new3ds_cstick_y=new3ds_cstick_y,
+        new3ds_zl_pressed=new3ds_zl_pressed,
+        new3ds_zr_pressed=new3ds_zr_pressed,
         physical_enabled=physical_enabled,
         touchscreen_enabled=touchscreen_enabled,
         touchpad_contact=touchpad_contact,

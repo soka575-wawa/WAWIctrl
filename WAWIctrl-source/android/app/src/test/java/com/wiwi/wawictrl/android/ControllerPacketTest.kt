@@ -119,6 +119,23 @@ class ControllerPacketTest {
     }
 
     @Test
+    fun decodesV5RawNew3dsCStickAndZlZr() {
+        val bytes = ByteBuffer.allocate(ControllerPacket.SIZE_V5).order(ByteOrder.BIG_ENDIAN)
+            .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
+            .put(5.toByte()).put(0x1F.toByte()).putShort(10.toShort()).putInt(0)
+            .putShort(0).putShort(0).putShort(0).putShort(0)
+            .putShort(12.toShort()).putShort((-14).toShort()).put(0).put(0)
+            .put(0x1C.toByte()).put(0.toByte()).putShort(0).putShort(0)
+            .putShort((-31).toShort()).putShort(42.toShort()).put(3.toByte()).array()
+        val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))
+        assertEquals(5, packet.protocolVersion)
+        assertEquals(-31, packet.new3dsCStickX)
+        assertEquals(42, packet.new3dsCStickY)
+        assertEquals(true, packet.new3dsZlPressed)
+        assertEquals(true, packet.new3dsZrPressed)
+    }
+
+    @Test
     fun v4SourceFlagsCanDisableEachInputSource() {
         val bytes = validV4Packet().also { it[26] = 0 }
         val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))

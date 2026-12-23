@@ -79,6 +79,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "MODOS DE CONTROL" to "CONTROL MODES",
         "Gamepad requiere Shizuku activo y autorizado, además de que la ROM permita /system/bin/hid. Teclado requiere habilitar y seleccionar WAWIctrl Keyboard en los ajustes de métodos de entrada. Key Mapper es una integración opcional." to "Gamepad requires Shizuku to be running and authorized, plus a ROM that supports /system/bin/hid. Keyboard requires enabling and selecting WAWIctrl Keyboard in Android input-method settings. Key Mapper integration is optional.",
         "ENTRADAS" to "INPUTS",
+        "ENTRADAS NEW 3DS" to "NEW 3DS INPUTS",
+        "NEW 3DS: NO ACTIVADO" to "NEW 3DS: NOT ENABLED",
+        "NEW 3DS: DATOS NO DISPONIBLES" to "NEW 3DS: DATA NOT AVAILABLE",
         "La sección Entradas muestra el Circle Pad, joystick derecho, botones, gatillos y estado táctil recibido. L2/R2 pueden ser analógicos (presión gradual) o digitales (pulsado/liberado). Las coordenadas táctiles son telemetría: Android no convierte esa pantalla táctil de 3DS en toques de pantalla." to "The Inputs section shows the Circle Pad, right stick, buttons, triggers and received touch state. L2/R2 can be analog (gradual pressure) or digital (pressed/released). Touch coordinates are telemetry: Android does not convert the 3DS touchscreen into Android screen taps.",
         "AJUSTES Y DIAGNÓSTICO" to "SETTINGS AND DIAGNOSTICS",
         "En Ajustes también encontrarás Guías con explicaciones más detalladas de las funciones del programa." to "Settings also contains More Guides with deeper explanations of the app's features.",
@@ -363,6 +366,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private lateinit var circlePadView: CirclePadView
     private lateinit var rightStickView: CirclePadView
     private lateinit var rightStickAxisView: TextView
+    private lateinit var new3dsCStickView: TextView
     private lateinit var touchPanelView: TouchPanelView
 
     private val indicators = linkedMapOf<String, TextView>()
@@ -1122,6 +1126,15 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         inputCard.addView(sectionTitle("MACROS"))
         addIndicatorRow(inputCard, listOf("M1", "M2", "M3", "M4"), compact = true)
 
+        inputCard.addView(sectionTitle("ENTRADAS NEW 3DS"))
+        addIndicatorRow(inputCard, listOf("ZL", "ZR"), compact = true)
+        new3dsCStickView = label("NEW 3DS: NO ACTIVADO", 12f, mutedColor, true).apply {
+            gravity = android.view.Gravity.CENTER
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        inputCard.addView(new3dsCStickView)
+
         // Los dos sticks comparten una fila con columnas del mismo ancho y vistas de igual altura.
         val sticksRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1494,6 +1507,17 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
         paint("L3", (packet.buttons and (1L shl 12)) != 0L)
         paint("R3", (packet.buttons and (1L shl 13)) != 0L)
+        paint("ZL", packet.protocolVersion >= 5 && packet.new3dsZlPressed)
+        paint("ZR", packet.protocolVersion >= 5 && packet.new3dsZrPressed)
+        new3dsCStickView.text = when {
+            !packet.new3dsInputsEnabled -> tr("NEW 3DS: NO ACTIVADO")
+            packet.protocolVersion >= 5 ->
+                "C-STICK · X: ${packet.new3dsCStickX}     Y: ${packet.new3dsCStickY}"
+            else -> tr("NEW 3DS: DATOS NO DISPONIBLES")
+        }
+        new3dsCStickView.setTextColor(
+            if (packet.new3dsInputsEnabled) Color.WHITE else mutedColor
+        )
 
         for (index in 0..3) {
             val active = (packet.buttons and (1L shl (14 + index))) != 0L

@@ -47,6 +47,14 @@ def make_v4(sequence=7, *, source_flags=0x1C, touchpad_flags=0x07,
     )
 
 
+def make_v5(sequence=8, *, cstick_x=-31, cstick_y=42, new3ds_buttons=0x03):
+    return make_v4(sequence=sequence) + (
+        cstick_x.to_bytes(2, "big", signed=True)
+        + cstick_y.to_bytes(2, "big", signed=True)
+        + bytes([new3ds_buttons])
+    )
+
+
 class ProtocolTests(unittest.TestCase):
     def test_decodes_v1_and_keeps_new_controls_neutral(self):
         packet = decode_packet(make_v1(sequence=19, buttons=(1 << 0) | (1 << 11), x=-120, y=90))
@@ -88,6 +96,14 @@ class ProtocolTests(unittest.TestCase):
         self.assertTrue(packet.mouse_left_click)
         self.assertTrue(packet.mouse_right_click)
         self.assertEqual((packet.mouse_dx, packet.mouse_dy), (-120, 90))
+
+    def test_decodes_v5_raw_new3ds_controls(self):
+        packet = decode_packet(make_v5())
+        self.assertIsNotNone(packet)
+        self.assertEqual(5, packet.protocol_version)
+        self.assertEqual((-31, 42), (packet.new3ds_cstick_x, packet.new3ds_cstick_y))
+        self.assertTrue(packet.new3ds_zl_pressed)
+        self.assertTrue(packet.new3ds_zr_pressed)
 
     def test_v4_can_disable_input_sources(self):
         packet = decode_packet(make_v4(source_flags=0))

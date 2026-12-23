@@ -8,6 +8,9 @@ import udp_receiver
 
 
 class UdpReceiverTests(unittest.TestCase):
+    def test_v5_packet_struct_is_exactly_37_bytes(self):
+        self.assertEqual(37, udp_receiver.PACKET_V5.size)
+
     def test_v4_packet_struct_is_exactly_32_bytes(self):
         self.assertEqual(32, udp_receiver.PACKET_V4.size)
 
@@ -81,6 +84,19 @@ class UdpReceiverTests(unittest.TestCase):
         self.assertTrue(decoded.mouse_left_click)
         self.assertTrue(decoded.mouse_right_click)
         self.assertEqual((-11, 22), (decoded.mouse_dx, decoded.mouse_dy))
+
+    def test_decodes_v5_raw_new3ds_inputs(self):
+        base = udp_receiver.PACKET_V4.pack(
+            b"3DCP", 4, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x1C, 0, 0, 0
+        )
+        packet = base[:4] + bytes((5,)) + base[5:] + struct.pack(">hhB", -31, 42, 3)
+        decoded = udp_receiver.decode(packet)
+        self.assertIsNotNone(decoded)
+        self.assertEqual(5, decoded.protocol_version)
+        self.assertTrue(decoded.new3ds_inputs_enabled)
+        self.assertEqual((-31, 42), (decoded.new3ds_cstick_x, decoded.new3ds_cstick_y))
+        self.assertTrue(decoded.new3ds_zl_pressed)
+        self.assertTrue(decoded.new3ds_zr_pressed)
 
     def test_rejects_v4_wrong_size_and_version(self):
         base = udp_receiver.PACKET_V2.pack(b"3DCP", 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0)

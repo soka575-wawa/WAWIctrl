@@ -1,6 +1,6 @@
 # WAWIctrl 3DCP protocol
 
-All multi-byte integers are big-endian. The Nintendo 3DS sender transmits the current 3DCP v4 packet when controller state changes. Relative touchpad movement and clicks are sent as events; unchanged state is kept alive periodically. The default destination port is UDP `4950`.
+All multi-byte integers are big-endian. The Nintendo 3DS sender transmits the current 3DCP v5 packet when controller state changes. Relative touchpad movement and clicks are sent as events; unchanged state is kept alive periodically. The default destination port is UDP `4950`.
 
 ## Packet versions
 
@@ -8,9 +8,10 @@ All multi-byte integers are big-endian. The Nintendo 3DS sender transmits the cu
 |---|---:|---|
 | v1 | 20 bytes | Original buttons, Circle Pad and touchscreen coordinates |
 | v2 | 26 bytes | Adds right-stick axes and analog/digital L2/R2 |
-| v4 | 32 bytes | Current format; source flags and relative touchpad data, with no motion-sensor payload |
+| v4 | 32 bytes | Legacy touchpad and input-source format |
+| v5 | 37 bytes | Current format; v4 fields plus raw New 3DS C-stick and ZL/ZR state. No motion-sensor fields. |
 
-Receivers support the released v1 and v2 formats as well as the current v4 format. New senders emit v4.
+Receivers support v1, v2 and v4 as well as the current v5 format. New senders emit v5; v4 remains accepted for older builds.
 
 ## 3DCP v4 layout
 
@@ -25,8 +26,8 @@ Receivers support the released v1 and v2 formats as well as the current v4 forma
 | 14 | 2 | Circle Pad Y | Signed 16-bit axis |
 | 16 | 2 | Touch X | Unsigned 16-bit touchscreen coordinate |
 | 18 | 2 | Touch Y | Unsigned 16-bit touchscreen coordinate |
-| 20 | 2 | Right stick X | Signed 16-bit axis; New 3DS C-stick is sent here |
-| 22 | 2 | Right stick Y | Signed 16-bit axis; New 3DS C-stick is sent here |
+| 20 | 2 | Right stick X | Signed 16-bit effective axis; New 3DS C-stick is used when active |
+| 22 | 2 | Right stick Y | Signed 16-bit effective axis; New 3DS C-stick is used when active |
 | 24 | 1 | L2 | Unsigned analog value, 0–255 |
 | 25 | 1 | R2 | Unsigned analog value, 0–255 |
 | 26 | 1 | Source flags | Bit 2: physical controls enabled; bit 3: touchscreen controls enabled; bit 4: New 3DS controls enabled; other bits reserved |
@@ -37,6 +38,18 @@ Receivers support the released v1 and v2 formats as well as the current v4 forma
 The 3DS touchscreen layout can provide a virtual right stick and trigger values. On New Nintendo 3DS hardware, the physical C-stick supplies the right-stick axes when active. The additional ZL and ZR buttons are independent remappable physical sources; their factory mappings are digital L2 and R2. The New 3DS input-source switch enables or disables the C-stick and ZL/ZR together without disabling the regular physical controls or touchscreen controls.
 
 The receiver maps the right-stick axes and trigger values through the same controller paths used by the virtual touchscreen controls. Desktop gamepad backends expose these as the right stick and L2/R2; Android HID exposes the corresponding standard gamepad axes and buttons. Relative touchpad movement is delivered through a separate mouse device and scaled by the user's touchpad-sensitivity setting.
+
+## 3DCP v5 extension
+
+The first 32 bytes retain the v4 layout and meanings. The final five bytes report the New 3DS physical source independently of the effective right-stick and remapped button outputs.
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| 32 | 2 | New 3DS C-stick X | Signed 16-bit raw physical C-stick value; zero when unavailable or disabled |
+| 34 | 2 | New 3DS C-stick Y | Signed 16-bit raw physical C-stick value; zero when unavailable or disabled |
+| 36 | 1 | New 3DS button flags | Bit 0: physical ZL pressed; bit 1: physical ZR pressed; bits 2–7 reserved |
+
+The receiver can display the physical C-stick and ZL/ZR state while the standard right-stick and button mask continue to carry effective, possibly remapped controller controls. A software compatibility override on an original 3DS exposes the New 3DS source and remapping configuration, but cannot provide physical controls that the hardware does not contain.
 
 ## Button bit assignments
 

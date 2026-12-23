@@ -2,6 +2,8 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
+#include <unistd.h>
 
 static void touch(TouchLayout *layout, bool active, uint16_t x, uint16_t y, uint64_t ms, TouchLayoutInput *out) {
     touch_layout_apply(layout, active, x, y, ms, out);
@@ -92,12 +94,45 @@ static void test_hidden_touchpad_is_inactive(void) {
     assert(!out.touchpadContact && out.mouseDx == 0 && out.mouseDy == 0);
 }
 
+static void test_factory_default_shows_touchpad_next_to_right_stick(void) {
+    TouchLayout layout;
+    touch_layout_init_defaults(&layout);
+    const TouchLayoutControl *pad = &layout.templates[0][TOUCH_CONTROL_TOUCHPAD];
+    const TouchLayoutControl *stick = &layout.templates[0][TOUCH_CONTROL_RIGHT_STICK];
+    assert(pad->visible == 1);
+    assert((unsigned int)pad->x + pad->w == stick->x);
+    assert(pad->y == stick->y);
+}
+
+static void test_saved_template_is_unchanged_until_explicit_save(void) {
+    TouchLayout layout, loaded;
+    char path[96];
+    snprintf(path, sizeof(path), "/tmp/wawictrl-layout-%ld.txt", (long)getpid());
+    touch_layout_init_defaults(&layout);
+    assert(touch_layout_save_template(&layout, 0, "Default"));
+    const uint8_t savedMode = layout.templates[0][TOUCH_CONTROL_TOUCHPAD].mode;
+    layout.controls[TOUCH_CONTROL_TOUCHPAD].mode = (uint8_t)((savedMode + 1u) & 3u);
+    assert(touch_layout_save(&layout, path));
+    assert(layout.templates[0][TOUCH_CONTROL_TOUCHPAD].mode == savedMode);
+
+    touch_layout_init_defaults(&loaded);
+    assert(touch_layout_load(&loaded, path));
+    assert(loaded.controls[TOUCH_CONTROL_TOUCHPAD].mode != savedMode);
+    assert(loaded.templates[0][TOUCH_CONTROL_TOUCHPAD].mode == savedMode);
+
+    assert(touch_layout_save_template(&loaded, 0, "Default"));
+    assert(loaded.templates[0][TOUCH_CONTROL_TOUCHPAD].mode == loaded.controls[TOUCH_CONTROL_TOUCHPAD].mode);
+    (void)remove(path);
+}
+
 int main(void) {
     test_relative_drag();
     test_single_and_double_left_click();
     test_right_click_zone_and_independent_disable();
     test_left_click_can_be_disabled_without_disabling_right_click_or_motion();
     test_hidden_touchpad_is_inactive();
+    test_factory_default_shows_touchpad_next_to_right_stick();
+    test_saved_template_is_unchanged_until_explicit_save();
     puts("touch_layout: all tests passed");
     return 0;
 }

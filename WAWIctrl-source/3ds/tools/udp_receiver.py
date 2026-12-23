@@ -11,6 +11,7 @@ from typing import NamedTuple
 PACKET_V1 = struct.Struct(">4sBBHIhhHH")
 PACKET_V2 = struct.Struct(">4sBBHIhhHHhhBB")
 PACKET_V4 = struct.Struct(">4sBBHIhhHHhhBBBBhh")
+PACKET_V5 = struct.Struct(">4sBBHIhhHHhhBBBBhhhhB")
 ACK = struct.Struct(">4sBBH")
 PORT_DEFAULT = 4950
 
@@ -48,6 +49,10 @@ class DecodedPacket(NamedTuple):
     mouse_dy: int
     mouse_left_click: bool
     mouse_right_click: bool
+    new3ds_cstick_x: int = 0
+    new3ds_cstick_y: int = 0
+    new3ds_zl_pressed: bool = False
+    new3ds_zr_pressed: bool = False
 
 
 def encode_ack(sequence: int) -> bytes:
@@ -56,7 +61,9 @@ def encode_ack(sequence: int) -> bytes:
 
 
 def decode(data: bytes) -> DecodedPacket | None:
-    """Decode current 3DCP v4 and the released legacy v1/v2 packets."""
+    """Decode 3DCP v1/v2/v4/v5 datagrams."""
+    new3ds_cstick_x = new3ds_cstick_y = 0
+    new3ds_zl_pressed = new3ds_zr_pressed = False
     if len(data) == PACKET_V1.size:
         magic, version, flags, sequence, buttons, cx, cy, tx, ty = PACKET_V1.unpack(data)
         if magic != b"3DCP" or version != 1:
@@ -75,14 +82,21 @@ def decode(data: bytes) -> DecodedPacket | None:
         right_digital = bool(flags & (1 << 2))
         left_pressed = bool(flags & (1 << 3))
         right_pressed = bool(flags & (1 << 4))
-    elif len(data) == PACKET_V4.size:
+    elif len(data) in (PACKET_V4.size, PACKET_V5.size):
+        packet_struct = PACKET_V4 if len(data) == PACKET_V4.size else PACKET_V5
+        values = packet_struct.unpack(data)
         (
             magic, version, flags, sequence, buttons, cx, cy, tx, ty,
             right_x, right_y, left_trigger, right_trigger,
             source_flags, touchpad_flags, mouse_dx, mouse_dy,
-        ) = PACKET_V4.unpack(data[:PACKET_V4.size])
-        if magic != b"3DCP" or version != 4:
+        ) = values[:17]
+        expected_version = 4 if len(data) == PACKET_V4.size else 5
+        if magic != b"3DCP" or version != expected_version:
             return None
+        if version == 5:
+            new3ds_cstick_x, new3ds_cstick_y, new3ds_button_flags = values[17:20]
+            new3ds_zl_pressed = bool(new3ds_button_flags & 1)
+            new3ds_zr_pressed = bool(new3ds_button_flags & 2)
         left_digital = bool(flags & (1 << 1))
         right_digital = bool(flags & (1 << 2))
         left_pressed = bool(flags & (1 << 3))
@@ -122,6 +136,7 @@ def decode(data: bytes) -> DecodedPacket | None:
         right_pressed,
         new3ds_inputs_enabled, physical_enabled, touchscreen_enabled,
         touchpad_contact, mouse_dx, mouse_dy, mouse_left_click, mouse_right_click,
+        new3ds_cstick_x, new3ds_cstick_y, new3ds_zl_pressed, new3ds_zr_pressed,
     )
 
 
@@ -204,6 +219,11 @@ def main():
                         )
                     if decoded.new3ds_inputs_enabled:
                         current_line += " | NEW 3DS INPUTS"
+                    if decoded.protocol_version >= 5:
+                        current_line += (
+                            f" | C-STICK:{decoded.new3ds_cstick_x},{decoded.new3ds_cstick_y}"
+                            f" ZL:{int(decoded.new3ds_zl_pressed)} ZR:{int(decoded.new3ds_zr_pressed)}"
+                        )
             except socket.timeout:
                 if last_datagram and (now - last_datagram) > 1.0:
                     current_line = "SIN DATOS: no llegan paquetes (IP, Wi-Fi o firewall)"

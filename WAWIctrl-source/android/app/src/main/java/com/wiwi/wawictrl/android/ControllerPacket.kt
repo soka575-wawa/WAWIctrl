@@ -24,6 +24,10 @@ data class ControllerPacket(
     val physicalEnabled: Boolean = true,
     val touchscreenEnabled: Boolean = true,
     val new3dsInputsEnabled: Boolean = false,
+    val new3dsCStickX: Int = 0,
+    val new3dsCStickY: Int = 0,
+    val new3dsZlPressed: Boolean = false,
+    val new3dsZrPressed: Boolean = false,
     val touchpadContact: Boolean = false,
     val mouseDx: Int = 0,
     val mouseDy: Int = 0,
@@ -46,6 +50,10 @@ data class ControllerPacket(
             physicalEnabled == other.physicalEnabled &&
             touchscreenEnabled == other.touchscreenEnabled &&
             new3dsInputsEnabled == other.new3dsInputsEnabled &&
+            new3dsCStickX == other.new3dsCStickX &&
+            new3dsCStickY == other.new3dsCStickY &&
+            new3dsZlPressed == other.new3dsZlPressed &&
+            new3dsZrPressed == other.new3dsZrPressed &&
             touchpadContact == other.touchpadContact &&
             mouseDx == other.mouseDx && mouseDy == other.mouseDy &&
             mouseLeftClick == other.mouseLeftClick &&
@@ -59,6 +67,7 @@ data class ControllerPacket(
         const val SIZE_V1 = 20
         const val SIZE_V2 = 26
         const val SIZE_V4 = 32
+        const val SIZE_V5 = 37
 
         private val MAGIC = byteArrayOf(
             '3'.code.toByte(), 'D'.code.toByte(),
@@ -91,6 +100,7 @@ data class ControllerPacket(
                 2 -> SIZE_V2
                 3 -> return null
                 4 -> SIZE_V4
+                5 -> SIZE_V5
                 else -> return null
             }
             if (length != expectedLength) return null
@@ -116,12 +126,16 @@ data class ControllerPacket(
             var physicalEnabled = true
             var touchscreenEnabled = true
             var new3dsInputsEnabled = false
+            var new3dsCStickX = 0
+            var new3dsCStickY = 0
+            var new3dsZlPressed = false
+            var new3dsZrPressed = false
             var touchpadContact = false
             var mouseDx = 0
             var mouseDy = 0
             var mouseLeftClick = false
             var mouseRightClick = false
-            if (version == 4) {
+            if (version == 4 || version == 5) {
                 val sourceFlags = input.get().toInt() and 0xFF
                 val touchpadFlags = input.get().toInt() and 0xFF
                 physicalEnabled = (sourceFlags and SOURCE_PHYSICAL_ENABLED) != 0
@@ -132,6 +146,13 @@ data class ControllerPacket(
                 mouseRightClick = (touchpadFlags and TOUCHPAD_RIGHT_CLICK) != 0
                 mouseDx = input.short.toInt()
                 mouseDy = input.short.toInt()
+                if (version == 5) {
+                    new3dsCStickX = input.short.toInt()
+                    new3dsCStickY = input.short.toInt()
+                    val new3dsButtonFlags = input.get().toInt() and 0xFF
+                    new3dsZlPressed = (new3dsButtonFlags and 1) != 0
+                    new3dsZrPressed = (new3dsButtonFlags and 2) != 0
+                }
             }
             return ControllerPacket(
                 sequence = sequence,
@@ -153,6 +174,10 @@ data class ControllerPacket(
                 physicalEnabled = physicalEnabled,
                 touchscreenEnabled = touchscreenEnabled,
                 new3dsInputsEnabled = new3dsInputsEnabled,
+                new3dsCStickX = new3dsCStickX,
+                new3dsCStickY = new3dsCStickY,
+                new3dsZlPressed = new3dsZlPressed,
+                new3dsZrPressed = new3dsZrPressed,
                 touchpadContact = touchpadContact,
                 mouseDx = mouseDx,
                 mouseDy = mouseDy,

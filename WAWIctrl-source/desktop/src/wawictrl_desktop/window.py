@@ -75,6 +75,8 @@ TEXT = {
         "port_error": "Introduce un puerto entre 1024 y 65535.",
         "profile_slot": "Perfil", "connected_device": "Dispositivo",
         "buttons": "BOTONES", "triggers": "GATILLOS", "macros": "MACROS",
+        "new3ds_inputs": "ENTRADAS NEW 3DS", "new3ds_cstick": "C-STICK",
+        "new3ds_zl": "ZL", "new3ds_zr": "ZR", "new3ds_not_enabled": "NEW 3DS: NO ACTIVADO",
         "recent_events": "Eventos recientes", "open_folder": "Carpeta de ajustes",
         "copy": "Copiar", "system": "Sistema", "auto_start": "Iniciar recepción al abrir",
         "app_title": "WAWIctrl for PC",
@@ -166,6 +168,8 @@ TEXT = {
         "port_error": "Enter a port from 1024 to 65535.",
         "profile_slot": "Profile", "connected_device": "Device",
         "buttons": "BUTTONS", "triggers": "TRIGGERS", "macros": "MACROS",
+        "new3ds_inputs": "NEW 3DS INPUTS", "new3ds_cstick": "C-STICK",
+        "new3ds_zl": "ZL", "new3ds_zr": "ZR", "new3ds_not_enabled": "NEW 3DS: NOT ENABLED",
         "recent_events": "Recent events", "open_folder": "Settings folder",
         "copy": "Copy", "system": "System", "auto_start": "Start receiving on launch",
         "app_title": "WAWIctrl for PC",
@@ -471,6 +475,25 @@ class MainWindow(QMainWindow):
             self.input_tiles[name] = tile
         button_card.layout().addLayout(grid)
         layout.addWidget(button_card)
+
+        new3ds_card = card(tr(self.data["language"], "new3ds_inputs"))
+        new3ds_grid = QGridLayout()
+        self.new3ds_tiles: dict[str, QLabel] = {}
+        for index, key in enumerate(("ZL", "ZR")):
+            tile = QLabel(key)
+            tile.setObjectName("InputTile")
+            tile.setAlignment(Qt.AlignCenter)
+            tile.setMinimumHeight(42)
+            new3ds_grid.addWidget(tile, 0, index)
+            self.new3ds_tiles[key] = tile
+        new3ds_card.layout().addLayout(new3ds_grid)
+        self.new3ds_status = QLabel(tr(self.data["language"], "new3ds_not_enabled"))
+        self.new3ds_status.setObjectName("Muted")
+        new3ds_card.layout().addWidget(self.new3ds_status)
+        self.new3ds_cstick_value = QLabel("C-STICK · X: —     Y: —")
+        self.new3ds_cstick_value.setObjectName("AxisValue")
+        new3ds_card.layout().addWidget(self.new3ds_cstick_value)
+        layout.addWidget(new3ds_card)
 
         sticks = QGridLayout()
         self.circle_value = QLabel("X: 0     Y: 0")
@@ -1374,6 +1397,15 @@ class MainWindow(QMainWindow):
             f"{tr(self.data['language'], 'touching')} · X: {packet.touch_x}  Y: {packet.touch_y}"
             if packet.touching else tr(self.data["language"], "no_touch")
         )
+        self.new3ds_status.setText(
+            tr(self.data["language"], "new3ds_inputs") + " · ON"
+            if packet.new3ds_inputs_enabled else tr(self.data["language"], "new3ds_not_enabled")
+        )
+        self.new3ds_cstick_value.setText(
+            f"C-STICK · X: {packet.new3ds_cstick_x:4d}     Y: {packet.new3ds_cstick_y:4d}"
+            if packet.protocol_version >= 5 and packet.new3ds_inputs_enabled
+            else "C-STICK · X: —     Y: —"
+        )
 
     def _refresh_input_tiles(self) -> None:
         packet = self._latest_packet
@@ -1411,6 +1443,18 @@ class MainWindow(QMainWindow):
                        "START": 6, "SELECT": 7, "L3": 12, "R3": 13}.get(name)
                 pressed = packet.pressed(bit) if bit is not None else False
             palette = PALETTES[self.data["theme"]]
+            if pressed:
+                tile.setStyleSheet(
+                    f"QLabel#InputTile {{ background: {palette['active']}; color: {palette['background']}; "
+                    "border: 1px solid transparent; border-radius: 11px; font-weight: 900; }}"
+                )
+            else:
+                tile.setStyleSheet("")
+
+        for name, tile in getattr(self, "new3ds_tiles", {}).items():
+            pressed = False if packet is None or packet.protocol_version < 5 else (
+                packet.new3ds_zl_pressed if name == "ZL" else packet.new3ds_zr_pressed
+            )
             if pressed:
                 tile.setStyleSheet(
                     f"QLabel#InputTile {{ background: {palette['active']}; color: {palette['background']}; "
