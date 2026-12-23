@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import os
 import platform
+import sys
 import threading
 import time
-from collections import deque
+from collections import Counter, deque
+from datetime import datetime, timezone
 from typing import Any
 
 from . import __version__
-from .protocol import ControllerPacket
+from .protocol import BUTTON_NAMES, MACRO_NAMES, ControllerPacket
 
 
 class Diagnostics:
@@ -26,10 +28,17 @@ class Diagnostics:
         self.socket_binds = 0
         self.socket_reopens = 0
         self.socket_retries = 0
+        self.received_datagrams = 0
         self.valid_packets = 0
         self.invalid_packets = 0
+        self.invalid_packet_reasons: Counter[str] = Counter()
         self.stale_packets = 0
+        self.duplicate_sequences = 0
+        self.out_of_order_sequences = 0
         self.lost_packets = 0
+        self.sequence_progress_packets = 0
+        self._sequence_baseline: int | None = None
+        self.protocol_versions: Counter[int] = Counter()
         self.state_changes = 0
         self.keepalives = 0
         self.last_packet_at: float | None = None
@@ -81,6 +90,7 @@ class Diagnostics:
             self._intervals.clear()
             self._packet_times.clear()
             self._last_packet = None
+            self._sequence_baseline = None
             self._event(f"Inicio de receptor UDP en puerto {port}")
 
     def receiver_listening(self) -> None:
@@ -121,14 +131,26 @@ class Diagnostics:
             self.last_network_event = message[:180]
             self._event(f"Red: {message}")
 
+    def datagram_received(self) -> None:
+        with self._lock:
+            self.received_datagrams += 1
+
     def invalid_packet(self, reason: str) -> None:
         with self._lock:
             self.invalid_packets += 1
+            self.invalid_packet_reasons[reason[:80]] += 1
             self._event(f"Datagrama invalido: {reason}")
 
-    def stale_packet(self) -> None:
+    def stale_packet(self, sequence: int | None = None) -> None:
         with self._lock:
             self.stale_packets += 1
+            if sequence is not None and self._sequence_baseline is not None:
+                delta = (int(sequence) - self._sequence_baseline) & 0xFFFF
+                if delta == 0:
+                    self.duplicate_sequences += 1
+                elif delta >= 0x8000:
+                    self.out_of_order_sequences += 1
+            self._event("Paquete duplicado o fuera de orden")
 
     def accepted_packet(
         self, packet: ControllerPacket, now: float, gap: int, session_reset: bool = False
@@ -140,6 +162,8 @@ class Diagnostics:
                 self.average_interval_ms = 0.0
                 self.jitter_ms = 0.0
                 self._last_packet = None
+                self._sequence_baseline = packet.sequence
+                self.sequence_progress_packets += 1
                 self._packet_times.clear()
                 self._event("Nueva sesión de emisor; ventana de métricas reiniciada")
             if self.last_packet_at is not None:
@@ -150,6 +174,10 @@ class Diagnostics:
                     self.jitter_ms = sum(abs(value - self.average_interval_ms) for value in self._intervals) / len(self._intervals)
             self.last_packet_at = now
             self.last_sequence = packet.sequence
+            if not session_reset:
+                self.sequence_progress_packets += 1
+            self._sequence_baseline = packet.sequence
+            self.protocol_versions[packet.protocol_version] += 1
             self.valid_packets += 1
             self.lost_packets += gap
             if self._last_packet is None or not packet.same_state(self._last_packet):
@@ -179,9 +207,15 @@ class Diagnostics:
                 "ack_errors": self.ack_errors,
                 "connected": self.listening and age is not None and age <= 1.8,
                 "last_packet_age_ms": None if age is None else int(age * 1000),
+                "received_datagrams": self.received_datagrams,
                 "valid_packets": self.valid_packets,
                 "invalid_packets": self.invalid_packets,
+                "invalid_packet_reasons": dict(self.invalid_packet_reasons),
                 "stale_packets": self.stale_packets,
+                "duplicate_sequences": self.duplicate_sequences,
+                "out_of_order_sequences": self.out_of_order_sequences,
+                "sequence_progress_packets": self.sequence_progress_packets,
+                "protocol_versions": dict(self.protocol_versions),
                 "lost_packets": self.lost_packets,
                 "loss_percent": loss_percent,
                 "packets_per_second": len(self._packet_times),
@@ -209,12 +243,27 @@ class Diagnostics:
 
     def report(self) -> str:
         snap = self.snapshot()
-        loss = f"{snap['loss_percent']:.1f}%"
         packet = snap["last_controller_packet"]
+        denominator = snap["sequence_progress_packets"] + snap["lost_packets"]
+        estimated_loss = 100.0 * snap["lost_packets"] / denominator if denominator else 0.0
+        reason_text = ", ".join(
+            f"{name}={count}" for name, count in sorted(snap["invalid_packet_reasons"].items())
+        ) or "none"
+        protocol_text = ", ".join(
+            f"v{version}={snap['protocol_versions'].get(version, 0)}" for version in (1, 2, 4, 5)
+        )
+        pressed = (
+            [name for index, name in enumerate(BUTTON_NAMES) if packet.pressed(index)]
+            + [name for index, name in enumerate(MACRO_NAMES) if packet.macro_pressed(index)]
+            if packet else []
+        )
         rows = [
             "WAWIctrl Desktop diagnostics",
+            f"Report time UTC: {datetime.now(timezone.utc).isoformat(timespec='seconds')}",
             f"App version: {__version__}",
             f"Platform: {snap['platform']}",
+            f"Machine architecture: {platform.machine() or 'unknown'}",
+            f"Python runtime: {platform.python_implementation()} {platform.python_version()}",
             f"Process ID: {snap['process_id']}",
             f"Process uptime seconds: {snap['process_uptime_seconds']}",
             f"UDP receiver listening: {snap['listening']}",
@@ -223,13 +272,19 @@ class Diagnostics:
             f"ACK send errors: {snap['ack_errors']}",
             f"Connected (recent packet): {snap['connected']}",
             f"Last packet age ms: {snap['last_packet_age_ms'] if snap['last_packet_age_ms'] is not None else 'n/a'}",
+            f"UDP datagrams received: {snap['received_datagrams']}",
             f"Valid packets: {snap['valid_packets']}",
             f"Invalid packets: {snap['invalid_packets']}",
+            f"Invalid packet reasons: {reason_text}",
             f"Stale packets: {snap['stale_packets']}",
-            f"Estimated lost packets: {snap['lost_packets']} ({loss})",
-            f"Packets per second: {snap['packets_per_second']}",
-            f"Average interval ms: {snap['average_interval_ms']:.1f}",
-            f"Jitter ms: {snap['jitter_ms']:.1f}",
+            f"Duplicate sequences: {snap['duplicate_sequences']}",
+            f"Out-of-order sequences: {snap['out_of_order_sequences']}",
+            f"Estimated missing sequence numbers: {snap['lost_packets']} ({estimated_loss:.1f}%)",
+            "Note: loss is estimated from forward 16-bit sequence gaps, not measured at Wi-Fi/RF level.",
+            f"Protocol versions: {protocol_text}",
+            f"Packets per second (rolling 1s): {snap['packets_per_second']}",
+            f"Average interval ms (last {len(self._intervals)} samples): {snap['average_interval_ms']:.1f}",
+            f"Interval jitter ms (mean absolute deviation): {snap['jitter_ms']:.1f}",
             f"Last sequence: {snap['last_sequence'] if snap['last_sequence'] is not None else 'n/a'}",
             f"Controller state changes: {snap['state_changes']}",
             f"Keepalive packets: {snap['keepalives']}",
@@ -243,8 +298,9 @@ class Diagnostics:
             f"Output backend: {snap['backend_status']}",
             f"Last output error: {snap['last_backend_error'] or 'none'}",
             f"Last network event: {snap['last_network_event'] or 'none'}",
-            f"Protocol version: {packet.protocol_version if packet else 'n/a'}",
-            f"Controller buttons: {hex(packet.buttons) if packet else 'n/a'}",
+            f"Protocol version (last accepted): {packet.protocol_version if packet else 'n/a'}",
+            f"Pressed controls: {','.join(pressed) if pressed else ('none' if packet else 'n/a')}",
+            f"Controller buttons mask: {hex(packet.buttons) if packet else 'n/a'}",
             f"Circle Pad: {(packet.circle_x, packet.circle_y) if packet else 'n/a'}",
             f"Right stick: {(packet.right_stick_x, packet.right_stick_y) if packet else 'n/a'}",
             f"New 3DS inputs enabled: {packet.new3ds_inputs_enabled if packet else 'n/a'}",
@@ -255,7 +311,7 @@ class Diagnostics:
             f"L2/R2 digital modes: {(packet.left_trigger_digital, packet.right_trigger_digital) if packet else 'n/a'}",
             f"L2/R2 pressed: {(packet.left_trigger_pressed, packet.right_trigger_pressed) if packet else 'n/a'}",
             f"Touch active: {packet.touching if packet else 'n/a'}",
-            f"Touch coordinates: {(packet.touch_x, packet.touch_y) if packet and packet.touching else 'n/a'}",
+            f"Touch coordinates: {(packet.touch_x, packet.touch_y) if packet and packet.touching else 'inactive' if packet else 'n/a'}",
             f"Touchpad contact: {packet.touchpad_contact if packet else 'n/a'}",
             f"Mouse delta: {(packet.mouse_dx, packet.mouse_dy) if packet else 'n/a'}",
             f"Mouse left/right click: {(packet.mouse_left_click, packet.mouse_right_click) if packet else 'n/a'}",
