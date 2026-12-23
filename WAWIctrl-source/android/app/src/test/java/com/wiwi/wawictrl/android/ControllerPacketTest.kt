@@ -42,7 +42,7 @@ class ControllerPacketTest {
         val wrongMagic = validPacket().also { it[0] = 'X'.code.toByte() }
         assertNull(ControllerPacket.decode(wrongMagic, wrongMagic.size))
 
-        val wrongVersion = validPacket().also { it[4] = 5 }
+        val wrongVersion = validPacket().also { it[4] = 3 }
         assertNull(ControllerPacket.decode(wrongVersion, wrongVersion.size))
     }
 
@@ -170,15 +170,6 @@ class ControllerPacketTest {
         .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
         .put(1.toByte()).put(0.toByte()).putShort(0).putInt(0).putShort(0).putShort(0).putShort(0).putShort(0)
         .array()
-
-    private fun validV3Packet(): ByteArray = ByteBuffer.allocate(ControllerPacket.SIZE_V3)
-        .order(ByteOrder.BIG_ENDIAN)
-        .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
-        .put(3.toByte()).put(0.toByte()).putShort(0).putInt(0)
-        .putShort(0).putShort(0).putShort(0).putShort(0)
-        .putShort(0).putShort(0).put(0).put(0).put(0x0F.toByte()).put(0.toByte())
-        .putShort(0).putShort(0)
-        .putShort(0).putShort(0).putShort(0).putShort(0).putShort(0).putShort(0).array()
 
     private fun validV4Packet(): ByteArray = ByteBuffer.allocate(ControllerPacket.SIZE_V4)
         .order(ByteOrder.BIG_ENDIAN)

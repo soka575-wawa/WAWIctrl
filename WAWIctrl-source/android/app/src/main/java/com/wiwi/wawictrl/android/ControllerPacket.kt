@@ -3,7 +3,7 @@ package com.wiwi.wawictrl.android
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Decodes 3DCP v1/v2/v3/v4 datagrams. */
+/** Decodes 3DCP v1/v2/v4 datagrams. */
 data class ControllerPacket(
     val sequence: Int,
     val buttons: Long,
@@ -121,7 +121,7 @@ data class ControllerPacket(
             var mouseDy = 0
             var mouseLeftClick = false
             var mouseRightClick = false
-            if (version >= 3) {
+            if (version == 4) {
                 val sourceFlags = input.get().toInt() and 0xFF
                 val touchpadFlags = input.get().toInt() and 0xFF
                 physicalEnabled = (sourceFlags and SOURCE_PHYSICAL_ENABLED) != 0
@@ -132,7 +132,6 @@ data class ControllerPacket(
                 mouseRightClick = (touchpadFlags and TOUCHPAD_RIGHT_CLICK) != 0
                 mouseDx = input.short.toInt()
                 mouseDy = input.short.toInt()
-                // Legacy v3 has twelve additional bytes; intentionally ignore them.
             }
             return ControllerPacket(
                 sequence = sequence,
