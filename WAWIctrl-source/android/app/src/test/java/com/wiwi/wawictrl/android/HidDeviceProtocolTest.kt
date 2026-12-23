@@ -6,49 +6,54 @@ import org.junit.Test
 
 class HidDeviceProtocolTest {
     @Test
-    fun registrationCommandDeclaresTheExpandedAndroidGamepadUsages() {
-        val command = HidDeviceProtocol.registrationCommand()
+    fun registrationSeparatesGamepadAndStandardMotionSensorHub() {
+        val gamepad = HidDeviceProtocol.registrationCommand()
 
-        assertTrue(command.startsWith("""{"id":1,"command":"register"""))
-        assertTrue(command.contains("WAWIctrl Gamepad"))
-        assertTrue(command.contains("0x18d1"))
-        assertTrue(command.contains("0x3d01"))
-        assertTrue(command.contains("0x5,0x1"))
-        assertTrue(command.contains("0x9,0xe")) // L3
-        assertTrue(command.contains("0x9,0xf")) // R3
-        assertTrue(command.contains("0x9,0x32")) // Right stick X (Z)
-        assertTrue(command.contains("0x9,0x35")) // Right stick Y (Rz)
-        assertTrue(command.contains("0x5,0x2")) // Simulation Controls page
-        assertTrue(command.contains("0xa,0xc5,0x0")) // Left trigger
-        assertTrue(command.contains("0xa,0xc4,0x0")) // Right trigger
-        assertTrue(command.contains("0x9,0x33")) // Gyro X (Rx)
-        assertTrue(command.contains("0x9,0x34")) // Gyro Y (Ry)
-        assertTrue(command.contains("0x9,0x36")) // Gyro Z (Slider), not duplicated Z/Rz
-        assertTrue(command.contains("0x9,0x37")) // Accelerometer X (Dial)
-        assertTrue(command.contains("0x9,0x38")) // Accelerometer Y (Wheel)
-        assertTrue(command.contains("0x9,0x40")) // Accelerometer Z (Vx)
-        assertTrue(command.contains("0x95,0x6")) // Six motion axes
+        assertTrue(gamepad.startsWith("""{"id":1,"command":"register""""))
+        assertTrue(gamepad.contains("WAWIctrl Gamepad"))
+        assertTrue(gamepad.contains("0x18d1"))
+        assertTrue(gamepad.contains("0x3d01"))
+        assertTrue(gamepad.contains("0x5,0x1")) // Generic Desktop
+        assertTrue(gamepad.contains("0x9,0xe")) // L3
+        assertTrue(gamepad.contains("0x9,0xf")) // R3
+        assertTrue(gamepad.contains("0x9,0x32")) // Right stick X (Z)
+        assertTrue(gamepad.contains("0x9,0x35")) // Right stick Y (Rz)
+        assertTrue(gamepad.contains("0x5,0x2")) // Simulation Controls
+        assertTrue(gamepad.contains("0xa,0xc5,0x0")) // Left trigger
+        assertTrue(gamepad.contains("0xa,0xc4,0x0")) // Right trigger
+        assertEquals(false, gamepad.contains("0x9,0x33")) // Sensor axes are not disguised as gamepad axes.
+        assertEquals(HidDeviceProtocol.REPORT_SIZE, 9)
+
+        val sensors = HidDeviceProtocol.sensorRegistrationCommand()
+        assertTrue(sensors.contains("WAWIctrl Motion Sensors"))
+        assertTrue(sensors.contains("\"id\":3"))
+        assertTrue(sensors.contains("0x5,0x20,0x9,0x1,0xa1,0x1")) // Sensor Collection Application
+        assertTrue(sensors.contains("0x9,0x73")) // Accelerometer 3D
+        assertTrue(sensors.contains("0x9,0x76")) // Gyrometer 3D
+        assertTrue(sensors.contains("feature_reports"))
+        assertTrue(sensors.contains("[1,1,16,0,1,1,16,0]"))
+
         val mouse = HidDeviceProtocol.mouseRegistrationCommand()
         assertTrue(mouse.contains("WAWIctrl Mouse"))
         assertTrue(mouse.contains("\"id\":2"))
     }
 
     @Test
-    fun reportCommandSerializesExtendedReportsAsUnsignedValues() {
+    fun reportCommandRoutesEachHidReportAndSerializesUnsignedValues() {
+        val gamepadReport = byteArrayOf(0, -1, -128, 127, -2, 1, 2, 3, -1)
         assertEquals(
-            """{"id":1,"command":"report","report":[0,255,128,127,254,1,2,3,255,0,0,0,0,0,0,0,0,0,0,0,0]}""",
-            HidDeviceProtocol.reportCommand(ByteArray(21).also {
-                it[0] = 0; it[1] = -1; it[2] = -128; it[3] = 127; it[4] = -2
-                it[5] = 1; it[6] = 2; it[7] = 3; it[8] = -1
-            })
+            """{"id":1,"command":"report","report":[0,255,128,127,254,1,2,3,255]}""",
+            HidDeviceProtocol.reportCommand(gamepadReport)
         )
+        assertTrue(HidDeviceProtocol.reportCommand(ByteArray(12)).startsWith("""{"id":3,"command":"report""""))
+        assertTrue(HidDeviceProtocol.reportCommand(ByteArray(3)).startsWith("""{"id":2,"command":"report""""))
     }
 
     @Test
     fun reportCommandRejectsIncorrectReportLength() {
         try {
             HidDeviceProtocol.reportCommand(byteArrayOf(0, 8, 0, 0))
-            throw AssertionError("Expected a nine-byte report check.")
+            throw AssertionError("Expected an unsupported report size check.")
         } catch (expected: IllegalArgumentException) {
             assertEquals("Longitud de informe HID no reconocida: 4.", expected.message)
         }
