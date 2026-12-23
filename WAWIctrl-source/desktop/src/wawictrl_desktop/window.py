@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__
-from .backends import KeyboardBackend, create_gamepad_backend
+from .backends import KeyboardBackend, create_gamepad_backend, create_mouse_backend
 from .windows_driver import download_vigem_installer, launch_vigem_installer
 from .diagnostics import Diagnostics
 from .protocol import ControllerPacket
@@ -42,7 +42,8 @@ TEXT = {
         "not_received": "Ningún paquete recibido", "latest": "Último estado recibido",
         "circle": "CIRCLE PAD", "right_stick": "STICK DERECHO",
         "touch": "PANTALLA TÁCTIL · TELEMETRÍA",
-        "no_touch": "Sin contacto táctil", "active": "ACTIVO",
+        "no_touch": "Sin contacto táctil", "motion_sensors": "SENSORES DE MOVIMIENTO",
+        "motion_raw_note": "Valores HID sin convertir · ejes extendidos del mando", "active": "ACTIVO",
         "inactive": "INACTIVO", "profiles_title": "Perfiles por juego",
         "profile_desc": "Guarda o carga asignaciones de teclado, macros y ajustes de sticks.",
         "save": "GUARDAR", "load": "CARGAR", "empty": "Vacío",
@@ -133,7 +134,8 @@ TEXT = {
         "not_received": "No packet received", "latest": "Latest received state",
         "circle": "CIRCLE PAD", "right_stick": "RIGHT STICK",
         "touch": "TOUCHSCREEN · TELEMETRY",
-        "no_touch": "No touch active", "active": "ACTIVE",
+        "no_touch": "No touch active", "motion_sensors": "MOTION SENSORS",
+        "motion_raw_note": "Raw HID values · extended gamepad axes", "active": "ACTIVE",
         "inactive": "INACTIVE", "profiles_title": "Per-game profiles",
         "profile_desc": "Save or load keyboard mappings, macro shortcuts and stick tuning.",
         "save": "SAVE", "load": "LOAD", "empty": "Empty",
@@ -255,6 +257,7 @@ class MainWindow(QMainWindow):
             self.bridge.status.emit,
         )
         self._backend: Any = None
+        self._mouse_backend: Any = None
         self._backend_lock = threading.RLock()
         self._last_connected = False
         self._latest_packet: ControllerPacket | None = None
@@ -486,6 +489,15 @@ class MainWindow(QMainWindow):
         self.touch_value.setObjectName("AxisValue")
         self.touch_card = card(tr(self.data["language"], "touch"), self.touch_value)
         layout.addWidget(self.touch_card)
+        self.motion_value = QLabel("GYRO  X: 0  Y: 0  Z: 0\\nACCEL X: 0  Y: 0  Z: 0")
+        self.motion_value.setObjectName("AxisValue")
+        self.motion_value.setWordWrap(True)
+        self.motion_card = card(tr(self.data["language"], "motion_sensors"), self.motion_value)
+        self.motion_note = QLabel(tr(self.data["language"], "motion_raw_note"))
+        self.motion_note.setObjectName("Muted")
+        self.motion_note.setWordWrap(True)
+        self.motion_card.layout().addWidget(self.motion_note)
+        layout.addWidget(self.motion_card)
         foot = QLabel(tr(self.data["language"], "about"))
         foot.setObjectName("Muted")
         foot.setWordWrap(True)
@@ -1143,53 +1155,49 @@ class MainWindow(QMainWindow):
 
     def _refresh_backend(self, force: bool = False) -> None:
         with self._backend_lock:
-            old = self._backend
+            old, old_mouse = self._backend, self._mouse_backend
             self._backend = None
-            if old is not None:
-                try:
-                    old.close()
-                except Exception as error:
-                    self.diagnostics.backend_error(f"Error al liberar backend: {error}")
+            self._mouse_backend = None
+            for previous in (old, old_mouse):
+                if previous is not None:
+                    try: previous.close()
+                    except Exception as error: self.diagnostics.backend_error(f"Error al liberar backend: {error}")
             if not (force or self.receiver.running):
                 self.diagnostics.set_backend_status("Backend seleccionado; se inicializa al iniciar recepción")
                 return
             try:
                 if self.data["mode"] == "gamepad":
-                    self._backend = create_gamepad_backend(
-                        self.data["deadzone"], self.data["sensitivity"],
-                        self.data["right_deadzone"], self.data["right_sensitivity"]
-                    )
+                    self._backend = create_gamepad_backend(self.data["deadzone"], self.data["sensitivity"], self.data["right_deadzone"], self.data["right_sensitivity"])
                 else:
-                    self._backend = KeyboardBackend(
-                        self.data["keyboard_mapping"], self.data["macro_mapping"]
-                    )
-                label = "Xbox 360 virtual (ViGEmBus)" if self.data["mode"] == "gamepad" and __import__("sys").platform == "win32" else (
-                    "uinput virtual gamepad" if self.data["mode"] == "gamepad" else "Virtual keyboard"
-                )
+                    self._backend = KeyboardBackend(self.data["keyboard_mapping"], self.data["macro_mapping"])
+                try: self._mouse_backend = create_mouse_backend()
+                except Exception as error:
+                    self._mouse_backend = None
+                    self.diagnostics.backend_error(f"Ratón virtual no disponible: {error}")
+                if self.data["mode"] == "gamepad":
+                    label = "DualShock 4 virtual + ratón" if sys.platform == "win32" else "uinput gamepad + ratón"
+                else: label = "Teclado virtual + ratón"
                 self.diagnostics.set_backend_status(f"{label} · listo")
                 self.diagnostics.event(f"Backend inicializado: {label}")
             except Exception as error:
                 self._backend = None
                 self.diagnostics.backend_error(str(error))
-
     def _process_packet(self, packet: ControllerPacket) -> None:
         with self._backend_lock:
             backend = self._backend
             if backend is not None:
-                if self.data["mode"] == "gamepad":
-                    backend.apply(packet)
-                else:
-                    backend.apply(packet, self.data["deadzone"], self.data["sensitivity"])
+                if self.data["mode"] == "gamepad": backend.apply(packet)
+                else: backend.apply(packet, self.data["deadzone"], self.data["sensitivity"])
+            if self._mouse_backend is not None:
+                try: self._mouse_backend.apply(packet)
+                except Exception as error: self.diagnostics.backend_error(f"Error de ratón virtual: {error}")
         self.bridge.packet.emit(packet)
-
     def _neutralize_backend(self) -> None:
         with self._backend_lock:
-            if self._backend is not None:
-                try:
-                    self._backend.release_all()
-                except Exception as error:
-                    self.diagnostics.backend_error(str(error))
-
+            for backend in (self._backend, self._mouse_backend):
+                if backend is not None:
+                    try: backend.release_all()
+                    except Exception as error: self.diagnostics.backend_error(str(error))
     def _selected_bind_address(self) -> str:
         return str(self.interface_combo.currentData() or "0.0.0.0")
 
@@ -1344,6 +1352,11 @@ class MainWindow(QMainWindow):
         self.touch_value.setText(
             f"{tr(self.data['language'], 'touching')} · X: {packet.touch_x}  Y: {packet.touch_y}"
             if packet.touching else tr(self.data["language"], "no_touch")
+        )        gyro_state = "ON" if packet.gyro_active else "OFF"
+        accel_state = "ON" if packet.accel_active else "OFF"
+        self.motion_value.setText(
+            f"GYRO  X: {packet.gyro_x:6d}  Y: {packet.gyro_y:6d}  Z: {packet.gyro_z:6d}  [{gyro_state}]\\n"
+            f"ACCEL X: {packet.accel_x:6d}  Y: {packet.accel_y:6d}  Z: {packet.accel_z:6d}  [{accel_state}]"
         )
 
     def _refresh_input_tiles(self) -> None:
@@ -1496,6 +1509,9 @@ class MainWindow(QMainWindow):
                 if self._backend is not None:
                     self._backend.close()
                     self._backend = None
+                if self._mouse_backend is not None:
+                    self._mouse_backend.close()
+                    self._mouse_backend = None
         except Exception as error:
             self.diagnostics.backend_error(str(error))
         event.accept()
