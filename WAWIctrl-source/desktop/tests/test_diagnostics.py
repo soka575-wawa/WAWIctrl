@@ -29,7 +29,7 @@ class ReceiverDiagnosticsTests(unittest.TestCase):
             ),
             now + 0.02, gap=0,
         )
-        self.assertEqual(20.0, diagnostics.snapshot()["average_interval_ms"])
+        self.assertAlmostEqual(20.0, diagnostics.snapshot()["average_interval_ms"], places=6)
 
         diagnostics.receiver_started(4950)
         snapshot = diagnostics.snapshot()
