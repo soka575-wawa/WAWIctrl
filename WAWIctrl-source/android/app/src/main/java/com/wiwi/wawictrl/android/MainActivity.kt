@@ -1449,7 +1449,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             ControlMode.GAMEPAD -> {
                 sendHidReport(HidReportEncoder.encode(packet))
                 // Motion uses a separate standard HID Sensor Hub device.
-                sendHidReport(HidReportEncoder.encodeSensors(packet), deduplicate = false)
+                HidReportEncoder.encodeSensors(packet).forEach { sensorReport ->
+                    sendHidReport(sensorReport, deduplicate = false)
+                }
             }
             ControlMode.KEYBOARD -> KeyboardInputBridge.dispatch(packet)
         }
@@ -1817,10 +1819,10 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
         Thread({
             try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-            try { remote?.sendReport(HidReportEncoder.neutralSensors()) } catch (_: Exception) {}
+            try { HidReportEncoder.neutralSensors().forEach { remote?.sendReport(it) } } catch (_: Exception) {}
             try { remote?.stopDevice() } catch (_: Exception) {}
             try { remoteProcess?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-            try { remoteProcess?.sendReport(HidReportEncoder.neutralSensors()) } catch (_: Exception) {}
+            try { HidReportEncoder.neutralSensors().forEach { remoteProcess?.sendReport(it) } } catch (_: Exception) {}
             try { remoteProcess?.stopDevice() } catch (_: Exception) {}
             try {
                 if (Shizuku.pingBinder() && hadUserServiceBinding) {
@@ -1851,10 +1853,10 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         hidBound = false
 
         try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-        try { remote?.sendReport(HidReportEncoder.neutralSensors()) } catch (_: Exception) {}
+        try { HidReportEncoder.neutralSensors().forEach { remote?.sendReport(it) } } catch (_: Exception) {}
         try { remote?.stopDevice() } catch (_: Exception) {}
         try { remoteProcess?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-        try { remoteProcess?.sendReport(HidReportEncoder.neutralSensors()) } catch (_: Exception) {}
+        try { HidReportEncoder.neutralSensors().forEach { remoteProcess?.sendReport(it) } } catch (_: Exception) {}
         try { remoteProcess?.stopDevice() } catch (_: Exception) {}
         try {
             if (Shizuku.pingBinder() && hadUserServiceBinding) {
@@ -2203,7 +2205,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         lastMouseButtons = 0
         if (controlMode == ControlMode.GAMEPAD) {
             sendHidReport(HidReportEncoder.neutral())
-            sendHidReport(HidReportEncoder.neutralSensors(), deduplicate = false)
+            HidReportEncoder.neutralSensors().forEach { sensorReport ->
+                sendHidReport(sensorReport, deduplicate = false)
+            }
             sendHidReport(byteArrayOf(0, 0, 0), deduplicate = false)
         }
         KeyboardInputBridge.releaseAll()
