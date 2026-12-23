@@ -5,8 +5,9 @@ package com.wiwi.wawictrl.android
  * must register exactly the same descriptor and send exactly the same reports.
  */
 internal object HidDeviceProtocol {
-    const val REPORT_SIZE = 21
+    const val REPORT_SIZE = 9
     const val MOUSE_REPORT_SIZE = 3
+    const val SENSOR_REPORT_SIZE = 12
 
     private val descriptor = intArrayOf(
         0x05, 0x01,       // Usage Page (Generic Desktop)
@@ -76,17 +77,6 @@ internal object HidDeviceProtocol {
         0x75, 0x08,             // Report Size (8)
         0x95, 0x02,             // Report Count (2 triggers)
         0x81, 0x02,             // Input (Data, Variable, Absolute)
-        // Six unique signed 16-bit axes for gyro and accelerometer samples.
-        0x05, 0x01,       // Return to Generic Desktop usage page.
-        // X/Y/Z and Rz are already used by the sticks; use Rx/Ry,
-        // Slider, Dial, Wheel and Vx for the sensor extension.
-        0x09, 0x33, 0x09, 0x34, 0x09, 0x36,
-        0x09, 0x37, 0x09, 0x38, 0x09, 0x40,
-        0x16, 0x00, 0x80,       // Logical Minimum (-32768)
-        0x26, 0xFF, 0x7F,       // Logical Maximum (32767)
-        0x75, 0x10,             // Report Size (16)
-        0x95, 0x06,             // Report Count (6)
-        0x81, 0x02,             // Input (Data, Variable, Absolute)
         0xC0                    // End Collection
     )
 
@@ -111,10 +101,42 @@ internal object HidDeviceProtocol {
         return """{"id":2,"command":"register","name":"WAWIctrl Mouse","vid":0x18d1,"pid":0x3d02,"bus":"bluetooth","descriptor":[$descriptorJson]}"""
     }
 
+
+    /*
+     * Standard HID Sensor Usage Page (0x20). Each Physical collection is
+     * independently recognized as a 3D accelerometer or gyrometer.
+     */
+    private val sensorDescriptor = intArrayOf(
+        0x05, 0x20, 0x09, 0x73, 0xA1, 0x00, // Motion: Accelerometer 3D
+        0x05, 0x20,
+        0x16, 0x00, 0x80,                   // Logical Minimum (-32768)
+        0x26, 0xFF, 0x7F,                   // Logical Maximum (32767)
+        0x75, 0x10, 0x95, 0x01,             // 16-bit data fields
+        0x0A, 0x53, 0x04, 0x81, 0x02,       // Acceleration Axis X
+        0x0A, 0x54, 0x04, 0x81, 0x02,       // Acceleration Axis Y
+        0x0A, 0x55, 0x04, 0x81, 0x02,       // Acceleration Axis Z
+        0xC0,
+        0x05, 0x20, 0x09, 0x76, 0xA1, 0x00, // Motion: Gyrometer 3D
+        0x05, 0x20,
+        0x16, 0x00, 0x80,
+        0x26, 0xFF, 0x7F,
+        0x75, 0x10, 0x95, 0x01,
+        0x0A, 0x57, 0x04, 0x81, 0x02,       // Angular Velocity X
+        0x0A, 0x58, 0x04, 0x81, 0x02,       // Angular Velocity Y
+        0x0A, 0x59, 0x04, 0x81, 0x02,       // Angular Velocity Z
+        0xC0
+    )
+
+    fun sensorRegistrationCommand(): String {
+        val descriptorJson = sensorDescriptor.joinToString(",") { "0x${it.toString(16)}" }
+        return """{"id":3,"command":"register","name":"WAWIctrl Motion Sensors","vid":0x18d1,"pid":0x3d03,"bus":"bluetooth","descriptor":[${descriptorJson}]}"""
+    }
+
     fun reportCommand(report: ByteArray): String {
         val deviceId = when (report.size) {
             REPORT_SIZE -> 1
             MOUSE_REPORT_SIZE -> 2
+            SENSOR_REPORT_SIZE -> 3
             else -> throw IllegalArgumentException("Longitud de informe HID no reconocida: ${report.size}.")
         }
         val values = report.joinToString(",") { (it.toInt() and 0xFF).toString() }
