@@ -27,6 +27,7 @@ object HidReportEncoder {
         val buttons = input.buttonMask and BUTTON_MASK
         val hat = input.hat.takeIf { it in 0..8 } ?: 8
         val report = ByteBuffer.allocate(HidDeviceProtocol.REPORT_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+        report.put(1) // Gamepad report ID.
         report.put(byteArrayOf(
             buttons.toByte(),
             (buttons ushr 8).toByte(),
@@ -42,24 +43,37 @@ object HidReportEncoder {
     }
 
     /**
-     * Standard HID Sensor Hub input report: accelerometer XYZ, then gyrometer
-     * XYZ. Values are signed 16-bit little-endian and each sensor has its own
-     * Physical collection in HidDeviceProtocol.sensorDescriptor.
+     * Standard HID Sensor Hub reports. Each sensor has its own report ID and
+     * Physical collection. Payload: report ID, Ready state, Data Updated event,
+     * then three signed 16-bit little-endian axes.
      */
-    fun encodeSensors(packet: ControllerPacket): ByteArray {
-        val report = ByteBuffer.allocate(HidDeviceProtocol.SENSOR_REPORT_SIZE)
-            .order(ByteOrder.LITTLE_ENDIAN)
+    fun encodeSensors(packet: ControllerPacket): List<ByteArray> {
         val accel = if (packet.accelActive) {
             intArrayOf(packet.accelX, packet.accelY, packet.accelZ)
         } else intArrayOf(0, 0, 0)
         val gyro = if (packet.gyroActive) {
             intArrayOf(packet.gyroX, packet.gyroY, packet.gyroZ)
         } else intArrayOf(0, 0, 0)
-        (accel + gyro).forEach { report.putShort(it.coerceIn(-32768, 32767).toShort()) }
-        return report.array()
+        return listOf(
+            encodeSensorReport(reportId = 1, values = accel),
+            encodeSensorReport(reportId = 2, values = gyro)
+        )
     }
 
-    fun neutralSensors(): ByteArray = ByteArray(HidDeviceProtocol.SENSOR_REPORT_SIZE)
+    fun neutralSensors(): List<ByteArray> = listOf(
+        encodeSensorReport(reportId = 1, values = intArrayOf(0, 0, 0)),
+        encodeSensorReport(reportId = 2, values = intArrayOf(0, 0, 0))
+    )
+
+    private fun encodeSensorReport(reportId: Int, values: IntArray): ByteArray {
+        val report = ByteBuffer.allocate(HidDeviceProtocol.SENSOR_REPORT_SIZE)
+            .order(ByteOrder.LITTLE_ENDIAN)
+        report.put(reportId.toByte())
+        report.put(1) // HID Sensor State: Ready.
+        report.put(3) // HID Sensor Event: Data Updated.
+        values.forEach { report.putShort(it.coerceIn(-32768, 32767).toShort()) }
+        return report.array()
+    }
 
     fun neutral(): ByteArray = encodeState(ControllerInputState())
 
