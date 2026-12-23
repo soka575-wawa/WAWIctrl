@@ -8,6 +8,9 @@ import udp_receiver
 
 
 class UdpReceiverTests(unittest.TestCase):
+    def test_v3_packet_struct_is_exactly_44_bytes(self):
+        self.assertEqual(44, udp_receiver.PACKET_V3.size)
+
     def test_decodes_valid_legacy_v1_packet(self):
         packet = udp_receiver.PACKET_V1.pack(
             b"3DCP", 1, 1, 0x1234, 0x0000000F, -156, 156, 400, 240

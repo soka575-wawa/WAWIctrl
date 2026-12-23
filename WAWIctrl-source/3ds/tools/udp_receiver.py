@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 PACKET_V1 = struct.Struct(">4sBBHIhhHH")
 PACKET_V2 = struct.Struct(">4sBBHIhhHHhhBB")
-PACKET_V3 = struct.Struct(">4sBBHIhhHHhhBBBBhhhhhhhh")
+PACKET_V3 = struct.Struct(">4sBBHIhhHHhhBBhhhhhhhh")
 ACK = struct.Struct(">4sBBH")
 PORT_DEFAULT = 4950
 
