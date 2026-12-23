@@ -58,7 +58,6 @@ data class ControllerPacket(
         const val SIZE = 20
         const val SIZE_V1 = 20
         const val SIZE_V2 = 26
-        const val SIZE_V3 = 44
         const val SIZE_V4 = 32
 
         private val MAGIC = byteArrayOf(
@@ -90,7 +89,7 @@ data class ControllerPacket(
             val expectedLength = when (version) {
                 1 -> SIZE_V1
                 2 -> SIZE_V2
-                3 -> SIZE_V3
+                3 -> return null
                 4 -> SIZE_V4
                 else -> return null
             }

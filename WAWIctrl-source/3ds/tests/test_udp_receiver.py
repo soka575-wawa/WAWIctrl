@@ -8,9 +8,8 @@ import udp_receiver
 
 
 class UdpReceiverTests(unittest.TestCase):
-    def test_v4_packet_struct_is_32_bytes_and_legacy_v3_is_44_bytes(self):
+    def test_v4_packet_struct_is_exactly_32_bytes(self):
         self.assertEqual(32, udp_receiver.PACKET_V4.size)
-        self.assertEqual(44, udp_receiver.PACKET_V3_LEGACY_SIZE)
 
     def test_decodes_valid_legacy_v1_packet(self):
         packet = udp_receiver.PACKET_V1.pack(
@@ -83,26 +82,12 @@ class UdpReceiverTests(unittest.TestCase):
         self.assertTrue(decoded.mouse_right_click)
         self.assertEqual((-11, 22), (decoded.mouse_dx, decoded.mouse_dy))
 
-    def test_legacy_v3_packet_is_accepted_and_obsolete_tail_ignored(self):
-        base = udp_receiver.PACKET_V2.pack(
-            b"3DCP", 2, 0x1F, 5, 0x1234, -20, 35, 100, 200, -50, 60, 123, 234
-        )
-        packet = (
-            base[:4] + bytes((3,)) + base[5:26] + bytes((0x0F, 0x07))
-            + struct.pack(">hh", -11, 22) + bytes(12)
-        )
-        decoded = udp_receiver.decode(packet)
-        self.assertIsNotNone(decoded)
-        self.assertEqual(3, decoded.protocol_version)
-        self.assertFalse(decoded.new3ds_inputs_enabled)
-        self.assertEqual((-11, 22), (decoded.mouse_dx, decoded.mouse_dy))
-
-    def test_rejects_v3_wrong_size_and_version(self):
+    def test_rejects_v4_wrong_size_and_version(self):
         base = udp_receiver.PACKET_V2.pack(b"3DCP", 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-        packet = base[:4] + bytes((3,)) + base[5:26] + bytes((0x0C, 0)) + bytes(16)
-        self.assertEqual(44, len(packet))
+        packet = base[:4] + bytes((4,)) + base[5:26] + bytes((0x1C, 0)) + bytes(4)
+        self.assertEqual(32, len(packet))
         self.assertIsNone(udp_receiver.decode(packet[:-1]))
-        self.assertIsNone(udp_receiver.decode(packet[:4] + bytes((4,)) + packet[5:]))
+        self.assertIsNone(udp_receiver.decode(packet[:4] + bytes((3,)) + packet[5:]))
 
     def test_rejects_wrong_size_magic_and_version(self):
         v1 = udp_receiver.PACKET_V1.pack(b"3DCP", 1, 0, 1, 0, 0, 0, 0, 0)

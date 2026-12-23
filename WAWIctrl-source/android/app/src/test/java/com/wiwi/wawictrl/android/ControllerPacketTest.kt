@@ -119,18 +119,6 @@ class ControllerPacketTest {
     }
 
     @Test
-    fun legacyV3PacketIsAcceptedAndItsObsoleteTailIsIgnored() {
-        val bytes = validV3Packet()
-        val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))
-        assertEquals(3, packet.protocolVersion)
-        assertEquals(true, packet.physicalEnabled)
-        assertEquals(true, packet.touchscreenEnabled)
-        assertEquals(false, packet.new3dsInputsEnabled)
-        assertEquals(0, packet.mouseDx)
-        assertEquals(0, packet.mouseDy)
-    }
-
-    @Test
     fun v4SourceFlagsCanDisableEachInputSource() {
         val bytes = validV4Packet().also { it[26] = 0 }
         val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))

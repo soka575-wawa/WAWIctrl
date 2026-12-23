@@ -8,10 +8,9 @@ All multi-byte integers are big-endian. The Nintendo 3DS sender transmits the cu
 |---|---:|---|
 | v1 | 20 bytes | Original buttons, Circle Pad and touchscreen coordinates |
 | v2 | 26 bytes | Adds right-stick axes and analog/digital L2/R2 |
-| v3 | 44 bytes | Legacy extension; receivers accept it but ignore its final 12 bytes |
 | v4 | 32 bytes | Current format; source flags and relative touchpad data, with no motion-sensor payload |
 
-Receivers continue to accept v1 and v2. They also accept legacy v3 datagrams for compatibility. New senders emit v4 only.
+Receivers continue to accept the released v1 and v2 formats. The experimental v3 format is not supported; senders emit v4.
 
 ## 3DCP v4 layout
 

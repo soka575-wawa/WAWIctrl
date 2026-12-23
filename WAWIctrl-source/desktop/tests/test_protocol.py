@@ -95,17 +95,9 @@ class ProtocolTests(unittest.TestCase):
         self.assertFalse(packet.touchscreen_enabled)
         self.assertFalse(packet.new3ds_inputs_enabled)
 
-    def test_v3_legacy_datagram_is_accepted_and_old_tail_ignored(self):
-        base = make_v2()
-        legacy = base[:4] + bytes([3]) + base[5:26] + bytes(18)
-        packet = decode_packet(legacy)
-        self.assertIsNotNone(packet)
-        self.assertEqual(packet.protocol_version, 3)
-        self.assertFalse(packet.new3ds_inputs_enabled)
-
     def test_rejects_bad_magic_version_and_size(self):
         self.assertIsNone(decode_packet(b"BAD!" + bytes(22)))
-        self.assertIsNone(decode_packet(b"3DCP" + bytes([5]) + bytes(30)))
+        self.assertIsNone(decode_packet(b"3DCP" + bytes([3]) + bytes(30)))
         self.assertIsNone(decode_packet(make_v1()[:-1]))
         self.assertIsNone(decode_packet(make_v2() + b"\x00"))
 

@@ -9,7 +9,6 @@ PACKET_MAGIC = b"3DCP"
 ACK_MAGIC = b"3DCA"
 V1_SIZE = 20
 V2_SIZE = 26
-V3_SIZE = 44  # Legacy v3 datagrams; their obsolete trailing bytes are ignored.
 V4_SIZE = 32
 ACK_SIZE = 8
 DEFAULT_PORT = 4950
@@ -97,13 +96,13 @@ class ControllerPacket:
 
 
 def decode_packet(data: bytes | bytearray | memoryview) -> Optional[ControllerPacket]:
-    """Decode exactly one 3DCP v1/v2/v3/v4 datagram; return None for invalid input."""
+    """Decode exactly one 3DCP v1/v2/v4 datagram; return None for invalid input."""
     view = memoryview(data)
     if len(view) < 5 or bytes(view[:4]) != PACKET_MAGIC:
         return None
 
     version = int(view[4])
-    expected = V1_SIZE if version == 1 else V2_SIZE if version == 2 else V3_SIZE if version == 3 else V4_SIZE if version == 4 else -1
+    expected = V1_SIZE if version == 1 else V2_SIZE if version == 2 else V4_SIZE if version == 4 else -1
     if len(view) != expected:
         return None
 

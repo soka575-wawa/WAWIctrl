@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Diagnostic UDP receiver for WAWIctrl for 3DS (3DCP v1, v2, v3 and v4)."""
+"""Diagnostic UDP receiver for WAWIctrl for 3DS (3DCP v1, v2 and v4)."""
 
 import argparse
 import socket
@@ -10,7 +10,6 @@ from typing import NamedTuple
 
 PACKET_V1 = struct.Struct(">4sBBHIhhHH")
 PACKET_V2 = struct.Struct(">4sBBHIhhHHhhBB")
-PACKET_V3_LEGACY_SIZE = 44
 PACKET_V4 = struct.Struct(">4sBBHIhhHHhhBBBBhh")
 ACK = struct.Struct(">4sBBH")
 PORT_DEFAULT = 4950
@@ -57,7 +56,7 @@ def encode_ack(sequence: int) -> bytes:
 
 
 def decode(data: bytes) -> DecodedPacket | None:
-    """Decode 3DCP v1/v2/v4 and accept v3 with its obsolete tail ignored."""
+    """Decode current 3DCP v4 and the released legacy v1/v2 packets."""
     if len(data) == PACKET_V1.size:
         magic, version, flags, sequence, buttons, cx, cy, tx, ty = PACKET_V1.unpack(data)
         if magic != b"3DCP" or version != 1:
@@ -76,14 +75,13 @@ def decode(data: bytes) -> DecodedPacket | None:
         right_digital = bool(flags & (1 << 2))
         left_pressed = bool(flags & (1 << 3))
         right_pressed = bool(flags & (1 << 4))
-    elif len(data) in (PACKET_V3_LEGACY_SIZE, PACKET_V4.size):
+    elif len(data) == PACKET_V4.size:
         (
             magic, version, flags, sequence, buttons, cx, cy, tx, ty,
             right_x, right_y, left_trigger, right_trigger,
             source_flags, touchpad_flags, mouse_dx, mouse_dy,
         ) = PACKET_V4.unpack(data[:PACKET_V4.size])
-        expected_version = 3 if len(data) == PACKET_V3_LEGACY_SIZE else 4
-        if magic != b"3DCP" or version != expected_version:
+        if magic != b"3DCP" or version != 4:
             return None
         left_digital = bool(flags & (1 << 1))
         right_digital = bool(flags & (1 << 2))
