@@ -365,6 +365,11 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
     private val indicators = linkedMapOf<String, TextView>()
     private var lastSentHidReport: ByteArray? = null
+    @Volatile private var lastMouseButtons = 0
+    private val mouseReleaseTask = Runnable {
+        lastMouseButtons = 0
+        if (hidActive) sendHidReport(byteArrayOf(0, 0, 0), deduplicate = false)
+    }
     @Volatile private var packetCount = 0L
     private var invalidCount = 0L
     private var staleCount = 0L
@@ -1530,6 +1535,36 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         }
     }
 
+    private fun sendTouchpadMouse(packet: ControllerPacket) {
+        if (!hidActive) return
+
+        var dx = packet.mouseDx
+        var dy = packet.mouseDy
+        val moved = dx != 0 || dy != 0
+        while (dx != 0 || dy != 0) {
+            val stepX = dx.coerceIn(-127, 127)
+            val stepY = dy.coerceIn(-127, 127)
+            sendHidReport(byteArrayOf(0, stepX.toByte(), stepY.toByte()), deduplicate = false)
+            dx -= stepX
+            dy -= stepY
+        }
+        if (moved) {
+            lastMouseButtons = 0
+            mainHandler.removeCallbacks(mouseReleaseTask)
+        }
+
+        val buttons = (if (packet.mouseLeftClick) 1 else 0) or
+            (if (packet.mouseRightClick) 2 else 0)
+        if (buttons != 0) {
+            mainHandler.removeCallbacks(mouseReleaseTask)
+            if (lastMouseButtons != 0) {
+                sendHidReport(byteArrayOf(0, 0, 0), deduplicate = false)
+            }
+            lastMouseButtons = buttons
+            sendHidReport(byteArrayOf(buttons.toByte(), 0, 0), deduplicate = false)
+            mainHandler.postDelayed(mouseReleaseTask, 45L)
+        }
+    }
     @Synchronized
     private fun resetHidReportDeduplication() {
         lastSentHidReport = null
@@ -2087,8 +2122,11 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private fun releaseAllControls() {
         // This can be called by UdpReceiver's worker thread: clear only thread-safe state here.
         VirtualControlsState.reset()
+        mainHandler.removeCallbacks(mouseReleaseTask)
+        lastMouseButtons = 0
         if (controlMode == ControlMode.GAMEPAD) {
             sendHidReport(HidReportEncoder.neutral())
+            sendHidReport(byteArrayOf(0, 0, 0), deduplicate = false)
         }
         KeyboardInputBridge.releaseAll()
     }
