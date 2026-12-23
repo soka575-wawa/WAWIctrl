@@ -31,85 +31,81 @@ def _digital_trigger(packet: ControllerPacket, left: bool) -> int:
 
 
 class WindowsGamepadBackend:
-    """Xbox 360/XInput virtual pad using vgamepad and the ViGEmBus driver."""
+    """DualShock 4 virtual controller exposing its extended motion report."""
 
     def __init__(self, deadzone: int = 8, sensitivity: int = 100, right_deadzone: int = 8, right_sensitivity: int = 100) -> None:
         try:
             import vgamepad as vg
         except ImportError as error:
-            raise RuntimeError("Falta vgamepad. Instala las dependencias Windows de WAWIctrl Desktop.") from error
-
+            raise RuntimeError("Falta vgamepad 0.2 o posterior para el mando DS4 virtual.") from error
         self.vg = vg
         try:
-            self.pad = vg.VX360Gamepad()
+            self.pad = vg.VDS4Gamepad()
         except Exception as error:
-            raise RuntimeError(
-                "No se pudo crear el mando virtual. Comprueba que ViGEmBus esté instalado y operativo. "
-                f"Detalle: {error}"
-            ) from error
-        self.deadzone = deadzone
-        self.sensitivity = sensitivity
-        self.right_deadzone = right_deadzone
-        self.right_sensitivity = right_sensitivity
+            raise RuntimeError("No se pudo crear el mando DS4 virtual. Comprueba ViGEmBus. Detalle: " + str(error)) from error
+        self.deadzone, self.sensitivity = deadzone, sensitivity
+        self.right_deadzone, self.right_sensitivity = right_deadzone, right_sensitivity
         self._buttons = {
-            0: vg.XUSB_BUTTON.XUSB_GAMEPAD_A,
-            1: vg.XUSB_BUTTON.XUSB_GAMEPAD_B,
-            2: vg.XUSB_BUTTON.XUSB_GAMEPAD_X,
-            3: vg.XUSB_BUTTON.XUSB_GAMEPAD_Y,
-            4: vg.XUSB_BUTTON.XUSB_GAMEPAD_LEFT_SHOULDER,
-            5: vg.XUSB_BUTTON.XUSB_GAMEPAD_RIGHT_SHOULDER,
-            6: vg.XUSB_BUTTON.XUSB_GAMEPAD_START,
-            7: vg.XUSB_BUTTON.XUSB_GAMEPAD_BACK,
-            8: vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_UP,
-            9: vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_DOWN,
-            10: vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_LEFT,
-            11: vg.XUSB_BUTTON.XUSB_GAMEPAD_DPAD_RIGHT,
-            12: vg.XUSB_BUTTON.XUSB_GAMEPAD_LEFT_THUMB,
-            13: vg.XUSB_BUTTON.XUSB_GAMEPAD_RIGHT_THUMB,
-            18: vg.XUSB_BUTTON.XUSB_GAMEPAD_GUIDE,
+            0: vg.DS4_BUTTONS.DS4_BUTTON_CROSS, 1: vg.DS4_BUTTONS.DS4_BUTTON_CIRCLE,
+            2: vg.DS4_BUTTONS.DS4_BUTTON_SQUARE, 3: vg.DS4_BUTTONS.DS4_BUTTON_TRIANGLE,
+            4: vg.DS4_BUTTONS.DS4_BUTTON_SHOULDER_LEFT, 5: vg.DS4_BUTTONS.DS4_BUTTON_SHOULDER_RIGHT,
+            6: vg.DS4_BUTTONS.DS4_BUTTON_OPTIONS, 7: vg.DS4_BUTTONS.DS4_BUTTON_SHARE,
+            12: vg.DS4_BUTTONS.DS4_BUTTON_THUMB_LEFT, 13: vg.DS4_BUTTONS.DS4_BUTTON_THUMB_RIGHT,
         }
         self._pressed: set[int] = set()
+        self._guide_pressed = False
         self._closed = False
-        self.pad.reset()
-        self.pad.update()
+        self.pad.reset(); self.pad.update()
+
+    def _dpad_direction(self, packet: ControllerPacket):
+        up, down = packet.pressed(8), packet.pressed(9)
+        left, right = packet.pressed(10), packet.pressed(11)
+        if up and right: name = "DS4_BUTTON_DPAD_NORTHEAST"
+        elif up and left: name = "DS4_BUTTON_DPAD_NORTHWEST"
+        elif down and right: name = "DS4_BUTTON_DPAD_SOUTHEAST"
+        elif down and left: name = "DS4_BUTTON_DPAD_SOUTHWEST"
+        elif up: name = "DS4_BUTTON_DPAD_NORTH"
+        elif down: name = "DS4_BUTTON_DPAD_SOUTH"
+        elif left: name = "DS4_BUTTON_DPAD_WEST"
+        elif right: name = "DS4_BUTTON_DPAD_EAST"
+        else: name = "DS4_BUTTON_DPAD_NONE"
+        return getattr(self.vg.DS4_DPAD_DIRECTIONS, name)
 
     def apply(self, packet: ControllerPacket) -> None:
-        if self._closed:
-            return
+        if self._closed: return
         pressed = {bit for bit in self._buttons if packet.pressed(bit)}
         for bit, button in self._buttons.items():
-            if bit in pressed and bit not in self._pressed:
-                self.pad.press_button(button=button)
-            elif bit not in pressed and bit in self._pressed:
-                self.pad.release_button(button=button)
+            if bit in pressed and bit not in self._pressed: self.pad.press_button(button=button)
+            elif bit not in pressed and bit in self._pressed: self.pad.release_button(button=button)
         self._pressed = pressed
-
-        # XInput reports positive Y as up. The 3DS protocol already uses
-        # positive Y for up, so do not apply Linux ABS_Y's sign conversion here.
-        self.pad.left_joystick_float(
-            x_value_float=normalize_axis(packet.circle_x, self.deadzone, self.sensitivity),
-            y_value_float=normalize_axis(packet.circle_y, self.deadzone, self.sensitivity),
-        )
-        self.pad.right_joystick_float(
-            x_value_float=normalize_axis(packet.right_stick_x, self.right_deadzone, self.right_sensitivity),
-            y_value_float=normalize_axis(packet.right_stick_y, self.right_deadzone, self.right_sensitivity),
-        )
+        guide = packet.pressed(18)
+        special = self.vg.DS4_SPECIAL_BUTTONS.DS4_SPECIAL_BUTTON_PS
+        if guide and not self._guide_pressed: self.pad.press_special_button(special_button=special)
+        elif not guide and self._guide_pressed: self.pad.release_special_button(special_button=special)
+        self._guide_pressed = guide
+        self.pad.directional_pad(direction=self._dpad_direction(packet))
+        self.pad.left_joystick_float(x_value_float=normalize_axis(packet.circle_x, self.deadzone, self.sensitivity),
+                                     y_value_float=-normalize_axis(packet.circle_y, self.deadzone, self.sensitivity))
+        self.pad.right_joystick_float(x_value_float=normalize_axis(packet.right_stick_x, self.right_deadzone, self.right_sensitivity),
+                                      y_value_float=-normalize_axis(packet.right_stick_y, self.right_deadzone, self.right_sensitivity))
         self.pad.left_trigger(value=_digital_trigger(packet, left=True))
         self.pad.right_trigger(value=_digital_trigger(packet, left=False))
+        self.pad.gyroscope(x_value=packet.gyro_x if packet.gyro_active else 0,
+                          y_value=packet.gyro_y if packet.gyro_active else 0,
+                          z_value=packet.gyro_z if packet.gyro_active else 0)
+        self.pad.accelerometer(x_value=packet.accel_x if packet.accel_active else 0,
+                               y_value=packet.accel_y if packet.accel_active else 0,
+                               z_value=packet.accel_z if packet.accel_active else 0)
         self.pad.update()
 
     def release_all(self) -> None:
-        if self._closed:
-            return
-        self.pad.reset()
-        self.pad.update()
-        self._pressed.clear()
+        if self._closed: return
+        self.pad.reset(); self.pad.update()
+        self._pressed.clear(); self._guide_pressed = False
 
     def close(self) -> None:
         if not self._closed:
-            self.release_all()
-            self._closed = True
-
+            self.release_all(); self._closed = True
 
 class LinuxGamepadBackend:
     """Xbox-style evdev gamepad exposed through /dev/uinput."""
