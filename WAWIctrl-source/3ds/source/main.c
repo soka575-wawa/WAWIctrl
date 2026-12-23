@@ -1854,8 +1854,8 @@ static void draw_status(const char *targetIp, int targetPort,
         print_ui_wrapped(48, statusMessage);
     }
 
-    /* Clear rows left over when sections above are removed or messages shrink. */
-    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+    /* Clear leftover cells with the same fill as the status panel. */
+    ui_set_text_style(UI_MUTED, UI_PANEL);
     while (drawingUiRow <= previousTopRows) {
         print_ui_line(48, "");
     }

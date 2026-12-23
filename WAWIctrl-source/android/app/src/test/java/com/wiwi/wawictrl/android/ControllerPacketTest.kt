@@ -124,15 +124,41 @@ class ControllerPacketTest {
             .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
             .put(5.toByte()).put(0x1F.toByte()).putShort(10.toShort()).putInt(0)
             .putShort(0).putShort(0).putShort(0).putShort(0)
-            .putShort(12.toShort()).putShort((-14).toShort()).put(0).put(0)
+            .putShort((-31).toShort()).putShort(42.toShort()).put(0).put(0)
             .put(0x1C.toByte()).put(0.toByte()).putShort(0).putShort(0)
             .putShort((-31).toShort()).putShort(42.toShort()).put(3.toByte()).array()
         val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))
         assertEquals(5, packet.protocolVersion)
         assertEquals(-31, packet.new3dsCStickX)
         assertEquals(42, packet.new3dsCStickY)
+        assertEquals(-31, packet.rightStickX)
+        assertEquals(42, packet.rightStickY)
         assertEquals(true, packet.new3dsZlPressed)
         assertEquals(true, packet.new3dsZrPressed)
+    }
+
+    @Test
+    fun inputUiRefreshGateNeverDropsShortButtonOrNew3dsTransitions() {
+        val gate = ControllerPacketUiRefreshGate(periodicRefreshMs = 50L)
+        val neutral = ControllerPacket(
+            sequence = 1, buttons = 0, circleX = 0, circleY = 0,
+            touching = false, touchX = 0, touchY = 0, protocolVersion = 5,
+            new3dsInputsEnabled = true
+        )
+        assertEquals(true, gate.shouldRefresh(neutral, 100L))
+
+        val pressed = neutral.copy(sequence = 2, new3dsZlPressed = true)
+        assertEquals(true, gate.shouldRefresh(pressed, 105L))
+        val released = neutral.copy(sequence = 3)
+        assertEquals(true, gate.shouldRefresh(released, 112L))
+
+        val cStickMoved = neutral.copy(
+            sequence = 4, rightStickX = -31, rightStickY = 42,
+            new3dsCStickX = -31, new3dsCStickY = 42
+        )
+        assertEquals(true, gate.shouldRefresh(cStickMoved, 118L))
+        assertEquals(false, gate.shouldRefresh(cStickMoved.copy(sequence = 5), 130L))
+        assertEquals(true, gate.shouldRefresh(cStickMoved.copy(sequence = 6), 170L))
     }
 
     @Test

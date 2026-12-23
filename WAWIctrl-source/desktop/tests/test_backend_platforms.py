@@ -82,6 +82,13 @@ class WindowsGamepadBackendTests(unittest.TestCase):
                 self.assertEqual(backend.pad.right_trigger_value, 255)
                 self.assertIn(buttons.DS4_BUTTON_CROSS, backend.pad.pressed)
                 self.assertIn(1, backend.pad.special_pressed)
+                backend.apply(make_packet(
+                    protocol_version=5, right_stick_x=-31, right_stick_y=42,
+                    new3ds_inputs_enabled=True, new3ds_cstick_x=-31, new3ds_cstick_y=42,
+                    new3ds_zl_pressed=True,
+                ))
+                self.assertAlmostEqual(-31 / 156, backend.pad.right_stick["x_value_float"])
+                self.assertAlmostEqual(-42 / 156, backend.pad.right_stick["y_value_float"])
             finally:
                 backend.close()
 
@@ -101,6 +108,13 @@ class LinuxGamepadBackendTests(unittest.TestCase):
                 self.assertEqual(backend.pad.right_trigger_value, 255)
                 self.assertIn(buttons.DS4_BUTTON_CROSS, backend.pad.pressed)
                 self.assertIn(1, backend.pad.special_pressed)
+                backend.apply(make_packet(
+                    protocol_version=5, right_stick_x=-31, right_stick_y=42,
+                    new3ds_inputs_enabled=True, new3ds_cstick_x=-31, new3ds_cstick_y=42,
+                    new3ds_zr_pressed=True,
+                ))
+                self.assertAlmostEqual(-31 / 156, backend.pad.right_stick["x_value_float"])
+                self.assertAlmostEqual(-42 / 156, backend.pad.right_stick["y_value_float"])
             finally:
                 backend.close()
 

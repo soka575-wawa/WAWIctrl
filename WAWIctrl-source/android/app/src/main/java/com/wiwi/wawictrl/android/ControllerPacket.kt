@@ -187,3 +187,27 @@ data class ControllerPacket(
         }
     }
 }
+
+/** Refreshes packet-driven UI immediately on input transitions and periodically for keepalives. */
+internal class ControllerPacketUiRefreshGate(
+    private val periodicRefreshMs: Long = 50L
+) {
+    private var lastPacket: ControllerPacket? = null
+    private var lastRefreshAtMs: Long = Long.MIN_VALUE
+
+    fun shouldRefresh(packet: ControllerPacket, nowMs: Long): Boolean {
+        val stateChanged = lastPacket?.hasSameControllerState(packet) != true
+        val periodicRefreshDue = lastRefreshAtMs == Long.MIN_VALUE ||
+            nowMs - lastRefreshAtMs >= periodicRefreshMs
+        if (!stateChanged && !periodicRefreshDue) return false
+
+        lastPacket = packet
+        lastRefreshAtMs = nowMs
+        return true
+    }
+
+    fun reset() {
+        lastPacket = null
+        lastRefreshAtMs = Long.MIN_VALUE
+    }
+}

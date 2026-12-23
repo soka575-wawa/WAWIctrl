@@ -49,11 +49,12 @@ def make_v4(sequence=7, *, source_flags=0x1C, touchpad_flags=0x07,
 
 def make_v5(sequence=8, *, cstick_x=-31, cstick_y=42, new3ds_buttons=0x03):
     base = make_v4(sequence=sequence)
+    cstick_x_bytes = cstick_x.to_bytes(2, "big", signed=True)
+    cstick_y_bytes = cstick_y.to_bytes(2, "big", signed=True)
     return (
-        base[:4] + bytes([5]) + base[5:]
-        + cstick_x.to_bytes(2, "big", signed=True)
-        + cstick_y.to_bytes(2, "big", signed=True)
-        + bytes([new3ds_buttons])
+        base[:4] + bytes([5]) + base[5:20]
+        + cstick_x_bytes + cstick_y_bytes + base[24:32]
+        + cstick_x_bytes + cstick_y_bytes + bytes([new3ds_buttons])
     )
 
 
@@ -104,6 +105,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertIsNotNone(packet)
         self.assertEqual(5, packet.protocol_version)
         self.assertEqual((-31, 42), (packet.new3ds_cstick_x, packet.new3ds_cstick_y))
+        self.assertEqual((-31, 42), (packet.right_stick_x, packet.right_stick_y))
         self.assertTrue(packet.new3ds_zl_pressed)
         self.assertTrue(packet.new3ds_zr_pressed)
 

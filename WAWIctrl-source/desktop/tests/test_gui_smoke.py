@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from wawictrl_desktop.settings import PALETTES, defaults
 from wawictrl_desktop import window as window_module
+from wawictrl_desktop.protocol import ControllerPacket
 
 
 class _MemorySettingsStore:
@@ -64,6 +65,36 @@ class GuiSmokeTests(unittest.TestCase):
 
                 view._save_tuning_settings()
                 self.assertEqual(view.store.save_count, 1)
+            finally:
+                view.close()
+                self.app.processEvents()
+
+    def test_new3ds_monitor_and_right_stick_show_physical_cstick_state(self):
+        with patch.object(window_module, "SettingsStore", _MemorySettingsStore):
+            view = window_module.MainWindow()
+            try:
+                packet = ControllerPacket(
+                    sequence=1, buttons=0, circle_x=0, circle_y=0,
+                    touching=False, touch_x=0, touch_y=0, protocol_version=5,
+                    right_stick_x=-31, right_stick_y=42,
+                    new3ds_inputs_enabled=True, new3ds_cstick_x=-31, new3ds_cstick_y=42,
+                    new3ds_zl_pressed=True, new3ds_zr_pressed=False,
+                )
+                view._display_packet(packet)
+                self.assertEqual("X:  -31     Y:   42", view.right_value.text())
+                self.assertEqual("C-STICK · X:  -31     Y:   42", view.new3ds_cstick_value.text())
+                self.assertNotEqual("", view.new3ds_tiles["ZL"].styleSheet())
+                self.assertEqual("", view.new3ds_tiles["ZR"].styleSheet())
+
+                released = ControllerPacket(
+                    sequence=2, buttons=0, circle_x=0, circle_y=0,
+                    touching=False, touch_x=0, touch_y=0, protocol_version=5,
+                    right_stick_x=0, right_stick_y=0,
+                    new3ds_inputs_enabled=True, new3ds_zl_pressed=False, new3ds_zr_pressed=False,
+                )
+                view._display_packet(released)
+                self.assertEqual("", view.new3ds_tiles["ZL"].styleSheet())
+                self.assertEqual("X:    0     Y:    0", view.right_value.text())
             finally:
                 view.close()
                 self.app.processEvents()

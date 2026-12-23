@@ -52,6 +52,31 @@ class HidReportEncoderTest {
     }
 
     @Test
+    fun new3dsCStickUsesTheStandardRightStickHidAxes() {
+        val packet = packet(0L).copy(
+            protocolVersion = 5,
+            rightStickX = -31,
+            rightStickY = 42,
+            new3dsInputsEnabled = true,
+            new3dsCStickX = -31,
+            new3dsCStickY = 42,
+            new3dsZlPressed = true,
+            new3dsZrPressed = false
+        )
+        val report = HidReportEncoder.encode(
+            packet,
+            ControllerTuningStore.Settings(
+                deadzonePercent = 0,
+                sensitivityPercent = 100,
+                rightDeadzonePercent = 0,
+                rightSensitivityPercent = 100
+            )
+        )
+        assertEquals(-25, report[6].toInt())
+        assertEquals(-34, report[7].toInt())
+    }
+
+    @Test
     fun mapsL3AndR3ToTheSecondButtonByte() {
         val report = HidReportEncoder.encodeExtended(
             packet(0L),

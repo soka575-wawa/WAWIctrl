@@ -1145,6 +1145,7 @@ class MainWindow(QMainWindow):
         self.data["theme"] = english_names.get(chosen, chosen)
         self.store.save()
         self._apply_theme()
+        self._refresh_input_tiles()
 
     def _autostart_changed(self, enabled: bool) -> None:
         self.data["autostart"] = bool(enabled)

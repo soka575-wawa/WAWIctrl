@@ -370,6 +370,8 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private lateinit var touchPanelView: TouchPanelView
 
     private val indicators = linkedMapOf<String, TextView>()
+    private val indicatorPressedStates = mutableMapOf<String, Boolean>()
+    private val inputUiRefreshGate = ControllerPacketUiRefreshGate()
     private var lastSentHidReport: ByteArray? = null
     private var lastSentMouseReport: ByteArray? = null
     @Volatile private var lastMouseButtons = 0
@@ -382,7 +384,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private var staleCount = 0L
     @Volatile private var lastPacketAt = 0L
     @Volatile private var lastInterPacketIntervalMs = 0L
-    private var lastUiPacketRefreshAt = 0L
     private var rateBaselineAt = 0L
     private var rateBaselineCount = 0L
     @Volatile private var listening = false
@@ -631,6 +632,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
     private fun buildScreen() {
         indicators.clear()
+        indicatorPressedStates.clear()
         window.decorView.setBackgroundColor(bgColor)
 
         val scroll = ScrollView(this).apply {
@@ -1404,7 +1406,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         listening = true
         lastPacketAt = 0L
         lastInterPacketIntervalMs = 0L
-        lastUiPacketRefreshAt = 0L
+        inputUiRefreshGate.reset()
         rateBaselineAt = android.os.SystemClock.elapsedRealtime()
         rateBaselineCount = packetCount
         setStatus("INICIANDO UDP $udpPort…", muted = true)
@@ -1428,22 +1430,19 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         if (lastPacketAt > 0L) lastInterPacketIntervalMs = (now - lastPacketAt).coerceAtLeast(0L)
         lastPacketAt = now
         packetCount++
-        when (controlMode) {
-            ControlMode.GAMEPAD -> {
-                sendHidReport(HidReportEncoder.encode(packet))
-
-            }
-            ControlMode.KEYBOARD -> KeyboardInputBridge.dispatch(packet)
-        }
-        sendTouchpadMouse(packet)
-        // Keep forwarding every packet while limiting UI redraws to 20 Hz.
-        if (now - lastUiPacketRefreshAt >= 50L) {
-            lastUiPacketRefreshAt = now
+        // Publica el estado visible antes de una posible escritura lenta por Shizuku/HID.
+        // Cada transicion (incluidas pulsaciones de un solo frame) actualiza Inputs de inmediato.
+        if (inputUiRefreshGate.shouldRefresh(packet, now)) {
             runOnUiThread {
                 if (!listening) return@runOnUiThread
                 showPacket(source, packet)
             }
         }
+        when (controlMode) {
+            ControlMode.GAMEPAD -> sendHidReport(HidReportEncoder.encode(packet))
+            ControlMode.KEYBOARD -> KeyboardInputBridge.dispatch(packet)
+        }
+        sendTouchpadMouse(packet)
     }
 
     override fun onInvalidPacket(source: String, length: Int) {
@@ -1495,9 +1494,12 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
         fun paint(key: String, pressed: Boolean, caption: String = key) {
             val view = indicators[key] ?: return
-            view.text = caption
-            view.background = rounded(if (pressed) activeColor else cardColor, 13)
-            view.setTextColor(if (pressed) Color.rgb(7, 25, 20) else mutedColor)
+            if (view.text.toString() != caption) view.text = caption
+            if (indicatorPressedStates[key] != pressed) {
+                view.background = rounded(if (pressed) activeColor else cardColor, 13)
+                view.setTextColor(if (pressed) Color.rgb(7, 25, 20) else mutedColor)
+                indicatorPressedStates[key] = pressed
+            }
         }
 
         val names = listOf("A", "B", "X", "Y", "L", "R", "START", "SELECT", "↑", "↓", "←", "→")
@@ -1515,9 +1517,10 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                 "C-STICK · X: ${packet.new3dsCStickX}     Y: ${packet.new3dsCStickY}"
             else -> tr("NEW 3DS: DATOS NO DISPONIBLES")
         }
-        new3dsCStickView.setTextColor(
-            if (packet.new3dsInputsEnabled) Color.WHITE else mutedColor
-        )
+        val cStickColor = if (packet.new3dsInputsEnabled) Color.WHITE else mutedColor
+        if (new3dsCStickView.currentTextColor != cStickColor) {
+            new3dsCStickView.setTextColor(cStickColor)
+        }
 
         for (index in 0..3) {
             val active = (packet.buttons and (1L shl (14 + index))) != 0L
@@ -1551,18 +1554,22 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         paint("R2", r2Active, r2Label)
 
         circlePadView.setAxes(packet.circleX, packet.circleY)
-        axisView.text = "X: ${packet.circleX}     Y: ${packet.circleY}"
+        val circleAxesText = "X: ${packet.circleX}     Y: ${packet.circleY}"
+        if (axisView.text.toString() != circleAxesText) axisView.text = circleAxesText
 
         rightStickView.setAxes(packet.rightStickX, packet.rightStickY)
-        rightStickAxisView.text =
-            "X: ${packet.rightStickX}     Y: ${packet.rightStickY}"
+        val rightAxesText = "X: ${packet.rightStickX}     Y: ${packet.rightStickY}"
+        if (rightStickAxisView.text.toString() != rightAxesText) {
+            rightStickAxisView.text = rightAxesText
+        }
 
         touchPanelView.setTouch(packet.touching, packet.touchX, packet.touchY)
-        touchValueView.text = tr(if (packet.touching) {
+        val touchText = tr(if (packet.touching) {
             "TOCANDO · X: ${packet.touchX}   Y: ${packet.touchY}"
         } else {
             "Sin tocar"
         })
+        if (touchValueView.text.toString() != touchText) touchValueView.text = touchText
     }
 
     private fun sendTouchpadMouse(packet: ControllerPacket) {
