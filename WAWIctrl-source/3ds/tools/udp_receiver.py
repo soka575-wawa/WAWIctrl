@@ -204,7 +204,8 @@ def main():
                         current_line += (
                             f" | RS:{decoded.right_stick_x:4d},{decoded.right_stick_y:4d}"
                             f" L2:{left} R2:{right}"
-                        )                    if decoded.protocol_version == 3:
+                        )
+                    if decoded.protocol_version == 3:
                         current_line += (
                             f" | GYR:{decoded.gyro_x},{decoded.gyro_y},{decoded.gyro_z}"
                             f" ACC:{decoded.accel_x},{decoded.accel_y},{decoded.accel_z}"
