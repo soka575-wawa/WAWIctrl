@@ -225,7 +225,7 @@ internal class ShizukuRemoteProcessHidController {
         hidProcess = null
 
         try {
-            writer?.close() // EOF asks hid to unregister the virtual device.
+            if (writer != null) synchronized(writer) { writer.close() } // EOF asks hid to unregister the virtual device.
         } catch (_: Exception) {
         }
         try {
