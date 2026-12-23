@@ -1649,6 +1649,51 @@ static void draw_battery_indicator(bool forceRedraw) {
     lastBatteryDrawnPercent = batteryPercent;
 }
 
+static void draw_gamepad_help(void) {
+    const bool redrawTopBase = topUiNeedsRedraw;
+    if (topUiNeedsRedraw) {
+        ui_draw_top_base();
+        memset(topUiCache, 0, sizeof(topUiCache));
+        memset(topUiCacheStyle, 0, sizeof(topUiCacheStyle));
+        topUiNeedsRedraw = false;
+        lastBatteryDrawnPercent = -2;
+    }
+
+    consoleSelect(&topConsole);
+    drawingBottomUi = false;
+    drawingUiRow = 1;
+    ui_set_text_style(UI_ACCENT, UI_PANEL_ALT);
+    print_ui_line(48, "WAWICTRL - GUIA DEL MANDO");
+    ui_set_text_style(UI_MUTED, UI_PANEL_ALT);
+    print_ui_line(48, "AYUDA DEL EDITOR TACTIL");
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(48, "ICONOS DEL EDITOR");
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
+    print_ui_line(48, "Pantalla | Restaurar | Plantillas | Remap");
+    print_ui_line(48, "Modo editar/mover | Volver");
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(48, "MODO EDITAR Y MODO MOVER");
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+    print_ui_line(48, "EDITAR: toca un control para abrir su panel.");
+    print_ui_line(48, "Ajusta ancho/alto, elimina o configura HOLD.");
+    print_ui_line(48, "MOVER: arrastra un control. Tocar no lo edita.");
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(48, "PLANTILLAS Y REMAP");
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
+    print_ui_line(48, "Plantillas 1-2 son de fabrica; 3-4 son tuyas.");
+    print_ui_line(48, "Guardar a la izquierda; cargar a la derecha.");
+    print_ui_line(48, "Remap asigna cada boton fisico a otra entrada.");
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(48, "GATILLOS Y MACROS");
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+    print_ui_line(48, "HOLD alterna mantener/liberar al tocar un boton.");
+    print_ui_line(48, "L2/R2 ANALOG: presion gradual; DIGITAL: si/no.");
+    print_ui_line(48, "M1-M4: configura sus combinaciones en el editor.");
+    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+    print_ui_line(48, "Tutorial completo: Ajustes > Tutorial.");
+    draw_battery_indicator(redrawTopBase);
+}
+
 static void draw_status(const char *localIp, const char *targetIp, int targetPort,
                         uint32_t buttons, int16_t circleX, int16_t circleY,
                         bool touchActive, uint16_t touchX, uint16_t touchY,
@@ -3219,9 +3264,10 @@ int main(int argc, char **argv) {
                 if (touch_on_full_width_row(&pressedTouch, TOUCH_ROW_TUTORIAL, 4)) {
                     tutorialMode = true;
                     tutorialPage = 0;
-                    statusMessage[0] = '\\0';
+                    statusMessage[0] = '\0';
                 }
                 forceUiRefresh = true;
+            }
         }
 
         if (layoutEditorMode && !layoutEditorDetail && layoutEditorDragActive) {
@@ -3423,9 +3469,13 @@ int main(int argc, char **argv) {
         }
         if (regularUiRefresh || stickUiRefresh) {
             if (!topScreenOff && regularUiRefresh) {
-                draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
-                            (int16_t)circle.dy, touchActive, touchX, touchY,
-                            lastError, connectionStatus, statusMessage);
+                if (controllerMode && !tutorialMode) {
+                    draw_gamepad_help();
+                } else {
+                    draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
+                                (int16_t)circle.dy, touchActive, touchX, touchY,
+                                lastError, connectionStatus, statusMessage);
+                }
             }
             bool bottomWasDrawn = false;
             if (!bottomScreenOff && bottomUiNeedsRedraw && regularUiRefresh) {
