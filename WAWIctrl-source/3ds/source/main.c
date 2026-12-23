@@ -2016,6 +2016,8 @@ static void draw_tutorial_page(void) {
                           : UI_TEXT("SIGUIENTE", "NEXT"));
 }
 
+static void draw_input_sources_menu(void);
+
 static void draw_bottom_controls(const char *statusMessage) {
     ui_draw_bottom_base();
     memset(bottomUiCache, 0, sizeof(bottomUiCache));
