@@ -127,6 +127,25 @@ class FakeXboxPad:
 
 
 class LinuxMouseBackendTests(unittest.TestCase):
+    def test_touchpad_sensitivity_scales_motion_and_carries_fractional_deltas(self):
+        ec = fake_ecodes()
+        fake_evdev = types.SimpleNamespace(UInput=FakeUInput, ecodes=ec)
+        with patch.dict(sys.modules, {"evdev": fake_evdev}), patch("wawictrl_desktop.backends.sys.platform", "linux"):
+            backend = DesktopMouseBackend(sensitivity=50)
+            try:
+                backend.apply(packet(protocol_version=3, mouse_dx=1, mouse_dy=-1))
+                self.assertEqual([], FakeUInput.instance.writes)
+                backend.apply(packet(protocol_version=3, mouse_dx=1, mouse_dy=-1))
+                self.assertIn((ec.EV_REL, ec.REL_X, 1), FakeUInput.instance.writes)
+                self.assertIn((ec.EV_REL, ec.REL_Y, -1), FakeUInput.instance.writes)
+
+                backend.set_sensitivity(200)
+                backend.apply(packet(protocol_version=3, mouse_dx=2, mouse_dy=-3))
+                self.assertIn((ec.EV_REL, ec.REL_X, 4), FakeUInput.instance.writes)
+                self.assertIn((ec.EV_REL, ec.REL_Y, -6), FakeUInput.instance.writes)
+            finally:
+                backend.close()
+
     def test_relative_motion_and_left_right_clicks(self):
         ec = fake_ecodes()
         fake_evdev = types.SimpleNamespace(UInput=FakeUInput, ecodes=ec)
