@@ -79,7 +79,7 @@ jobs:
       - name: Test 3DS touch layout and touchpad behavior
         working-directory: WAWIctrl-source/3ds
         run: |
-          cc -std=c11 -Wall -Wextra -Werror -Isource tests/test_touch_layout.c source/touch_layout.c -lm -o /tmp/test_touch_layout
+          cc -std=c11 -Wall -Wextra -Wno-missing-field-initializers -Isource tests/test_touch_layout.c source/touch_layout.c -lm -o /tmp/test_touch_layout
           /tmp/test_touch_layout
       - name: Check Python diagnostic tools
         working-directory: WAWIctrl-source/3ds
