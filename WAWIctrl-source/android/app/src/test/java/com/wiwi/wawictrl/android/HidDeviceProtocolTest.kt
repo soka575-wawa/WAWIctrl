@@ -31,7 +31,7 @@ class HidDeviceProtocolTest {
         assertTrue(sensors.contains("0x9,0x73")) // Accelerometer 3D
         assertTrue(sensors.contains("0x9,0x76")) // Gyrometer 3D
         assertTrue(sensors.contains("feature_reports"))
-        assertTrue(sensors.contains("[1,1,16,0,1,1,16,0]"))
+        assertTrue(sensors.contains("[2,1,16,0,2,1,16,0]"))
 
         val mouse = HidDeviceProtocol.mouseRegistrationCommand()
         assertTrue(mouse.contains("WAWIctrl Mouse"))
