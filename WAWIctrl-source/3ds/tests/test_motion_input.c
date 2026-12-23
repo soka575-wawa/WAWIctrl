@@ -11,10 +11,12 @@
 static void put_entry(volatile uint32_t *memory, size_t section_word,
                       unsigned int index, int16_t first, int16_t second,
                       int16_t third) {
-    volatile uint32_t *section = memory + section_word;
-    section[8u + (size_t)index * 2u] =
-        (uint32_t)(uint16_t)first | ((uint32_t)(uint16_t)second << 16);
-    section[9u + (size_t)index * 2u] = (uint32_t)(uint16_t)third;
+    volatile uint8_t *bytes = (volatile uint8_t *)memory;
+    const size_t entry_byte = section_word * sizeof(uint32_t) + 0x20u + (size_t)index * 6u;
+    volatile int16_t *entry = (volatile int16_t *)(bytes + entry_byte);
+    entry[0] = first;
+    entry[1] = second;
+    entry[2] = third;
 }
 
 static void set_section(volatile uint32_t *memory, size_t section_word,
