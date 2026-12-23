@@ -206,7 +206,7 @@ class HidReportEncoderTest {
     @Test
     fun sensorHidCommandUsesTheThirdDeviceId() {
         val command = HidDeviceProtocol.reportCommand(ByteArray(HidDeviceProtocol.SENSOR_REPORT_SIZE))
-        assertEquals(true, command.contains("\\"id\\":3"))
+        assertEquals(true, command.contains("\"id\":3"))
         assertEquals(true, HidDeviceProtocol.sensorRegistrationCommand().contains("0x73"))
         assertEquals(true, HidDeviceProtocol.sensorRegistrationCommand().contains("0x76"))
     }
