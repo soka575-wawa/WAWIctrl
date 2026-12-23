@@ -211,12 +211,16 @@ class HidReportEncoderTest {
     }
 
     @Test
-    fun disabledMotionSourcesAreNeutralInSensorReports() {
+    fun disabledMotionSourcesAreNotAdvertisedAsValidZeroReadings() {
         val motion = packet(0L).copy(protocolVersion = 3, gyroActive = false, accelActive = false,
             gyroX = 1000, accelZ = 2000)
         val actual = HidReportEncoder.encodeSensors(motion)
         val neutral = HidReportEncoder.neutralSensors()
         assertEquals(2, actual.size)
+        for (report in actual) {
+            assertEquals(2, report[1].toInt() and 0xFF) // Not Available.
+            assertEquals(1, report[2].toInt() and 0xFF) // State Changed.
+        }
         assertArrayEquals(neutral[0], actual[0])
         assertArrayEquals(neutral[1], actual[1])
     }
@@ -240,6 +244,14 @@ class HidReportEncoderTest {
         assertEquals(0, axisX(accelReport[1]))
         assertEquals(0, axisX(gyroReport[0]))
         assertEquals(900, axisX(gyroReport[1]))
+        assertEquals(1, accelReport[0][1].toInt() and 0xFF) // Accelerometer Ready.
+        assertEquals(3, accelReport[0][2].toInt() and 0xFF) // Accelerometer Data Updated.
+        assertEquals(2, accelReport[1][1].toInt() and 0xFF) // Gyrometer Not Available.
+        assertEquals(1, accelReport[1][2].toInt() and 0xFF) // Gyrometer State Changed.
+        assertEquals(2, gyroReport[0][1].toInt() and 0xFF) // Accelerometer Not Available.
+        assertEquals(1, gyroReport[0][2].toInt() and 0xFF) // Accelerometer State Changed.
+        assertEquals(1, gyroReport[1][1].toInt() and 0xFF) // Gyrometer Ready.
+        assertEquals(3, gyroReport[1][2].toInt() and 0xFF) // Gyrometer Data Updated.
     }
 
     @Test
