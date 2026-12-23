@@ -211,6 +211,33 @@ class HidReportEncoderTest {
     }
 
     @Test
+    fun sensorAxesRespectTheDescriptorSignedSixteenBitLogicalRange() {
+        val motion = packet(0L).copy(
+            protocolVersion = 3,
+            accelActive = true,
+            gyroActive = true,
+            accelX = -32768,
+            accelY = 32767,
+            accelZ = -32768,
+            gyroX = 32767,
+            gyroY = -32768,
+            gyroZ = 32767
+        )
+        val reports = HidReportEncoder.encodeSensors(motion)
+
+        fun axis(report: ByteArray, offset: Int): Int =
+            ((report[offset].toInt() and 0xFF) or
+                ((report[offset + 1].toInt() and 0xFF) shl 8)).toShort().toInt()
+
+        assertEquals(-32767, axis(reports[0], 3))
+        assertEquals(32767, axis(reports[0], 5))
+        assertEquals(-32767, axis(reports[0], 7))
+        assertEquals(32767, axis(reports[1], 3))
+        assertEquals(-32767, axis(reports[1], 5))
+        assertEquals(32767, axis(reports[1], 7))
+    }
+
+    @Test
     fun disabledMotionSourcesAreNotAdvertisedAsValidZeroReadings() {
         val motion = packet(0L).copy(protocolVersion = 3, gyroActive = false, accelActive = false,
             gyroX = 1000, accelZ = 2000)
