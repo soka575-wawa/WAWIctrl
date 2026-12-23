@@ -223,7 +223,7 @@ class HidReportEncoderTest {
         assertEquals(true, registration.contains("0x73"))
         assertEquals(true, registration.contains("0x76"))
         assertEquals(true, registration.contains("feature_reports"))
-        assertEquals(true, registration.contains("[2,1,16,0,2,1,16,0]"))
+        assertEquals(true, registration.contains("[1,2,2,1,16,0,0,0]"))
         val reply = """{"id":3,"command":"send_set_report_reply","success":"true"}"""
         assertEquals(reply, HidDeviceProtocol.setReportReplyCommand())
         assertEquals(
