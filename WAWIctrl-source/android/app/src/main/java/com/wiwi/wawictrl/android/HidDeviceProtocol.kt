@@ -107,7 +107,8 @@ internal object HidDeviceProtocol {
      * independently recognized as a 3D accelerometer or gyrometer.
      */
     private val sensorDescriptor = intArrayOf(
-        0x05, 0x20, 0x09, 0x73, 0xA1, 0x00, // Motion: Accelerometer 3D
+        0x05, 0x20, 0x09, 0x01, 0xA1, 0x01, // Sensor Collection Application
+        0x09, 0x73, 0xA1, 0x00,             // Motion: Accelerometer 3D Physical
         0x05, 0x20,
         0x16, 0x00, 0x80,                   // Logical Minimum (-32768)
         0x26, 0xFF, 0x7F,                   // Logical Maximum (32767)
@@ -116,7 +117,7 @@ internal object HidDeviceProtocol {
         0x0A, 0x54, 0x04, 0x81, 0x02,       // Acceleration Axis Y
         0x0A, 0x55, 0x04, 0x81, 0x02,       // Acceleration Axis Z
         0xC0,
-        0x05, 0x20, 0x09, 0x76, 0xA1, 0x00, // Motion: Gyrometer 3D
+        0x09, 0x76, 0xA1, 0x00,             // Motion: Gyrometer 3D Physical
         0x05, 0x20,
         0x16, 0x00, 0x80,
         0x26, 0xFF, 0x7F,
@@ -124,7 +125,8 @@ internal object HidDeviceProtocol {
         0x0A, 0x57, 0x04, 0x81, 0x02,       // Angular Velocity X
         0x0A, 0x58, 0x04, 0x81, 0x02,       // Angular Velocity Y
         0x0A, 0x59, 0x04, 0x81, 0x02,       // Angular Velocity Z
-        0xC0
+        0xC0,
+        0xC0                                  // End Sensor Collection Application
     )
 
     fun sensorRegistrationCommand(): String {
