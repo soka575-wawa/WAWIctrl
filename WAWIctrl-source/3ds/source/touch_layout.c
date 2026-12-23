@@ -60,7 +60,9 @@ static bool valid_control(const TouchLayoutControl *control, unsigned int expect
     if (control->w < 2 || control->h < 2) return false;
     if ((unsigned int)control->x + control->w > TOUCH_LAYOUT_COLUMNS) return false;
     if ((unsigned int)control->y + control->h > TOUCH_LAYOUT_ROWS) return false;
-    if (control->mode > TOUCH_TRIGGER_DIGITAL) return false;
+    if (control->id == TOUCH_CONTROL_TOUCHPAD) {
+        if (control->mode > 3) return false;
+    } else if (control->mode > TOUCH_TRIGGER_DIGITAL) return false;
     if (control->buttonMask & ~PROTOCOL_BUTTON_MASK) return false;
     return true;
 }
@@ -83,7 +85,8 @@ void touch_layout_init_defaults(TouchLayout *layout) {
         { TOUCH_CONTROL_MACRO2,      1, 24,  2,  6,  3, 0, 0x00C },
         { TOUCH_CONTROL_MACRO3,      1, 10,  6,  6,  3, 0, 0x030 },
         { TOUCH_CONTROL_MACRO4,      1, 24,  6,  6,  3, 0, 0x0C0 },
-        { TOUCH_CONTROL_HOME,        1, 17, 25,  6,  4, 0, 0 }
+        { TOUCH_CONTROL_HOME,        1, 17, 25,  6,  4, 0, 0 },
+        { TOUCH_CONTROL_TOUCHPAD,    0,  8, 11,  6, 10, 3, 0 }
     };
 
     memcpy(layout->controls, defaults, sizeof(defaults));
@@ -106,6 +109,7 @@ void touch_layout_init_defaults(TouchLayout *layout) {
     snprintf(layout->templateNames[3], TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH, "Custom_4");
     layout->holdMask = 0;
     layout->previousTouchControl = -1;
+    layout->touchpadCapturing = 0;
 }
 
 static bool read_control(
@@ -145,6 +149,7 @@ static void copy_template_to_controls(TouchLayout *layout, unsigned int slot) {
     layout->activeTemplate = (uint8_t)slot;
     layout->holdMask = 0;
     layout->previousTouchControl = -1;
+    layout->touchpadCapturing = 0;
 }
 
 static bool set_template_name(
@@ -195,7 +200,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
 
     unsigned int version = 0;
     if (fscanf(file, "WAWICTRL_LAYOUT %u", &version) != 1 ||
-        version < 1 || version > 6) {
+        version < 1 || version > 7) {
         fclose(file);
         return false;
     }
@@ -205,7 +210,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
     bool valid = true;
     bool repairedOverlaps = false;
 
-    if (version == 6) {
+    if (version >= 6) {
         unsigned int active = 0;
         if (fscanf(file, " ACTIVE %u", &active) != 1 ||
             active >= TOUCH_LAYOUT_TEMPLATE_COUNT) {
@@ -229,11 +234,18 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
             }
             if (!occupied) continue;
 
-            for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+            const unsigned int storedControlCount = version == 6
+                ? TOUCH_LAYOUT_CONTROL_COUNT - 1u : TOUCH_LAYOUT_CONTROL_COUNT;
+            for (unsigned int i = 0; i < storedControlCount; ++i) {
                 if (!read_control(file, i, true, &loaded.templates[slot][i])) {
                     valid = false;
                     break;
                 }
+            }
+
+            if (valid && version == 6) {
+                loaded.templates[slot][TOUCH_CONTROL_TOUCHPAD] =
+                    (TouchLayoutControl){ TOUCH_CONTROL_TOUCHPAD, 0, 8, 11, 6, 10, 3, 0, 0 };
             }
 
             if (valid) {
@@ -256,7 +268,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
         /* Legacy v1-v5 stored only one active layout. Keep it as slot 1 and
            retain the factory Compact preset in slot 2. */
         const unsigned int storedControlCount =
-            version < 4 ? TOUCH_LAYOUT_CONTROL_COUNT - 1u : TOUCH_LAYOUT_CONTROL_COUNT;
+            version < 4 ? TOUCH_LAYOUT_CONTROL_COUNT - 2u : TOUCH_LAYOUT_CONTROL_COUNT - 1u;
         for (unsigned int i = 0; i < storedControlCount; ++i) {
             if (!read_control(file, i, version >= 5, &loaded.controls[i])) {
                 valid = false;
@@ -289,7 +301,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
     if (!valid) return false;
 
     *layout = loaded;
-    if (version != 6 || repairedOverlaps) {
+    if (version != 7 || repairedOverlaps) {
         (void)touch_layout_save(layout, path);
     }
     return true;
@@ -312,7 +324,7 @@ bool touch_layout_save(TouchLayout *layout, const char *path) {
 
     FILE *file = fopen(path, "w");
     if (!file) return false;
-    bool ok = fprintf(file, "WAWICTRL_LAYOUT 6\nACTIVE %u\n",
+    bool ok = fprintf(file, "WAWICTRL_LAYOUT 7\nACTIVE %u\n",
                       (unsigned int)layout->activeTemplate) > 0;
 
     for (unsigned int slot = 0; ok && slot < TOUCH_LAYOUT_TEMPLATE_COUNT; ++slot) {
@@ -394,11 +406,19 @@ static uint8_t trigger_pressure(
     return (uint8_t)((offset * 255u) / (height - 1u));
 }
 
+void touch_layout_cancel_touchpad(TouchLayout *layout) {
+    if (!layout) return;
+    layout->touchpadCapturing = 0;
+    layout->touchpadMoved = 0;
+    layout->touchpadRightZone = 0;
+    layout->previousTouchControl = -1;
+}
 void touch_layout_apply(
     TouchLayout *layout,
     bool active,
     uint16_t touchX,
     uint16_t touchY,
+    uint64_t nowMs,
     TouchLayoutInput *output
 ) {
     if (!output) return;
@@ -411,7 +431,9 @@ void touch_layout_apply(
     output->rightTriggerDigitalMode = r2 && r2->mode == TOUCH_TRIGGER_DIGITAL;
 
     int touchedControl = -1;
-    if (active) {
+    if (active && layout->touchpadCapturing) {
+        touchedControl = TOUCH_CONTROL_TOUCHPAD;
+    } else if (active) {
         /* Keep the existing deterministic priority for the single 3DS touch point. */
         for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
             const TouchLayoutControl *control = &layout->controls[i];
@@ -420,6 +442,56 @@ void touch_layout_apply(
                 break;
             }
         }
+    }
+
+    TouchLayoutControl *touchpad = &layout->controls[TOUCH_CONTROL_TOUCHPAD];
+    if (active && touchedControl == TOUCH_CONTROL_TOUCHPAD) {
+        if (!layout->touchpadCapturing) {
+            const unsigned int bottom = (touchpad->y + touchpad->h) * TOUCH_LAYOUT_CELL_SIZE;
+            unsigned int rightZoneHeight = (touchpad->h * TOUCH_LAYOUT_CELL_SIZE) / 5u;
+            if (rightZoneHeight < 12u) rightZoneHeight = 12u;
+            layout->touchpadCapturing = 1;
+            layout->touchpadMoved = 0;
+            layout->touchpadRightZone = touchY >= bottom - rightZoneHeight;
+            layout->touchpadStartX = touchX;
+            layout->touchpadStartY = touchY;
+            layout->touchpadLastX = touchX;
+            layout->touchpadLastY = touchY;
+            layout->touchpadStartMs = nowMs;
+        } else if (!layout->touchpadRightZone) {
+            const int dx = (int)touchX - (int)layout->touchpadLastX;
+            const int dy = (int)touchY - (int)layout->touchpadLastY;
+            const int fromStartX = (int)touchX - (int)layout->touchpadStartX;
+            const int fromStartY = (int)touchY - (int)layout->touchpadStartY;
+            if (!layout->touchpadMoved &&
+                (fromStartX * fromStartX + fromStartY * fromStartY) >= 16) {
+                layout->touchpadMoved = 1;
+                output->mouseDx = (int16_t)fromStartX;
+                output->mouseDy = (int16_t)fromStartY;
+            } else if (layout->touchpadMoved) {
+                output->mouseDx = (int16_t)dx;
+                output->mouseDy = (int16_t)dy;
+            }
+            layout->touchpadLastX = touchX;
+            layout->touchpadLastY = touchY;
+        } else {
+            layout->touchpadLastX = touchX;
+            layout->touchpadLastY = touchY;
+        }
+        output->touchpadContact = true;
+    } else if (!active && layout->touchpadCapturing) {
+        const uint64_t duration = nowMs >= layout->touchpadStartMs
+            ? nowMs - layout->touchpadStartMs : 0;
+        if (!layout->touchpadMoved && duration <= 500u) {
+            if (layout->touchpadRightZone && (touchpad->mode & 2u)) {
+                output->mouseRightClick = true;
+            } else if (!layout->touchpadRightZone && (touchpad->mode & 1u)) {
+                output->mouseLeftClick = true;
+            }
+        }
+        layout->touchpadCapturing = 0;
+        layout->touchpadMoved = 0;
+        layout->touchpadRightZone = 0;
     }
 
     if (touchedControl != layout->previousTouchControl && touchedControl >= 0) {
