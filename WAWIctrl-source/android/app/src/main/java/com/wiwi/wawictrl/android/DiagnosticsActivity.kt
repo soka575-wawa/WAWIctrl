@@ -22,6 +22,7 @@ import android.widget.TextView
 import android.widget.Toast
 import rikka.shizuku.Shizuku
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Live diagnostics for network reception and Android input backends. */
 class DiagnosticsActivity : Activity() {
@@ -44,6 +45,10 @@ class DiagnosticsActivity : Activity() {
     private lateinit var gamepadValue: TextView
     private lateinit var keyboardValue: TextView
     private lateinit var inputsValue: TextView
+    private lateinit var motionSensorsValue: TextView
+    private val motionSensorProbeRunning = AtomicBoolean(false)
+    @Volatile private var motionSensorSnapshot: MotionSensorHubProbe.Snapshot? = null
+    private var lastMotionSensorProbeAtMs = 0L
 
     private val refreshTask = object : Runnable {
         override fun run() {
@@ -139,6 +144,9 @@ class DiagnosticsActivity : Activity() {
         keyboardValue = valueText()
         addCard(content, t("MODO TECLADO", "KEYBOARD MODE"), keyboardValue)
 
+        motionSensorsValue = valueText().apply { typeface = Typeface.MONOSPACE }
+        addCard(content, t("HUB DE SENSORES HID", "HID SENSOR HUB"), motionSensorsValue)
+
         inputsValue = valueText().apply { typeface = Typeface.MONOSPACE }
         addCard(content, t("ÚLTIMAS ENTRADAS RECIBIDAS", "LATEST INPUT VALUES"), inputsValue)
 
@@ -167,6 +175,7 @@ class DiagnosticsActivity : Activity() {
 
     private fun refreshDiagnostics() {
         val now = android.os.SystemClock.elapsedRealtime()
+        refreshMotionSensorHubProbe(now)
         val snapshot = ControllerDiagnostics.snapshot(now)
 
         val connectionText = when {
@@ -238,6 +247,16 @@ class DiagnosticsActivity : Activity() {
             t("La app de destino debe aceptar eventos de un método de entrada.", "The target app must accept input-method events.")
         ).joinToString("\n")
 
+        motionSensorSnapshot?.let { sensorSnapshot ->
+            motionSensorsValue.text = MotionSensorHubProbe.format(sensorSnapshot, language == "en")
+            motionSensorsValue.setTextColor(
+                if (sensorSnapshot.bothHubNodesPresent) activeColor else mutedColor
+            )
+        } ?: run {
+            motionSensorsValue.text = t("Consultando nodos del kernel…", "Checking kernel nodes…")
+            motionSensorsValue.setTextColor(mutedColor)
+        }
+
         inputsValue.text = listOf(
             "Circle Pad X: ${snapshot.circleX}",
             "Circle Pad Y: ${snapshot.circleY}",
@@ -246,6 +265,39 @@ class DiagnosticsActivity : Activity() {
             "Touch X: ${if (snapshot.touching) snapshot.touchX else "—"}",
             "Touch Y: ${if (snapshot.touching) snapshot.touchY else "—"}"
         ).joinToString("\n")
+    }
+
+    private fun refreshMotionSensorHubProbe(nowMs: Long) {
+        if (nowMs - lastMotionSensorProbeAtMs < 2_000L) return
+        if (!motionSensorProbeRunning.compareAndSet(false, true)) return
+        lastMotionSensorProbeAtMs = nowMs
+        Thread({
+            val result = try {
+                MotionSensorHubProbe.inspect()
+            } catch (_: Exception) {
+                MotionSensorHubProbe.Snapshot(
+                    platformDirectoryReadable = false,
+                    accelerometerHubNode = false,
+                    gyrometerHubNode = false,
+                    iioDirectoryReadable = false,
+                    accelerometerIioDriver = false,
+                    gyrometerIioDriver = false
+                )
+            }
+            runOnUiThread {
+                motionSensorProbeRunning.set(false)
+                if (!isFinishing && !isDestroyed) {
+                    motionSensorSnapshot = result
+                    motionSensorsValue.text = MotionSensorHubProbe.format(result, language == "en")
+                    motionSensorsValue.setTextColor(
+                        if (result.bothHubNodesPresent) activeColor else mutedColor
+                    )
+                }
+            }
+        }, "WAWIctrl-SensorHubProbe").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     private fun getShizukuState(): Pair<Boolean, Boolean?> {
@@ -324,6 +376,11 @@ class DiagnosticsActivity : Activity() {
             "HID backend: ${snapshot.hidBackend}",
             "HID status: ${snapshot.hidStatus}",
             "Android recognizes virtual gamepad: ${virtualDevice != null}",
+            "Kernel motion sensor hub: ${motionSensorSnapshot?.let { MotionSensorHubProbe.format(it, true).replace("\n", " | ") } ?: "not checked"}",
+            "Kernel accelerometer hub node: ${motionSensorSnapshot?.accelerometerHubNode ?: "unknown"}",
+            "Kernel gyrometer hub node: ${motionSensorSnapshot?.gyrometerHubNode ?: "unknown"}",
+            "IIO accelerometer driver: ${motionSensorSnapshot?.accelerometerIioDriver ?: "unknown"}",
+            "IIO gyrometer driver: ${motionSensorSnapshot?.gyrometerIioDriver ?: "unknown"}",
             "Keyboard IME enabled: $imeEnabled",
             "Keyboard IME selected: $imeSelected",
             "InputConnection available: ${KeyboardInputBridge.inputConnectionAvailable}",
