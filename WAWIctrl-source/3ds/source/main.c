@@ -938,74 +938,53 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
 
 
 
-/* Formato exacto de 26 bytes 3DCP v2 (big-endian):
- * 0..3  "3DCP" (identificador)
- * 4     version del protocolo (2)
- * 5     flags: bit 0 touch activo; bits 1/2 modo digital L2/R2;
- *        bits 3/4 L2/R2 pulsados en modo digital
- * 6..7  numero de secuencia (uint16)
- * 8..11 botones (uint32)
- * 12..13 Circle Pad X (int16)
- * 14..15 Circle Pad Y (int16)
- * 16..17 Touch X (uint16)
- * 18..19 Touch Y (uint16)
- * 20..21 Right Stick X (int16)
- * 22..23 Right Stick Y (int16)
- * 24    presion analogica L2 (uint8)
- * 25    presion analogica R2 (uint8)
- */
-static void build_packet(uint8_t packet[PACKET_SIZE], uint16_t sequence,
-                         uint32_t buttons, int16_t circleX, int16_t circleY,
-                         bool touchActive, uint16_t touchX, uint16_t touchY,
-                         uint8_t extraFlags,
-                         const TouchLayoutInput *touchInput) {
-    uint8_t flags = (touchActive ? 1u : 0u) | (extraFlags & 0x1Eu);
-
-    if (touchInput && touchInput->leftTriggerDigitalMode) flags |= (1u << 1);
-    if (touchInput && touchInput->rightTriggerDigitalMode) flags |= (1u << 2);
-    if (touchInput && touchInput->leftTriggerPressed) flags |= (1u << 3);
-    if (touchInput && touchInput->rightTriggerPressed) flags |= (1u << 4);
-
-    packet[0] = '3';
-    packet[1] = 'D';
-    packet[2] = 'C';
-    packet[3] = 'P';
-    packet[4] = 2;
-    packet[5] = flags;
-
-    put_u16_be(&packet[6], sequence);
-    put_u32_be(&packet[8], buttons);
-    put_u16_be(&packet[12], (uint16_t)circleX);
-    put_u16_be(&packet[14], (uint16_t)circleY);
-    put_u16_be(&packet[16], touchX);
-    put_u16_be(&packet[18], touchY);
-    put_u16_be(&packet[20], touchInput ? (uint16_t)touchInput->rightStickX : 0);
-    put_u16_be(&packet[22], touchInput ? (uint16_t)touchInput->rightStickY : 0);
-    packet[24] = touchInput ? touchInput->leftTrigger : 0;
-    packet[25] = touchInput ? touchInput->rightTrigger : 0;
-}
-
+/* 3DCP v3: 26-byte v2 base + flags, relative mouse and six raw motion axes. */
 typedef struct {
-    uint8_t flags;
+    uint8_t flags, sourceFlags, touchpadFlags;
     uint32_t buttons;
-    int16_t circleX;
-    int16_t circleY;
-    uint16_t touchX;
-    uint16_t touchY;
-    int16_t rightStickX;
-    int16_t rightStickY;
-    uint8_t leftTrigger;
-    uint8_t rightTrigger;
+    int16_t circleX, circleY;
+    uint16_t touchX, touchY;
+    int16_t rightStickX, rightStickY;
+    uint8_t leftTrigger, rightTrigger;
+    int16_t mouseDx, mouseDy;
+    int16_t gyroX, gyroY, gyroZ;
+    int16_t accelX, accelY, accelZ;
 } ControllerFrameState;
 
 static bool controller_frame_state_equal(const ControllerFrameState *a, const ControllerFrameState *b) {
-    return a->flags == b->flags && a->buttons == b->buttons &&
+    return a->flags == b->flags && a->sourceFlags == b->sourceFlags &&
+           a->touchpadFlags == b->touchpadFlags && a->buttons == b->buttons &&
            a->circleX == b->circleX && a->circleY == b->circleY &&
            a->touchX == b->touchX && a->touchY == b->touchY &&
            a->rightStickX == b->rightStickX && a->rightStickY == b->rightStickY &&
-           a->leftTrigger == b->leftTrigger && a->rightTrigger == b->rightTrigger;
+           a->leftTrigger == b->leftTrigger && a->rightTrigger == b->rightTrigger &&
+           a->mouseDx == b->mouseDx && a->mouseDy == b->mouseDy &&
+           a->gyroX == b->gyroX && a->gyroY == b->gyroY && a->gyroZ == b->gyroZ &&
+           a->accelX == b->accelX && a->accelY == b->accelY && a->accelZ == b->accelZ;
 }
 
+static void build_packet(uint8_t packet[PACKET_SIZE], uint16_t sequence, const ControllerFrameState *state) {
+    packet[0] = '3'; packet[1] = 'D'; packet[2] = 'C'; packet[3] = 'P';
+    packet[4] = 3; packet[5] = state->flags;
+    put_u16_be(&packet[6], sequence);
+    put_u32_be(&packet[8], state->buttons);
+    put_u16_be(&packet[12], (uint16_t)state->circleX);
+    put_u16_be(&packet[14], (uint16_t)state->circleY);
+    put_u16_be(&packet[16], state->touchX);
+    put_u16_be(&packet[18], state->touchY);
+    put_u16_be(&packet[20], (uint16_t)state->rightStickX);
+    put_u16_be(&packet[22], (uint16_t)state->rightStickY);
+    packet[24] = state->leftTrigger; packet[25] = state->rightTrigger;
+    packet[26] = state->sourceFlags; packet[27] = state->touchpadFlags;
+    put_u16_be(&packet[28], (uint16_t)state->mouseDx);
+    put_u16_be(&packet[30], (uint16_t)state->mouseDy);
+    put_u16_be(&packet[32], (uint16_t)state->gyroX);
+    put_u16_be(&packet[34], (uint16_t)state->gyroY);
+    put_u16_be(&packet[36], (uint16_t)state->gyroZ);
+    put_u16_be(&packet[38], (uint16_t)state->accelX);
+    put_u16_be(&packet[40], (uint16_t)state->accelY);
+    put_u16_be(&packet[42], (uint16_t)state->accelZ);
+}
 /* ACK 3DCA v1: confirma que Android recibio y valido un paquete 3DCP. */
 static bool is_receiver_ack(const uint8_t *packet, ssize_t length) {
     return length == ACK_SIZE &&
