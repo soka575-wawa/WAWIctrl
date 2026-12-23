@@ -68,6 +68,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "Las macros M1-M4 envían combinaciones de botones configuradas en la 3DS. Los gatillos analógicos envían presión gradual; los digitales solo envían pulsado/liberado. Un juego puede interpretar cada tipo de forma distinta, así que prueba el modo que espere ese juego." to "Macros M1-M4 send button combinations configured on the 3DS. Analog triggers send gradual pressure; digital triggers send only pressed/released. Games may interpret each mode differently, so choose the mode expected by the game.",
         "Ambos dispositivos deben estar en la misma red local y usar el mismo puerto UDP. Diagnóstico permite comprobar paquetes recibidos, pérdidas, secuencias, latencia estimada y estado HID/Shizuku. Si no llegan paquetes, revisa aislamiento del hotspot, firewall y la IP del receptor." to "Both devices must be on the same local network and use the same UDP port. Diagnostics lets you inspect received packets, losses, sequences, estimated latency and HID/Shizuku state. If packets do not arrive, check hotspot isolation, firewall and receiver IP.",
         "ABRIR SHIZUKU NEXT" to "OPEN SHIZUKU NEXT",
+        "No se pudo abrir el repositorio." to "Could not open the repository.",
         "Toca una guía para ver sus instrucciones." to "Choose a guide to view its instructions.",
         "Siguiente" to "Next",
         "Finalizar" to "Finish",
