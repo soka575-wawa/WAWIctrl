@@ -144,6 +144,19 @@ internal object HidDeviceProtocol {
     fun setReportReplyCommand(success: Boolean = true): String =
         """{"id":3,"command":"send_set_report_reply","success":"$success"}"""
 
+    fun setReportReplyForOutputEvent(message: String): String? {
+        return try {
+            val event = org.json.JSONObject(message)
+            if (event.optInt("eventId") == 13 && event.optInt("deviceId") == 3) {
+                setReportReplyCommand()
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun reportCommand(report: ByteArray): String {
         val deviceId = when (report.size) {
             REPORT_SIZE -> 1
