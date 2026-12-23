@@ -37,8 +37,8 @@ class HidDeviceProtocolTest {
         assertTrue(sensors.contains("feature_reports"))
         assertTrue(sensors.contains("""{"id":1,"data":[1,1,0,0,0,0,16,0,0,0,1,0,0,255,127,1,128]}"""))
         assertTrue(sensors.contains("""{"id":2,"data":[2,1,0,0,0,0,16,0,0,0,1,0,0,255,127,1,128]}"""))
-        assertArrayEquals(byteArrayOf(1, 1, 0, 0, 0, 0, 16, 0, 0, 0, 1, 0, 0, 255, 127, 1, 128), HidDeviceProtocol.sensorFeatureReport(1))
-        assertArrayEquals(byteArrayOf(2, 1, 0, 0, 0, 0, 16, 0, 0, 0, 1, 0, 0, 255, 127, 1, 128), HidDeviceProtocol.sensorFeatureReport(2))
+        assertArrayEquals(byteArrayOf(1, 1, 0, 0, 0, 0, 16, 0, 0, 0, 1, 0, 0, -1, 127, 1, -128), HidDeviceProtocol.sensorFeatureReport(1))
+        assertArrayEquals(byteArrayOf(2, 1, 0, 0, 0, 0, 16, 0, 0, 0, 1, 0, 0, -1, 127, 1, -128), HidDeviceProtocol.sensorFeatureReport(2))
         assertEquals(HidDeviceProtocol.SENSOR_FEATURE_REPORT_SIZE, HidDeviceProtocol.sensorFeatureReport(1).size)
         assertTrue(sensors.contains("0xa,0x3,0x3")) // Sensor Status is a feature property.
         assertTrue(sensors.contains("0xa,0xf,0x3")) // Change Sensitivity Absolute.
