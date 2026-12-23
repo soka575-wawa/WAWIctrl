@@ -1749,7 +1749,7 @@ static void draw_gamepad_help(void) {
     draw_battery_indicator(redrawTopBase);
 }
 
-static void draw_status(const char *localIp, const char *targetIp, int targetPort,
+static void draw_status(const char *targetIp, int targetPort,
                         uint32_t buttons, int16_t circleX, int16_t circleY,
                         bool touchActive, uint16_t touchX, uint16_t touchY,
                         int lastError, const char *connectionStatus,
@@ -1761,6 +1761,11 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
         memset(topUiCacheStyle, 0, sizeof(topUiCacheStyle));
         topUiNeedsRedraw = false;
         lastBatteryDrawnPercent = -2;
+    }
+
+    unsigned int previousTopRows = 0;
+    for (unsigned int row = 0; row < UI_CACHE_ROWS; ++row) {
+        if (topUiCache[row][0] != '\0') previousTopRows = row + 1u;
     }
 
     consoleSelect(&topConsole);
@@ -1776,7 +1781,6 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
     print_ui_line(48, "%s", UI_TEXT("CONEXION", "CONNECTION"));
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL);
-    print_ui_line(48, "IP 3DS: %s", localIp);
     print_ui_line(48, "%s: %s:%d", UI_TEXT("DESTINO", "TARGET"), targetIp, targetPort);
     print_ui_line(48, "%s: %s",
                   UI_TEXT("ENVIO UDP", "UDP SEND"),
@@ -1818,8 +1822,7 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
                               : UI_TEXT("SIN TOQUE", "NOT TOUCHING"),
                   (unsigned int)touchX, (unsigned int)touchY);
 
-    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(48, "%s", UI_TEXT("SENSORES DE MOVIMIENTO", "MOTION SENSORS"));
+    /* Keep motion telemetry in the same visual group as the physical inputs. */
     ui_set_text_style((gyroInputEnabled && latestGyroSampleValid) ? UI_TEXT_COLOR : UI_MUTED,
                       UI_PANEL);
     if (latestGyroSampleValid) {
@@ -1845,12 +1848,14 @@ static void draw_status(const char *localIp, const char *targetIp, int targetPor
     print_ui_line(48, "%s", UI_TEXT("ESTADO", "STATUS"));
     ui_set_text_style(receiverConnected && !lastError ? UI_GOOD : UI_WARNING, UI_PANEL_ALT);
     print_ui_line(48, "%s", connectionStatus ? connectionStatus : UI_TEXT("Iniciando...", "Starting..."));
-    ui_set_text_style(statusMessage && statusMessage[0] ? UI_WARNING : UI_MUTED, UI_PANEL_ALT);
     if (statusMessage && statusMessage[0]) {
+        ui_set_text_style(UI_WARNING, UI_PANEL_ALT);
         print_ui_wrapped(48, statusMessage);
-    } else {
-        /* Limpia tambien las filas que pudo ocupar el mensaje anterior. */
-        print_ui_line(48, "");
+    }
+
+    /* Clear rows left over when sections above are removed or messages shrink. */
+    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+    while (drawingUiRow <= previousTopRows) {
         print_ui_line(48, "");
     }
 }
@@ -3243,30 +3248,26 @@ int main(int argc, char **argv) {
          * available for every outgoing UDP frame.
          */
         if (gyroInputEnabled) {
-            MotionInputSample sample;
-            if (hidSharedMem && motion_input_read_latest(
-                    hidSharedMem, 0x2B0u / sizeof(uint32_t),
-                    0x158u / sizeof(uint32_t), 32u, true, &sample)) {
-                latestGyroX = sample.x;
-                latestGyroY = sample.y;
-                latestGyroZ = sample.z;
-                latestGyroSampleValid = true;
-            }
+            MotionInputSample sample = { 0 };
+            latestGyroSampleValid = hidSharedMem && motion_input_read_latest_or_zero(
+                hidSharedMem, 0x2B0u / sizeof(uint32_t),
+                0x158u / sizeof(uint32_t), 32u, true, &sample);
+            latestGyroX = sample.x;
+            latestGyroY = sample.y;
+            latestGyroZ = sample.z;
         } else {
             latestGyroX = latestGyroY = latestGyroZ = 0;
             latestGyroSampleValid = false;
         }
 
         if (accelInputEnabled) {
-            MotionInputSample sample;
-            if (hidSharedMem && motion_input_read_latest(
-                    hidSharedMem, 0x2B0u / sizeof(uint32_t),
-                    0x108u / sizeof(uint32_t), 8u, false, &sample)) {
-                latestAccelX = sample.x;
-                latestAccelY = sample.y;
-                latestAccelZ = sample.z;
-                latestAccelSampleValid = true;
-            }
+            MotionInputSample sample = { 0 };
+            latestAccelSampleValid = hidSharedMem && motion_input_read_latest_or_zero(
+                hidSharedMem, 0x2B0u / sizeof(uint32_t),
+                0x108u / sizeof(uint32_t), 8u, false, &sample);
+            latestAccelX = sample.x;
+            latestAccelY = sample.y;
+            latestAccelZ = sample.z;
         } else {
             latestAccelX = latestAccelY = latestAccelZ = 0;
             latestAccelSampleValid = false;
@@ -3667,9 +3668,9 @@ int main(int argc, char **argv) {
         if (lastError) {
             connectionStatus = UI_TEXT("Error al enviar UDP", "UDP send error");
         } else if (receiverConnected) {
-            connectionStatus = UI_TEXT("Conectado: receptor confirmado", "Connected: receiver confirmed");
+            connectionStatus = UI_TEXT("Conectado: ACK confirmado", "Connected: ACK confirmed");
         } else if (hasLastSentState) {
-            connectionStatus = UI_TEXT("Esperando respuesta del receptor...", "Waiting for receiver response...");
+            connectionStatus = UI_TEXT("Esperando respuesta ACK...", "Waiting for ACK...");
         } else {
             connectionStatus = UI_TEXT("Iniciando envio UDP...", "Starting UDP transmission...");
         }
@@ -3687,7 +3688,7 @@ int main(int argc, char **argv) {
                 if (layoutEditorMode && !tutorialMode) {
                     draw_gamepad_help();
                 } else {
-                    draw_status(localIp, targetIp, targetPort, buttons, (int16_t)circle.dx,
+                    draw_status(targetIp, targetPort, buttons, (int16_t)circle.dx,
                                 (int16_t)circle.dy, touchActive, touchX, touchY,
                                 lastError, connectionStatus, statusMessage);
                 }
