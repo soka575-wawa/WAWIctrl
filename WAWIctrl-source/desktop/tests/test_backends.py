@@ -50,68 +50,60 @@ def fake_ecodes():
 
 class LinuxGamepadBackendTests(unittest.TestCase):
     def setUp(self):
-        self.ec = fake_ecodes()
-        self.patch = patch.dict(sys.modules, {"evdev": types.SimpleNamespace(
-            AbsInfo=FakeAbsInfo, UInput=FakeUInput, ecodes=self.ec)})
+        button_names = (
+            "DS4_BUTTON_CROSS DS4_BUTTON_CIRCLE DS4_BUTTON_SQUARE DS4_BUTTON_TRIANGLE "
+            "DS4_BUTTON_SHOULDER_LEFT DS4_BUTTON_SHOULDER_RIGHT DS4_BUTTON_OPTIONS "
+            "DS4_BUTTON_SHARE DS4_BUTTON_THUMB_LEFT DS4_BUTTON_THUMB_RIGHT "
+            "DS4_BUTTON_TRIGGER_LEFT DS4_BUTTON_TRIGGER_RIGHT"
+        ).split()
+        buttons = types.SimpleNamespace(**{name: index for index, name in enumerate(button_names)})
+        special = types.SimpleNamespace(DS4_SPECIAL_BUTTON_PS=1)
+        dpad = types.SimpleNamespace(
+            DS4_BUTTON_DPAD_NONE=8, DS4_BUTTON_DPAD_NORTH=0, DS4_BUTTON_DPAD_NORTHEAST=1,
+            DS4_BUTTON_DPAD_EAST=2, DS4_BUTTON_DPAD_SOUTHEAST=3, DS4_BUTTON_DPAD_SOUTH=4,
+            DS4_BUTTON_DPAD_SOUTHWEST=5, DS4_BUTTON_DPAD_WEST=6, DS4_BUTTON_DPAD_NORTHWEST=7,
+        )
+        fake = types.SimpleNamespace(DS4_BUTTONS=buttons, DS4_SPECIAL_BUTTONS=special,
+                                     DS4_DPAD_DIRECTIONS=dpad, VDS4Gamepad=FakeDS4Pad)
+        self.patch = patch.dict(sys.modules, {"vgamepad": fake})
         self.patch.start()
         self.addCleanup(self.patch.stop)
-        self.backend = LinuxGamepadBackend(deadzone=0, sensitivity=100, right_deadzone=0, right_sensitivity=100)
-        self.device = FakeUInput.instance
+        self.backend = LinuxGamepadBackend(
+            deadzone=0, sensitivity=100, right_deadzone=0, right_sensitivity=100
+        )
+        self.buttons = buttons
 
     def tearDown(self):
         self.backend.close()
 
-    def test_capabilities_follow_linux_gamepad_spec(self):
-        axes = dict(self.device.events[self.ec.EV_ABS])
-        for code in (self.ec.ABS_X, self.ec.ABS_Y, self.ec.ABS_RX, self.ec.ABS_RY,
-                     self.ec.ABS_HAT2X, self.ec.ABS_HAT2Y):
-            self.assertIn(code, axes)
-        for code in (self.ec.ABS_Z, self.ec.ABS_RZ, self.ec.ABS_THROTTLE,
-                     self.ec.ABS_RUDDER, self.ec.ABS_WHEEL, self.ec.ABS_GAS):
-            self.assertIn(code, axes)
-        self.assertEqual((0, 255), (axes[self.ec.ABS_HAT2Y].min, axes[self.ec.ABS_HAT2Y].max))
+    def test_linux_publishes_motion_as_ds4_sensor_events(self):
+        self.backend.apply(packet(
+            protocol_version=3, gyro_active=True, accel_active=True,
+            gyro_x=101, gyro_y=-202, gyro_z=303,
+            accel_x=-404, accel_y=505, accel_z=-606,
+        ))
+        calls = self.backend.pad.calls
+        self.assertIn(("gyroscope", {"x_value": 101, "y_value": -202, "z_value": 303}), calls)
+        self.assertIn(("accelerometer", {"x_value": -404, "y_value": 505, "z_value": -606}), calls)
+        self.assertIn(("update",), calls)
 
-    def test_home_button_is_exposed_as_guide(self):
-        self.backend.apply(packet(buttons=(1 << 18)))
-        self.assertIn((self.ec.EV_KEY, self.ec.BTN_MODE, 1), self.device.writes)
-
-    def test_right_stick_and_analog_triggers_are_separate(self):
-        self.backend.apply(packet(right_stick_x=78, right_stick_y=-156,
-                                  left_trigger=96, right_trigger=213))
-        values = {code: value for typ, code, value in self.device.writes if typ == self.ec.EV_ABS}
-        self.assertEqual(round(normalize_axis(78, 0, 100) * 32767), values[self.ec.ABS_RX])
-        self.assertEqual(32767, values[self.ec.ABS_RY])
-        self.assertEqual(96, values[self.ec.ABS_HAT2Y])
-        self.assertEqual(213, values[self.ec.ABS_HAT2X])
-        self.assertEqual(0, values[self.ec.ABS_Z])
-        self.assertEqual(0, values[self.ec.ABS_RZ])
-
-    def test_motion_axes_are_transmitted_and_zeroed_when_disabled(self):
-        self.backend.apply(packet(protocol_version=3, gyro_active=True, accel_active=True,
-                                  gyro_x=100, gyro_y=-200, gyro_z=300,
-                                  accel_x=-400, accel_y=500, accel_z=-600))
-        expected = {
-            self.ec.ABS_Z: 100, self.ec.ABS_RZ: -200, self.ec.ABS_THROTTLE: 300,
-            self.ec.ABS_RUDDER: -400, self.ec.ABS_WHEEL: 500, self.ec.ABS_GAS: -600,
-        }
-        for code, value in expected.items():
-            self.assertIn((self.ec.EV_ABS, code, value), self.device.writes)
         self.backend.apply(packet(protocol_version=3, gyro_active=False, accel_active=False))
-        for code in expected:
-            self.assertIn((self.ec.EV_ABS, code, 0), self.device.writes)
+        self.assertIn(("gyroscope", {"x_value": 0, "y_value": 0, "z_value": 0}), self.backend.pad.calls)
+        self.assertIn(("accelerometer", {"x_value": 0, "y_value": 0, "z_value": 0}), self.backend.pad.calls)
 
-    def test_digital_triggers_are_independent_buttons(self):
-        self.backend.apply(packet(left_trigger_digital=True, left_trigger_pressed=True,
-                                  right_trigger_digital=True, right_trigger_pressed=False))
-        self.assertIn((self.ec.EV_KEY, self.ec.BTN_TL2, 1), self.device.writes)
-        self.assertNotIn((self.ec.EV_KEY, self.ec.BTN_TR2, 1), self.device.writes)
-        digital_axes = {
-            code: value for typ, code, value in self.device.writes if typ == self.ec.EV_ABS
-        }
-        self.assertEqual(0, digital_axes[self.ec.ABS_HAT2Y])
-        self.assertEqual(0, digital_axes[self.ec.ABS_HAT2X])
-        self.backend.apply(packet(left_trigger_digital=True, left_trigger_pressed=False))
-        self.assertIn((self.ec.EV_KEY, self.ec.BTN_TL2, 0), self.device.writes)
+    def test_linux_keeps_gamepad_controls_on_ds4_device(self):
+        self.backend.apply(packet(
+            circle_x=-156, circle_y=78, right_stick_x=156, right_stick_y=-78,
+            left_trigger_digital=True, left_trigger_pressed=True,
+            right_trigger=124, buttons=(1 << 18) | (1 << 8) | (1 << 11),
+        ))
+        calls = self.backend.pad.calls
+        self.assertIn(("press_special_button", {"special_button": 1}), calls)
+        self.assertIn(("left_trigger", {"value": 255}), calls)
+        self.assertIn(("right_trigger", {"value": 124}), calls)
+        self.assertIn(("press_button", {"button": self.buttons.DS4_BUTTON_TRIGGER_LEFT}), calls)
+        self.assertNotIn(("press_button", {"button": self.buttons.DS4_BUTTON_TRIGGER_RIGHT}), calls)
+        self.assertIn(("directional_pad", {"direction": 1}), calls)
 
 
 class FakeXboxPad:
