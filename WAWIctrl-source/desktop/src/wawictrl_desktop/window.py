@@ -959,7 +959,6 @@ class MainWindow(QMainWindow):
         if not accepted:
             return
         index = labels.index(topic)
-        windows = sys.platform == "win32"
         contents = [
             (
                 "El modo Mando virtual crea un dispositivo XInput. En Windows necesita ViGEmBus, que puedes instalar desde la pagina Conexion; acepta el aviso de administrador y reinicia WAWIctrl cuando termine. En Linux crea un dispositivo virtual mediante /dev/uinput: configura los permisos del dispositivo y vuelve a iniciar sesion; no ejecutes la aplicacion como root."
@@ -997,7 +996,7 @@ class MainWindow(QMainWindow):
         box.setText(labels[index])
         box.setInformativeText(contents[index])
         box.setIcon(QMessageBox.Information)
-        box.setStandardButton(QMessageBox.Ok)
+        box.setStandardButtons(QMessageBox.Ok)
         box.button(QMessageBox.Ok).setText("Cerrar" if language == "es" else "Close")
         box.exec()
 
