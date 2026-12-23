@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Diagnostic UDP receiver for WAWIctrl for 3DS (3DCP v1, v2 and v4)."""
+"""Diagnostic UDP receiver for WAWIctrl for 3DS (3DCP v1, v2, v4 and v5)."""
 
 import argparse
 import os
