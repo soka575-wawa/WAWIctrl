@@ -147,6 +147,17 @@ class ControllerDiagnosticsTest {
         assertEquals(2L, snapshot.protocolV5Packets)
         assertEquals(packet.copy(sequence = 0), snapshot.lastControllerPacket)
         assertTrue(snapshot.connected)
+
+        ControllerDiagnostics.receiverStarted(4950)
+        val restarted = ControllerDiagnostics.snapshot(now + 17)
+        assertEquals(null, restarted.lastControllerPacket)
+        assertEquals(null, restarted.lastSequence)
+        assertEquals(0, restarted.circleX)
+        assertEquals(0, restarted.circleY)
+        assertEquals(0L, restarted.buttons)
+        assertEquals(false, restarted.touching)
+        assertEquals(0, restarted.packetsPerSecond)
+        assertEquals(0, restarted.intervalSampleCount)
     }
 
     @Test
