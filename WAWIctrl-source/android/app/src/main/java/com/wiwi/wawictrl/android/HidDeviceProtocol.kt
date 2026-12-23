@@ -178,9 +178,9 @@ internal object HidDeviceProtocol {
     internal fun sensorFeatureReport(reportId: Int): ByteArray {
         require(reportId in 1..2) { "ID de informe de sensor no reconocido: $reportId." }
         return if (reportId == 1) {
-            byteArrayOf(1, 1, 0, 0, 0, 0, 16, 0, 0, 0, 1, 0, 0, 255, 127, 1, 128)
+            byteArrayOf(1, 1, 0, 0, 0, 0, 16, 0, 0, 0, 1, 0, 0, -1, 127, 1, -128)
         } else {
-            byteArrayOf(2, 1, 0, 0, 0, 0, 16, 0, 0, 0, 1, 0, 0, 255, 127, 1, 128)
+            byteArrayOf(2, 1, 0, 0, 0, 0, 16, 0, 0, 0, 1, 0, 0, -1, 127, 1, -128)
         }
     }
 
