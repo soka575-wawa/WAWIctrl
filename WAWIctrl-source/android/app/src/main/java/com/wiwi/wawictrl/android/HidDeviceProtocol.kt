@@ -141,6 +141,9 @@ internal object HidDeviceProtocol {
         return """{"id":3,"command":"register","name":"WAWIctrl Motion Sensors","vid":0x18d1,"pid":0x3d03,"bus":"bluetooth","descriptor":[${descriptorJson}],"feature_reports":[{"id":0,"data":[1,1,16,0,1,1,16,0]}]}"""
     }
 
+    fun setReportReplyCommand(success: Boolean = true): String =
+        """{"id":3,"command":"send_set_report_reply","success":"$success"}"""
+
     fun reportCommand(report: ByteArray): String {
         val deviceId = when (report.size) {
             REPORT_SIZE -> 1
