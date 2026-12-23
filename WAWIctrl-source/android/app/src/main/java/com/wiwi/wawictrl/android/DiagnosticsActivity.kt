@@ -281,76 +281,111 @@ class DiagnosticsActivity : Activity() {
 
     @Suppress("DEPRECATION")
     private fun copyReport() {
-        val snapshot = ControllerDiagnostics.snapshot(android.os.SystemClock.elapsedRealtime())
+        val now = android.os.SystemClock.elapsedRealtime()
+        val snapshot = ControllerDiagnostics.snapshot(now)
         val (shizukuAvailable, shizukuPermission) = getShizukuState()
         val (imeEnabled, imeSelected) = getKeyboardState()
         val virtualDevice = findVirtualGamepad()
-        val loss = String.format(Locale.US, "%.1f", snapshot.estimatedLossPercent)
-        val appVersion = try {
-            packageManager.getPackageInfo(packageName, 0).versionName ?: "unknown"
+        val appInfo = try {
+            packageManager.getPackageInfo(packageName, 0)
         } catch (_: Exception) {
-            "unknown"
+            null
         }
+        val appVersion = appInfo?.versionName ?: "unknown"
+        val appVersionCode = appInfo?.let {
+            if (Build.VERSION.SDK_INT >= 28) it.longVersionCode.toString()
+            else it.versionCode.toString()
+        } ?: "unknown"
         val packet = snapshot.lastControllerPacket
+        val loss = String.format(Locale.US, "%.1f", snapshot.estimatedLossPercent)
+        val invalidReasons = snapshot.invalidPacketReasons.toSortedMap()
+            .entries.joinToString(", ") { "${it.key}=${it.value}" }.ifEmpty { "none" }
+        val virtualDeviceSummary = virtualDevice?.let { device ->
+            val axes = device.motionRanges.joinToString("; ") { range ->
+                "axis=${range.axis} min=${String.format(Locale.US, "%.2f", range.min)} " +
+                    "max=${String.format(Locale.US, "%.2f", range.max)} " +
+                    "flat=${String.format(Locale.US, "%.2f", range.flat)} " +
+                    "fuzz=${String.format(Locale.US, "%.2f", range.fuzz)} " +
+                    "resolution=${String.format(Locale.US, "%.2f", range.resolution)}"
+            }.ifEmpty { "none" }
+            "name=${device.name}; vendor=${device.vendorId}; product=${device.productId}; " +
+                "sources=0x${device.sources.toString(16)}; motionRanges=${axes}"
+        } ?: "not found"
+        val protocolVersions = "v1=${snapshot.protocolV1Packets}, " +
+            "v2=${snapshot.protocolV2Packets}, v4=${snapshot.protocolV4Packets}, " +
+            "v5=${snapshot.protocolV5Packets}"
         val report = listOf(
             "WAWIctrl diagnostics",
-            "App version: $appVersion",
+            "App version: ${appVersion}",
+            "App version code: ${appVersionCode}",
+            "Android manufacturer: ${Build.MANUFACTURER}",
+            "Android brand/model/device: ${Build.BRAND} / ${Build.MODEL} / ${Build.DEVICE}",
+            "Android release: ${Build.VERSION.RELEASE}",
             "Android API: ${Build.VERSION.SDK_INT}",
+            "Android build display: ${Build.DISPLAY}",
+            "Supported ABIs: ${Build.SUPPORTED_ABIS.joinToString(", ")}",
+            "Locale: ${Locale.getDefault().toLanguageTag()}",
             "Process ID: ${snapshot.processId}",
             "Process uptime ms: ${snapshot.processUptimeMs}",
             "Foreground service running: ${snapshot.serviceRunning}",
             "Foreground service uptime ms: ${snapshot.serviceUptimeMs ?: "n/a"}",
             "Receiver listening: ${snapshot.receiverListening}",
             "Receiver error: ${snapshot.receiverError ?: "none"}",
-            "3DS connected: ${snapshot.connected}",
+            "3DS connected (valid packet within 1800 ms): ${snapshot.connected}",
             "UDP port: ${snapshot.receiverPort}",
             "Receiver uptime ms: ${snapshot.receiverUptimeMs ?: "n/a"}",
-            "Socket binds: ${snapshot.socketBindCount}",
-            "Socket reopenings: ${snapshot.socketReopenCount}",
-            "Socket retries: ${snapshot.socketRetryCount}",
+            "Socket binds/reopenings/retries: ${snapshot.socketBindCount}/${snapshot.socketReopenCount}/${snapshot.socketRetryCount}",
             "Last socket error: ${snapshot.lastSocketError ?: "none"}",
             "Last socket error age ms: ${snapshot.lastSocketErrorAgeMs ?: "n/a"}",
+            "UDP datagrams received: ${snapshot.receivedDatagrams}",
+            "Valid accepted packets: ${snapshot.validPackets}",
+            "Invalid packets: ${snapshot.invalidPackets}",
+            "Invalid packet reasons: ${invalidReasons}",
+            "Stale packets: ${snapshot.stalePackets}",
+            "Duplicate/out-of-order packets: ${snapshot.duplicatePackets}/${snapshot.outOfOrderPackets}",
+            "Estimated lost sequence numbers: ${snapshot.estimatedLostPackets} (${loss}%)",
+            "Loss note: estimated from forward 16-bit sequence gaps, not measured at Wi-Fi/RF level.",
+            "Protocol packet counts: ${protocolVersions}",
+            "Packets per second (rolling 1s): ${snapshot.packetsPerSecond}",
+            "Average packet interval ms: ${snapshot.averageIntervalMs} (${snapshot.intervalSampleCount} samples)",
+            "Interval jitter ms (mean absolute deviation): ${snapshot.jitterMs}",
+            "Last accepted packet age ms: ${snapshot.lastPacketAgeMs ?: "n/a"}",
+            "Controller state changes/maintenance packets: ${snapshot.stateChanges}/${snapshot.maintenancePackets}",
+            "ACK packets sent: ${snapshot.ackSentPackets}",
+            "ACK send errors: ${snapshot.ackSendErrors}",
             "Last ACK send error: ${snapshot.lastAckError ?: "none"}",
             "Last Wi-Fi event: ${snapshot.lastNetworkEvent ?: "none"}",
-            "Valid packets: ${snapshot.validPackets}",
-            "Controller state changes: ${snapshot.stateChanges}",
-            "Keepalive packets: ${snapshot.maintenancePackets}",
-            "Invalid packets: ${snapshot.invalidPackets}",
-            "Stale packets: ${snapshot.stalePackets}",
-            "Estimated lost packets: ${snapshot.estimatedLostPackets} ($loss%)",
-            "Packets per second: ${snapshot.packetsPerSecond}",
-            "Average interval ms: ${snapshot.averageIntervalMs}",
-            "Jitter ms: ${snapshot.jitterMs}",
-            "Shizuku available: $shizukuAvailable",
+            "Shizuku available: ${shizukuAvailable}",
             "Shizuku permission: ${shizukuPermission ?: "unknown"}",
             "Control mode: ${snapshot.controlMode}",
             "HID backend: ${snapshot.hidBackend}",
             "HID status: ${snapshot.hidStatus}",
-            "Android recognizes virtual gamepad: ${virtualDevice != null}",
-            "Keyboard IME enabled: $imeEnabled",
-            "Keyboard IME selected: $imeSelected",
+            "Android recognizes WAWIctrl virtual gamepad: ${virtualDevice != null}",
+            "Virtual gamepad details: ${virtualDeviceSummary}",
+            "Keyboard IME enabled: ${imeEnabled}",
+            "Keyboard IME selected: ${imeSelected}",
             "InputConnection available: ${KeyboardInputBridge.inputConnectionAvailable}",
-            "Protocol version: ${packet?.protocolVersion ?: "n/a"}",
+            "Protocol version (last accepted): ${packet?.protocolVersion ?: "n/a"}",
             "Last sequence: ${snapshot.lastSequence ?: "n/a"}",
-            "Circle Pad: ${snapshot.circleX},${snapshot.circleY}",
+            "Circle Pad: ${packet?.let { "${it.circleX},${it.circleY}" } ?: "n/a"}",
             "Right stick: ${packet?.let { "${it.rightStickX},${it.rightStickY}" } ?: "n/a"}",
             "New 3DS inputs enabled: ${packet?.new3dsInputsEnabled ?: "n/a"}",
             "New 3DS C-stick: ${packet?.let { "${it.new3dsCStickX},${it.new3dsCStickY}" } ?: "n/a"}",
-            "New 3DS ZL/ZR: ${packet?.new3dsZlPressed ?: "n/a"}/${packet?.new3dsZrPressed ?: "n/a"}",
-            "Physical inputs enabled: ${packet?.physicalEnabled ?: "n/a"}",
-            "Touchscreen enabled: ${packet?.touchscreenEnabled ?: "n/a"}",
-            "L2/R2 values: ${packet?.leftTriggerValue ?: "n/a"}/${packet?.rightTriggerValue ?: "n/a"}",
-            "L2/R2 digital: ${packet?.leftTriggerDigitalMode ?: "n/a"}/${packet?.rightTriggerDigitalMode ?: "n/a"}",
-            "L2/R2 pressed: ${packet?.leftTriggerPressed ?: "n/a"}/${packet?.rightTriggerPressed ?: "n/a"}",
-            "Touch coordinates: ${if (snapshot.touching) "${snapshot.touchX},${snapshot.touchY}" else "n/a"}",
+            "New 3DS ZL/ZR: ${packet?.let { "${it.new3dsZlPressed}/${it.new3dsZrPressed}" } ?: "n/a"}",
+            "Physical/touchscreen inputs enabled: ${packet?.let { "${it.physicalEnabled}/${it.touchscreenEnabled}" } ?: "n/a"}",
+            "L2/R2 values: ${packet?.let { "${it.leftTriggerValue}/${it.rightTriggerValue}" } ?: "n/a"}",
+            "L2/R2 digital modes: ${packet?.let { "${it.leftTriggerDigitalMode}/${it.rightTriggerDigitalMode}" } ?: "n/a"}",
+            "L2/R2 pressed: ${packet?.let { "${it.leftTriggerPressed}/${it.rightTriggerPressed}" } ?: "n/a"}",
+            "Buttons mask: ${packet?.let { "0x${it.buttons.toString(16)}" } ?: "n/a"}",
+            "Touch active: ${packet?.touching ?: "n/a"}",
+            "Touch coordinates: ${packet?.let { if (it.touching) "${it.touchX},${it.touchY}" else "inactive" } ?: "n/a"}",
             "Touchpad contact: ${packet?.touchpadContact ?: "n/a"}",
             "Mouse delta: ${packet?.let { "${it.mouseDx},${it.mouseDy}" } ?: "n/a"}",
-            "Mouse left/right click: ${packet?.mouseLeftClick ?: "n/a"}/${packet?.mouseRightClick ?: "n/a"}",
-            "Buttons: 0x${snapshot.buttons.toString(16)}",
-            "Touch active: ${snapshot.touching}",
+            "Mouse left/right click: ${packet?.let { "${it.mouseLeftClick}/${it.mouseRightClick}" } ?: "n/a"}",
             "Recent events:",
             *snapshot.recentEvents.toTypedArray(),
-            "RTT: unavailable (requires a protocol update)"
+            "RTT: unavailable; the current 3DCA acknowledgement has no measured round-trip time field.",
+            "Privacy: sender IP, sender UDP port, MAC address, Wi-Fi network name and device descriptor are omitted."
         ).joinToString("\n")
 
         val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
