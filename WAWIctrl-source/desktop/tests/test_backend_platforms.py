@@ -84,7 +84,7 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             try:
                 backend.apply(make_packet(buttons=1 | (1 << 18)))
                 self.assertAlmostEqual(backend.pad.right_stick["x_value_float"], 0.5)
-                self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], -1.0)
+                self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], 1.0)  # DS4 Y axis is inverted relative to X360.
                 self.assertEqual(backend.pad.left_trigger_value, 128)
                 self.assertEqual(backend.pad.right_trigger_value, 255)
                 self.assertIn(buttons.DS4_BUTTON_CROSS, backend.pad.pressed)
