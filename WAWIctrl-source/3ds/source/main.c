@@ -1687,12 +1687,11 @@ static void draw_battery_indicator(bool forceRedraw) {
         }
     }
 
-    /* Indicador abajo a la derecha, en el espacio libre bajo el panel de estado.
-     * Orden horizontal: porcentaje y, a su derecha, bateria.
-     * El texto ocupa cuatro celdas fijas y se centra verticalmente con el icono.
+    /* Indicador abajo a la derecha, bajo el panel de estado.
+     * El porcentaje reserva cuatro celdas (incluido 100%) antes del icono.
      */
     const int x = 365;
-    const int y = 225;
+    const int y = 223;
     const int bodyWidth = 22;
     const UiColor outline = UI_TEXT_COLOR;
     const UiColor chargeColor =
@@ -1702,7 +1701,7 @@ static void draw_battery_indicator(bool forceRedraw) {
     ui_fill_rect(&topConsole, 327, 223, 65, 14, UI_BACKGROUND);
     ui_print_label(&topConsole, 329, 225, 32, percentText, UI_TEXT_COLOR, UI_BACKGROUND);
 
-    /* Bateria compacta de 10 px de alto, alineada con el porcentaje. */
+    /* El icono de 10 px queda centrado con la celda de texto de 8 px. */
     ui_fill_rect(&topConsole, x, y, bodyWidth, 1, outline);
     ui_fill_rect(&topConsole, x, y + 9, bodyWidth, 1, outline);
     ui_fill_rect(&topConsole, x, y, 1, 10, outline);
