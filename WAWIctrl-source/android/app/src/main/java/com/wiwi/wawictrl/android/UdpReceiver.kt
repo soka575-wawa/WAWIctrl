@@ -68,9 +68,12 @@ class UdpReceiver(
 
                         if (!running) break
                         val source = datagram.address?.hostAddress ?: "desconocida"
+                        ControllerDiagnostics.recordDatagramReceived()
                         val decoded = ControllerPacket.decode(datagram.data, datagram.length)
                         if (decoded == null) {
-                            ControllerDiagnostics.recordInvalidPacket()
+                            ControllerDiagnostics.recordInvalidPacket(
+                                invalidDatagramReason(datagram.data, datagram.length)
+                            )
                             onInvalidPacket(source, datagram.length)
                             continue
                         }
@@ -78,7 +81,7 @@ class UdpReceiver(
                         val now = SystemClock.elapsedRealtime()
                         val senderEndpoint = "${source}:${datagram.port}"
                         if (!sequenceTracker.accept(senderEndpoint, decoded.sequence, now)) {
-                            ControllerDiagnostics.recordStalePacket()
+                            ControllerDiagnostics.recordStalePacket(senderEndpoint, decoded.sequence)
                             onStalePacket(source, decoded.sequence)
                             continue
                         }
@@ -90,6 +93,7 @@ class UdpReceiver(
                             val ack = ControllerPacket.encodeAck(decoded.sequence)
                             val response = DatagramPacket(ack, ack.size, datagram.address, datagram.port)
                             localSocket.send(response)
+                            ControllerDiagnostics.recordAckSendSuccess()
                         } catch (error: Exception) {
                             ControllerDiagnostics.recordAckSendError(
                                 "${error.javaClass.simpleName}: ${error.message ?: "desconocido"}"
