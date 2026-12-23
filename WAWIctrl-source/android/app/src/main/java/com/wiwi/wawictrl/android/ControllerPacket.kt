@@ -3,7 +3,7 @@ package com.wiwi.wawictrl.android
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Decodes 3DCP v1 (20 bytes) and v2 (26 bytes). */
+/** Decodes 3DCP v1 (20 bytes), v2 (26 bytes) and v3 (44 bytes). */
 data class ControllerPacket(
     val sequence: Int,
     val buttons: Long,
@@ -20,7 +20,22 @@ data class ControllerPacket(
     val leftTriggerDigitalMode: Boolean = false,
     val rightTriggerDigitalMode: Boolean = false,
     val leftTriggerPressed: Boolean = false,
-    val rightTriggerPressed: Boolean = false
+    val rightTriggerPressed: Boolean = false,
+    val gyroActive: Boolean = false,
+    val accelActive: Boolean = false,
+    val physicalEnabled: Boolean = true,
+    val touchscreenEnabled: Boolean = true,
+    val touchpadContact: Boolean = false,
+    val mouseDx: Int = 0,
+    val mouseDy: Int = 0,
+    val mouseLeftClick: Boolean = false,
+    val mouseRightClick: Boolean = false,
+    val gyroX: Int = 0,
+    val gyroY: Int = 0,
+    val gyroZ: Int = 0,
+    val accelX: Int = 0,
+    val accelY: Int = 0,
+    val accelZ: Int = 0
 ) {
     /** True when all fields that affect the received controller state are unchanged. */
     fun hasSameControllerState(other: ControllerPacket): Boolean =
@@ -35,7 +50,16 @@ data class ControllerPacket(
             leftTriggerDigitalMode == other.leftTriggerDigitalMode &&
             rightTriggerDigitalMode == other.rightTriggerDigitalMode &&
             leftTriggerPressed == other.leftTriggerPressed &&
-            rightTriggerPressed == other.rightTriggerPressed
+            rightTriggerPressed == other.rightTriggerPressed &&
+            gyroActive == other.gyroActive && accelActive == other.accelActive &&
+            physicalEnabled == other.physicalEnabled &&
+            touchscreenEnabled == other.touchscreenEnabled &&
+            touchpadContact == other.touchpadContact &&
+            mouseDx == other.mouseDx && mouseDy == other.mouseDy &&
+            mouseLeftClick == other.mouseLeftClick &&
+            mouseRightClick == other.mouseRightClick &&
+            gyroX == other.gyroX && gyroY == other.gyroY && gyroZ == other.gyroZ &&
+            accelX == other.accelX && accelY == other.accelY && accelZ == other.accelZ
 
     /** Keyboard mode only consumes button and Circle Pad state; touch telemetry is irrelevant. */
     fun hasSameKeyboardInput(other: ControllerPacket): Boolean =
@@ -46,6 +70,7 @@ data class ControllerPacket(
         const val SIZE = 20
         const val SIZE_V1 = 20
         const val SIZE_V2 = 26
+        const val SIZE_V3 = 44
 
         private val MAGIC = byteArrayOf(
             '3'.code.toByte(), 'D'.code.toByte(),
@@ -57,6 +82,13 @@ data class ControllerPacket(
         private const val FLAG_R2_DIGITAL = 1 shl 2
         private const val FLAG_L2_PRESSED = 1 shl 3
         private const val FLAG_R2_PRESSED = 1 shl 4
+        private const val SOURCE_GYRO_ACTIVE = 1 shl 0
+        private const val SOURCE_ACCEL_ACTIVE = 1 shl 1
+        private const val SOURCE_PHYSICAL_ENABLED = 1 shl 2
+        private const val SOURCE_TOUCHSCREEN_ENABLED = 1 shl 3
+        private const val TOUCHPAD_CONTACT = 1 shl 0
+        private const val TOUCHPAD_LEFT_CLICK = 1 shl 1
+        private const val TOUCHPAD_RIGHT_CLICK = 1 shl 2
 
         /** ACK 3DCA v1 remains unchanged for both input versions. */
         fun encodeAck(sequence: Int): ByteArray {
@@ -86,6 +118,7 @@ data class ControllerPacket(
             val expectedLength = when (version) {
                 1 -> SIZE_V1
                 2 -> SIZE_V2
+                3 -> SIZE_V3
                 else -> return null
             }
 
@@ -104,11 +137,47 @@ data class ControllerPacket(
             var leftTriggerValue = 0
             var rightTriggerValue = 0
 
-            if (version == 2) {
+            if (version >= 2) {
                 rightStickX = input.short.toInt()
                 rightStickY = input.short.toInt()
                 leftTriggerValue = input.get().toInt() and 0xFF
                 rightTriggerValue = input.get().toInt() and 0xFF
+            }
+
+            var gyroActive = false
+            var accelActive = false
+            var physicalEnabled = true
+            var touchscreenEnabled = true
+            var touchpadContact = false
+            var mouseDx = 0
+            var mouseDy = 0
+            var mouseLeftClick = false
+            var mouseRightClick = false
+            var gyroX = 0
+            var gyroY = 0
+            var gyroZ = 0
+            var accelX = 0
+            var accelY = 0
+            var accelZ = 0
+
+            if (version == 3) {
+                val sourceFlags = input.get().toInt() and 0xFF
+                val touchpadFlags = input.get().toInt() and 0xFF
+                gyroActive = (sourceFlags and SOURCE_GYRO_ACTIVE) != 0
+                accelActive = (sourceFlags and SOURCE_ACCEL_ACTIVE) != 0
+                physicalEnabled = (sourceFlags and SOURCE_PHYSICAL_ENABLED) != 0
+                touchscreenEnabled = (sourceFlags and SOURCE_TOUCHSCREEN_ENABLED) != 0
+                touchpadContact = (touchpadFlags and TOUCHPAD_CONTACT) != 0
+                mouseLeftClick = (touchpadFlags and TOUCHPAD_LEFT_CLICK) != 0
+                mouseRightClick = (touchpadFlags and TOUCHPAD_RIGHT_CLICK) != 0
+                mouseDx = input.short.toInt()
+                mouseDy = input.short.toInt()
+                gyroX = input.short.toInt()
+                gyroY = input.short.toInt()
+                gyroZ = input.short.toInt()
+                accelX = input.short.toInt()
+                accelY = input.short.toInt()
+                accelZ = input.short.toInt()
             }
 
             return ControllerPacket(
@@ -130,8 +199,19 @@ data class ControllerPacket(
                     (flags and FLAG_R2_DIGITAL) != 0,
                 leftTriggerPressed = version == 2 &&
                     (flags and FLAG_L2_PRESSED) != 0,
-                rightTriggerPressed = version == 2 &&
-                    (flags and FLAG_R2_PRESSED) != 0
+                rightTriggerPressed = version >= 2 &&
+                    (flags and FLAG_R2_PRESSED) != 0,
+                gyroActive = gyroActive,
+                accelActive = accelActive,
+                physicalEnabled = physicalEnabled,
+                touchscreenEnabled = touchscreenEnabled,
+                touchpadContact = touchpadContact,
+                mouseDx = mouseDx,
+                mouseDy = mouseDy,
+                mouseLeftClick = mouseLeftClick,
+                mouseRightClick = mouseRightClick,
+                gyroX = gyroX, gyroY = gyroY, gyroZ = gyroZ,
+                accelX = accelX, accelY = accelY, accelZ = accelZ
             )
         }
     }
