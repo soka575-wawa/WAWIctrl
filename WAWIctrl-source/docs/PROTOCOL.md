@@ -1,8 +1,8 @@
 # WAWIctrl UDP protocol
 
-All multi-byte integers are big-endian. The Nintendo 3DS sender emits a `3DCP` v2 packet immediately when the controller state changes, including every sampled analog-axis change (up to about 60 packets per second during continuous movement). When the state remains unchanged, it sends a keepalive every 250 ms. The default destination port is UDP `4950`.
+All multi-byte integers are big-endian. The Nintendo 3DS sender emits a `3DCP` v3 packet immediately when the controller state changes, including sampled analog, touchpad and motion changes (up to about 60 packets per second during continuous movement). When the state remains unchanged, it sends a keepalive every 250 ms. The default destination port is UDP `4950`.
 
-Android accepts both v1 and v2 input packets for backward compatibility. The current 3DS implementation sends v2.
+Android and Desktop receivers accept v1, v2 and v3 input packets for backward compatibility. The current 3DS implementation sends v3. A receiver that only supports v1/v2 rejects v3 because the protocol version and datagram length must match.
 
 ## Input packet: `3DCP` v2 (26 bytes)
 
@@ -55,9 +55,35 @@ For L2/R2, analog mode uses the pressure bytes. Digital mode uses the correspond
 
 Touch coordinates are transported as telemetry; this does not inject Android touchscreen gestures. The 3DS touchscreen has a single touch point, so it activates at most one virtual control at a time.
 
+## Input packet: `3DCP` v3 (44 bytes)
+
+Version 3 preserves the complete v2 payload at offsets 0–25 and appends the input-source state, relative mouse data, gyroscope and accelerometer samples.
+
+| Offset | Size | Field | Description |
+| ---: | ---: | --- | --- |
+| 0–25 | 26 | v2 base | Same fields and meanings as `3DCP` v2, including the button bit assignments above |
+| 26 | 1 | Source flags | Bit 0: gyroscope enabled/read; bit 1: accelerometer enabled/read; bit 2: physical buttons/Circle Pad forwarding enabled; bit 3: touchscreen-control forwarding enabled; bits 4–7 reserved |
+| 27 | 1 | Touchpad flags | Bit 0: touchpad contact; bit 1: left-click pulse; bit 2: right-click pulse; bits 3–7 reserved |
+| 28 | 2 | Mouse delta X | Signed 16-bit relative movement since the previous sample |
+| 30 | 2 | Mouse delta Y | Signed 16-bit relative movement since the previous sample |
+| 32 | 2 | Gyroscope X | Signed 16-bit raw sensor value |
+| 34 | 2 | Gyroscope Y | Signed 16-bit raw sensor value |
+| 36 | 2 | Gyroscope Z | Signed 16-bit raw sensor value |
+| 38 | 2 | Accelerometer X | Signed 16-bit raw sensor value |
+| 40 | 2 | Accelerometer Y | Signed 16-bit raw sensor value |
+| 42 | 2 | Accelerometer Z | Signed 16-bit raw sensor value |
+
+The six motion values are the raw signed samples returned by libctru; they are not converted to degrees per second or m/s² by the 3DS sender. A clear gyro/accelerometer source flag means that the corresponding sensor is disabled and its three payload values are zero.
+
+The physical-input source flag controls forwarding of the physical buttons and Circle Pad. The touchscreen source flag controls forwarding of touchscreen virtual controls, including the touchpad. These switches do not disable the 3DS touchscreen or buttons for WAWIctrl's own settings/editor interface.
+
+The touchpad sends relative deltas, not absolute screen coordinates. A short tap produces a left-click pulse; two taps of the same click zone within the double-tap interval produce two distinct pulses. The bottom strip of the touchpad produces right-click pulses. There is no dedicated double-click bit in the wire format: the receiver receives two click pulses. The touchpad's left- and right-click functions can be enabled or disabled independently in the 3DS editor.
+
+Android's Shizuku HID path registers a separate relative mouse device and exposes the six motion values as additional raw HID axes. Windows exposes the samples through the virtual DualShock 4 extended motion report. Linux exposes them as six additional absolute axes on the virtual evdev gamepad and exposes the touchpad through a separate uinput mouse. These are device-level inputs, not a universal sensor API: a game or application must support the relevant controller/axis format to consume motion data. In particular, XInput-only games do not automatically gain gyro support.
+
 ## Legacy input packet: `3DCP` v1 (20 bytes)
 
-Android continues to accept the earlier v1 format:
+Android and Desktop continue to accept the earlier v1 format:
 
 | Offset | Size | Field | Description |
 | ---: | ---: | --- | --- |
@@ -71,11 +97,11 @@ Android continues to accept the earlier v1 format:
 | 16 | 2 | Touch X | Unsigned 16-bit coordinate |
 | 18 | 2 | Touch Y | Unsigned 16-bit coordinate |
 
-In v1, right stick and trigger values are treated as neutral by Android. The current 3DS sender does not emit v1.
+In v1, right stick and trigger values are treated as neutral by Android. The current 3DS sender emits v3, not v1.
 
 ## Receiver acknowledgement: `3DCA` v1 (8 bytes)
 
-The acknowledgement format is unchanged for both input packet versions.
+The acknowledgement format is unchanged for v1, v2 and v3 input packets.
 
 | Offset | Size | Field | Description |
 | ---: | ---: | --- | --- |
@@ -90,6 +116,6 @@ The Android receiver responds to the UDP source address and source port of every
 
 The sender and receiver must be able to communicate directly over the same local network. Guest network isolation and hotspot client isolation can prevent packet or acknowledgement delivery. No cloud relay or Internet service is part of this protocol.
 
-Android filters duplicate and out-of-order sequence values per sender endpoint (source IPv4 address and UDP source port). A changed endpoint starts a new sender session immediately; if the same endpoint is reused after more than 1.8 seconds without an accepted packet, Android also resets the sequence window. This allows the receiver to recover when the 3DS homebrew restarts and its UDP source port changes.
+Android and Desktop filter duplicate and out-of-order sequence values per sender endpoint (source IPv4 address and UDP source port). A changed endpoint starts a new sender session immediately; if the same endpoint is reused after more than 1.8 seconds without an accepted packet, Android also resets the sequence window. This allows the receiver to recover when the 3DS homebrew restarts and its UDP source port changes.
 
 Packets are not encrypted or authenticated. Another device able to reach the UDP receiver could forge controller input. Use WAWIctrl only on a trusted local network.
