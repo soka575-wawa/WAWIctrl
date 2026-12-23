@@ -98,10 +98,10 @@ class HidDeviceProtocolTest {
         assertTrue(sensors.contains("0x85,0x1")) // Accelerometer report ID
         assertTrue(sensors.contains("0x85,0x2")) // Gyrometer report ID
         assertTrue(sensors.contains("feature_reports"))
-        assertTrue(sensors.contains("""{"id":1,"data":[1,1,1,1,1,0,16,0,0,0,0,0,255,127,1,128]}"""))
-        assertTrue(sensors.contains("""{"id":2,"data":[2,1,1,1,1,0,16,0,0,0,0,0,255,127,1,128]}"""))
-        assertArrayEquals(byteArrayOf(1, 1, 1, 1, 1, 0, 16, 0, 0, 0, 0, 0, -1, 127, 1, -128), HidDeviceProtocol.sensorFeatureReport(1))
-        assertArrayEquals(byteArrayOf(2, 1, 1, 1, 1, 0, 16, 0, 0, 0, 0, 0, -1, 127, 1, -128), HidDeviceProtocol.sensorFeatureReport(2))
+        assertTrue(sensors.contains("""{"id":1,"data":[1,2,2,2,2,0,16,0,0,0,0,0,255,127,1,128]}"""))
+        assertTrue(sensors.contains("""{"id":2,"data":[2,2,2,2,2,0,16,0,0,0,0,0,255,127,1,128]}"""))
+        assertArrayEquals(byteArrayOf(1, 2, 2, 2, 2, 0, 16, 0, 0, 0, 0, 0, -1, 127, 1, -128), HidDeviceProtocol.sensorFeatureReport(1))
+        assertArrayEquals(byteArrayOf(2, 2, 2, 2, 2, 0, 16, 0, 0, 0, 0, 0, -1, 127, 1, -128), HidDeviceProtocol.sensorFeatureReport(2))
         assertEquals(HidDeviceProtocol.SENSOR_FEATURE_REPORT_SIZE, HidDeviceProtocol.sensorFeatureReport(1).size)
         assertTrue(sensors.contains("0xa,0x16,0x3")) // Reporting State property.
         assertTrue(sensors.contains("0xa,0x19,0x3")) // Power State property.
@@ -113,6 +113,9 @@ class HidDeviceProtocolTest {
         assertTrue(sensors.contains("0xa,0x56,0x34")) // Gyrometer minimum.
         assertTrue(sensors.contains("0x25,0x5")) // Six defined sensor event selectors.
         assertTrue(sensors.contains("0x81,0x0")) // State and event are data input fields.
+        assertTrue(sensors.contains("0x15,0x01,0x25,0x03")) // Connection selectors start at 1.
+        assertTrue(sensors.contains("0x15,0x01,0x25,0x06")) // Reporting and power selectors use 1..6.
+        assertTrue(sensors.contains("0x15,0x01,0x25,0x07")) // Sensor State selectors use 1..7.
         assertTrue(sensors.contains("0xa,0x53,0x4")) // Accelerometer X.
         assertTrue(sensors.contains("0xa,0x57,0x4")) // Gyrometer X.
 
