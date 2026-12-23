@@ -1604,7 +1604,6 @@ static void ui_draw_top_base(void) {
     ui_draw_panel(&topConsole, 8, 16, 384, 40, UI_PANEL, UI_BORDER);
     ui_draw_panel(&topConsole, 8, 56, 384, 40, UI_PANEL_ALT, UI_BORDER);
     ui_draw_panel(&topConsole, 8, 104, 384, 64, UI_PANEL, UI_BORDER);
-    ui_draw_panel(&topConsole, 8, 176, 384, 48, UI_PANEL_ALT, UI_BORDER);
 }
 
 static void ui_draw_bottom_base(void) {
@@ -1692,27 +1691,28 @@ static void draw_battery_indicator(bool forceRedraw) {
      * Orden horizontal: porcentaje y, a su derecha, bateria.
      * El texto ocupa cuatro celdas fijas y se centra verticalmente con el icono.
      */
-    const int x = 362;
-    const int y = 214;
-    const int bodyWidth = 24;
+    /* Reservar la bateria en la cabecera evita que los mensajes de estado la tapen. */
+    const int x = 358;
+    const int y = 4;
+    const int bodyWidth = 22;
     const UiColor outline = UI_TEXT_COLOR;
     const UiColor chargeColor =
         validPercent && batteryPercent <= 25 ? UI_WARNING : UI_GOOD;
 
-    /* Limpia solo el area reservada con el mismo color del fondo, sin crear una caja. */
-    ui_fill_rect(&topConsole, 316, 210, 76, 20, UI_BACKGROUND);
-    ui_print_label(&topConsole, 320, 216, 32, percentText, UI_TEXT_COLOR, UI_BACKGROUND);
+    /* Limpia dentro de la cabecera, conservando el color azul del panel. */
+    ui_fill_rect(&topConsole, 304, 3, 80, 12, UI_PANEL_ALT);
+    ui_print_label(&topConsole, 308, 4, 32, percentText, UI_TEXT_COLOR, UI_PANEL_ALT);
 
-    /* Contorno y terminal: dibujo por pixeles, sin caja de fondo solida. */
+    /* Bateria compacta de 10 px de alto, completamente dentro de la cabecera. */
     ui_fill_rect(&topConsole, x, y, bodyWidth, 1, outline);
-    ui_fill_rect(&topConsole, x, y + 11, bodyWidth, 1, outline);
-    ui_fill_rect(&topConsole, x, y, 1, 12, outline);
-    ui_fill_rect(&topConsole, x + bodyWidth - 1, y, 1, 12, outline);
-    ui_fill_rect(&topConsole, x + bodyWidth, y + 3, 3, 6, outline);
+    ui_fill_rect(&topConsole, x, y + 9, bodyWidth, 1, outline);
+    ui_fill_rect(&topConsole, x, y, 1, 10, outline);
+    ui_fill_rect(&topConsole, x + bodyWidth - 1, y, 1, 10, outline);
+    ui_fill_rect(&topConsole, x + bodyWidth, y + 3, 3, 4, outline);
 
-    /* Cada carga representa un cuarto: 0%, 1-25%, 26-50%, 51-75%, 76-100%. */
+    /* Cada segmento representa un cuarto de carga. */
     for (unsigned int i = 0; i < segmentCount; ++i) {
-        ui_fill_rect(&topConsole, x + 3 + (int)i * 5, y + 3, 3, 6, chargeColor);
+        ui_fill_rect(&topConsole, x + 3 + (int)i * 4, y + 3, 2, 4, chargeColor);
     }
     lastBatteryDrawnPercent = batteryPercent;
 }
@@ -1847,11 +1847,12 @@ static void draw_status(const char *targetIp, int targetPort,
     print_ui_line(48, "");
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
     print_ui_line(48, "%s", UI_TEXT("ESTADO", "STATUS"));
-    ui_set_text_style(receiverConnected && !lastError ? UI_GOOD : UI_WARNING, UI_PANEL_ALT);
+    ui_set_text_style(receiverConnected && !lastError ? UI_GOOD : UI_WARNING, UI_PANEL);
     print_ui_line(48, "%s", connectionStatus ? connectionStatus : UI_TEXT("Iniciando...", "Starting..."));
     if (statusMessage && statusMessage[0]) {
-        ui_set_text_style(UI_WARNING, UI_PANEL_ALT);
-        print_ui_wrapped(48, statusMessage);
+        /* Un solo renglon evita que el mensaje invada el area inferior. */
+        ui_set_text_style(UI_WARNING, UI_PANEL);
+        print_ui_line(48, "%.*s", 48, statusMessage);
     }
 
     /* Clear leftover cells with the same fill as the status panel. */
@@ -2112,7 +2113,7 @@ static void draw_bottom_controls(const char *statusMessage) {
         draw_touch_button_full(history4);
     } else if (configTab == 1) {
         const char *shortcutsTitle = UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS");
-        print_ui_line(40, "%*s%s", (40 - (int)strlen(shortcutsTitle)) / 2, "", shortcutsTitle);
+        print_ui_line(40, "%s", shortcutsTitle);
         ui_set_text_style(UI_MUTED, UI_BACKGROUND);
         print_ui_wrapped(40, UI_TEXT("Captura la combinacion que mantengas pulsada.",
                                       "Capture the button combination you hold."));
@@ -2188,7 +2189,7 @@ static void draw_input_sources_menu(void) {
         ui_set_text_style(UI_TEXT_COLOR, UI_BACKGROUND);
         drawingUiRow = 8;
         print_ui_wrapped(40, UI_TEXT(
-            "Esta fuente de entrada no está disponible en esta versión de 3DS, ¿Aún así quieres activarlo?",
+            "Esta fuente de entrada no esta disponible en esta version de 3DS. Aun asi quieres activarlo?",
             "This input source is not available in this 3DS version. Do you still want to enable it?"));
         ui_draw_button(&bottomConsole, 8, 158, 148, 34,
                        UI_TEXT("CANCELAR", "CANCEL"), UI_PANEL_ALT, false);
@@ -3697,9 +3698,9 @@ int main(int argc, char **argv) {
         if (lastError) {
             connectionStatus = UI_TEXT("Error al enviar UDP", "UDP send error");
         } else if (receiverConnected) {
-            connectionStatus = UI_TEXT("Conectado: ACK confirmado", "Connected: ACK confirmed");
+            connectionStatus = UI_TEXT("Conectado con el receptor", "Receiver connected");
         } else if (hasLastSentState) {
-            connectionStatus = UI_TEXT("Esperando respuesta ACK...", "Waiting for ACK...");
+            connectionStatus = UI_TEXT("Esperando respuesta del receptor...", "Waiting for receiver response...");
         } else {
             connectionStatus = UI_TEXT("Iniciando envio UDP...", "Starting UDP transmission...");
         }

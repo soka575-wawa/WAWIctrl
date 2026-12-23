@@ -1231,6 +1231,8 @@ class MainWindow(QMainWindow):
                 self._backend = None
                 self.diagnostics.backend_error(str(error))
     def _process_packet(self, packet: ControllerPacket) -> None:
+        # La pantalla no debe esperar escrituras lentas en ViGEm/uinput.
+        self.bridge.packet.emit(packet)
         with self._backend_lock:
             backend = self._backend
             if backend is not None:
@@ -1239,7 +1241,6 @@ class MainWindow(QMainWindow):
             if self._mouse_backend is not None:
                 try: self._mouse_backend.apply(packet)
                 except Exception as error: self.diagnostics.backend_error(f"Error de ratón virtual: {error}")
-        self.bridge.packet.emit(packet)
     def _neutralize_backend(self) -> None:
         with self._backend_lock:
             for backend in (self._backend, self._mouse_backend):
@@ -1397,37 +1398,47 @@ class MainWindow(QMainWindow):
     def _display_packet(self, packet: ControllerPacket) -> None:
         self._latest_packet = packet
         self._refresh_input_tiles()
-        self.circle_value.setText(f"X: {packet.circle_x:4d}     Y: {packet.circle_y:4d}")
-        self.right_value.setText(f"X: {packet.right_stick_x:4d}     Y: {packet.right_stick_y:4d}")
-        self.touch_value.setText(
+        circle_text = f"X: {packet.circle_x:4d}     Y: {packet.circle_y:4d}"
+        right_text = f"X: {packet.right_stick_x:4d}     Y: {packet.right_stick_y:4d}"
+        touch_text = (
             f"{tr(self.data['language'], 'touching')} · X: {packet.touch_x}  Y: {packet.touch_y}"
-            if packet.touching else tr(self.data["language"], "no_touch")
+            if packet.touching else tr(self.data['language'], 'no_touch')
         )
+        if self.circle_value.text() != circle_text:
+            self.circle_value.setText(circle_text)
+        if self.right_value.text() != right_text:
+            self.right_value.setText(right_text)
+        if self.touch_value.text() != touch_text:
+            self.touch_value.setText(touch_text)
         self._refresh_new3ds_monitor()
 
     def _refresh_new3ds_monitor(self) -> None:
         packet = self._latest_packet
         language = self.data["language"]
         enabled = packet is not None and packet.new3ds_inputs_enabled
-        self.new3ds_status.setText(
+        status_text = (
             tr(language, "new3ds_inputs") + " · ON"
             if enabled else tr(language, "new3ds_not_enabled")
         )
         if enabled and packet.protocol_version >= 5:
-            self.new3ds_cstick_value.setText(
-                f"C-STICK · X: {packet.new3ds_cstick_x:4d}     Y: {packet.new3ds_cstick_y:4d}"
-            )
+            cstick_text = f"C-STICK · X: {packet.new3ds_cstick_x:4d}     Y: {packet.new3ds_cstick_y:4d}"
         elif enabled:
-            self.new3ds_cstick_value.setText(tr(language, "new3ds_data_not_available"))
+            cstick_text = tr(language, "new3ds_data_not_available")
         else:
-            self.new3ds_cstick_value.setText("C-STICK · X: —     Y: —")
+            cstick_text = "C-STICK · X: —     Y: —"
+        if self.new3ds_status.text() != status_text:
+            self.new3ds_status.setText(status_text)
+        if self.new3ds_cstick_value.text() != cstick_text:
+            self.new3ds_cstick_value.setText(cstick_text)
 
     def _refresh_input_tiles(self) -> None:
         packet = self._latest_packet
         if not hasattr(self, "input_tiles"):
             return
+        palette = PALETTES[self.data["theme"]]
+
         for name, tile in self.input_tiles.items():
-            tile.setText(name)
+            caption = name
             if packet is None:
                 pressed = False
             elif name in ("L2", "R2"):
@@ -1440,43 +1451,41 @@ class MainWindow(QMainWindow):
                         packet.right_trigger_digital, packet.right_trigger_pressed, packet.right_trigger
                     )
                 pressed = trigger_pressed if digital else pressure > 0
-                tile.setText(
+                caption = (
                     f"{name} [DIG {'ON' if trigger_pressed else 'OFF'}]"
                     if digital else f"{name} [ANA {pressure:03d}]"
                 )
             elif name in ("M1", "M2", "M3", "M4"):
                 pressed = packet.macro_pressed(int(name[1]) - 1)
-            elif name == "L2":
-                pressed = packet.left_trigger_pressed if packet.left_trigger_digital else packet.left_trigger > 0
-            elif name == "R2":
-                pressed = packet.right_trigger_pressed if packet.right_trigger_digital else packet.right_trigger > 0
             elif name in ("UP", "DOWN", "LEFT", "RIGHT"):
                 bit = {"UP": 8, "DOWN": 9, "LEFT": 10, "RIGHT": 11}[name]
                 pressed = packet.pressed(bit)
             else:
                 bit = {"A": 0, "B": 1, "X": 2, "Y": 3, "L": 4, "R": 5,
                        "START": 6, "SELECT": 7, "L3": 12, "R3": 13}.get(name)
-                pressed = packet.pressed(bit) if bit is not None else False
-            palette = PALETTES[self.data["theme"]]
-            if pressed:
-                tile.setStyleSheet(
-                    f"QLabel#InputTile {{ background: {palette['active']}; color: {palette['background']}; "
-                    "border: 1px solid transparent; border-radius: 11px; font-weight: 900; }}"
-                )
-            else:
-                tile.setStyleSheet("")
+                pressed = packet.pressed(bit) if packet is not None and bit is not None else False
+
+            if tile.text() != caption:
+                tile.setText(caption)
+            style = (
+                f"QLabel#InputTile {{ background: {palette['active']}; color: {palette['background']}; "
+                "border: 1px solid transparent; border-radius: 11px; font-weight: 900; }}"
+                if pressed else ""
+            )
+            if tile.styleSheet() != style:
+                tile.setStyleSheet(style)
 
         for name, tile in getattr(self, "new3ds_tiles", {}).items():
-            pressed = False if packet is None or packet.protocol_version < 5 else (
+            pressed = packet is not None and packet.protocol_version >= 5 and (
                 packet.new3ds_zl_pressed if name == "ZL" else packet.new3ds_zr_pressed
             )
-            if pressed:
-                tile.setStyleSheet(
-                    f"QLabel#InputTile {{ background: {palette['active']}; color: {palette['background']}; "
-                    "border: 1px solid transparent; border-radius: 11px; font-weight: 900; }}"
-                )
-            else:
-                tile.setStyleSheet("")
+            style = (
+                f"QLabel#InputTile {{ background: {palette['active']}; color: {palette['background']}; "
+                "border: 1px solid transparent; border-radius: 11px; font-weight: 900; }}"
+                if pressed else ""
+            )
+            if tile.styleSheet() != style:
+                tile.setStyleSheet(style)
 
     def _refresh_live_status(self) -> None:
         snap = self.diagnostics.snapshot()
