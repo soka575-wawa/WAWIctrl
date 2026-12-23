@@ -49,7 +49,8 @@ internal object ControllerDiagnostics {
         val lastSocketErrorAgeMs: Long?,
         val lastAckError: String?,
         val lastNetworkEvent: String?,
-        val recentEvents: List<String>
+        val recentEvents: List<String>,
+        val lastControllerPacket: ControllerPacket?
     )
 
     /**
@@ -312,7 +313,8 @@ internal object ControllerDiagnostics {
             lastSocketErrorAgeMs = if (lastSocketErrorAtMs > 0L) (nowMs - lastSocketErrorAtMs).coerceAtLeast(0L) else null,
             lastAckError = lastAckError,
             lastNetworkEvent = lastNetworkEvent,
-            recentEvents = eventHistory.toList()
+            recentEvents = eventHistory.toList(),
+            lastControllerPacket = previousControlPacket
         )
     }
 
