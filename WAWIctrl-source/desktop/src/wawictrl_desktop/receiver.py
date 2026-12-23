@@ -94,7 +94,7 @@ class UdpReceiver:
 
                 while not self._stop.is_set():
                     try:
-                        data, address = active.recvfrom(256)
+                        data, address = active.recvfrom(65_535)
                     except socket.timeout:
                         continue
 
