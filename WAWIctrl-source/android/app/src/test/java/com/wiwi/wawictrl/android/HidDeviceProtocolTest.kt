@@ -42,7 +42,7 @@ class HidDeviceProtocolTest {
             HidDeviceProtocol.sensorFeatureReport(1)
         )
         assertArrayEquals(
-            byteArrayOf(1, 1, 1, 1, 1, 16, 0, 0, 0),
+            byteArrayOf(2, 1, 1, 1, 1, 16, 0, 0, 0),
             HidDeviceProtocol.sensorFeatureReport(2)
         )
 
