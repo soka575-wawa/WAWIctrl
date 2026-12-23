@@ -107,4 +107,29 @@ static inline bool motion_input_read_latest(
     return false;
 }
 
+/*
+ * A rejected ring-buffer read means the current sample is not valid yet.
+ * Clear the caller's previous values instead of replaying stale motion.
+ */
+static inline bool motion_input_read_latest_or_zero(
+    const volatile uint32_t *shared_memory,
+    size_t shared_memory_words,
+    size_t section_word,
+    unsigned int entry_count,
+    bool gyroscope,
+    MotionInputSample *sample
+) {
+    if (!sample) return false;
+    if (motion_input_read_latest(
+            shared_memory, shared_memory_words, section_word,
+            entry_count, gyroscope, sample)) {
+        return true;
+    }
+
+    sample->x = 0;
+    sample->y = 0;
+    sample->z = 0;
+    return false;
+}
+
 #endif
