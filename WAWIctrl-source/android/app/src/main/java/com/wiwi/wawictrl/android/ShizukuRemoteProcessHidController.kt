@@ -111,12 +111,11 @@ internal class ShizukuRemoteProcessHidController {
     ) {
         Thread({
             try {
-                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { reader ->
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        if (line.isNotBlank()) {
-                            lastOutput.set(line.take(300))
-                            if (writer != null) handleHidOutputLine(line, writer)
+                InputStreamReader(stream, StandardCharsets.UTF_8).use { reader ->
+                    HidOutputStreamParser.consume(reader) { message ->
+                        if (message.isNotBlank()) {
+                            lastOutput.set(message.take(300))
+                            if (writer != null) handleHidOutputLine(message, writer)
                         }
                     }
                 }
