@@ -74,8 +74,8 @@ object HidReportEncoder {
         val report = ByteBuffer.allocate(HidDeviceProtocol.SENSOR_REPORT_SIZE)
             .order(ByteOrder.LITTLE_ENDIAN)
         report.put(reportId.toByte())
-        report.put(if (available) 1.toByte() else 2.toByte())
-        report.put(if (available) 3.toByte() else 1.toByte())
+        report.put(if (available) 2.toByte() else 3.toByte()) // Ready / Not Available.
+        report.put(if (available) 4.toByte() else 2.toByte()) // Data Updated / State Changed.
         values.forEach { report.putShort(it.coerceIn(-32768, 32767).toShort()) }
         return report.array()
     }
