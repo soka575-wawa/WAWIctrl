@@ -1958,8 +1958,8 @@ static void draw_tutorial_page(void) {
             break;
         case 2:
             print_ui_wrapped(40, UI_TEXT(
-                "En Ajustes > Editar mando, arrastra un control para moverlo. Tocalo sin arrastrar para abrir su editor, cambiar dimensiones, ocultarlo o restaurarlo desde Controles eliminados. Los cambios se guardan automaticamente.",
-                "In Settings > Edit Gamepad, drag a control to move it. Tap without dragging to open its editor, resize it, hide it or restore it from Removed Controls. Changes are saved automatically."));
+                "En Ajustes > Editar mando, EDITAR abre las opciones al tocar un control; MOVER permite arrastrarlo sin abrirlas. En EDITAR puedes cambiar su tamano, ocultarlo o configurar HOLD. Recupera controles desde Controles eliminados. Los cambios se guardan automaticamente.",
+                "In Settings > Edit Gamepad, EDIT opens a control's options when tapped; MOVE lets you drag it without opening them. In EDIT you can resize or hide controls and configure HOLD. Restore hidden controls from Removed Controls. Changes are saved automatically."));
             break;
         default:
             print_ui_wrapped(40, UI_TEXT(
@@ -2271,7 +2271,7 @@ static bool editor_back_touched(const touchPosition *touch) {
 }
 
 static bool editor_recover_touched(const touchPosition *touch) {
-    return touch && touch->px >= 36 && touch->px < 68 && touch->py < 24;
+    return touch && touch->px >= 36 && touch->px < 64 && touch->py < 24;
 }
 
 static void draw_dimension_control_row(unsigned int firstRow,
