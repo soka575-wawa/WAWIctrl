@@ -281,6 +281,7 @@ class Diagnostics:
             f"Out-of-order sequences: {snap['out_of_order_sequences']}",
             f"Estimated missing sequence numbers: {snap['lost_packets']} ({estimated_loss:.1f}%)",
             "Note: loss is estimated from forward 16-bit sequence gaps, not measured at Wi-Fi/RF level.",
+            "RTT: unavailable; 3DCA v1 echoes a sequence but does not carry a timestamp for round-trip measurement.",
             f"Protocol versions: {protocol_text}",
             f"Packets per second (rolling 1s): {snap['packets_per_second']}",
             f"Average interval ms (last {len(self._intervals)} samples): {snap['average_interval_ms']:.1f}",
