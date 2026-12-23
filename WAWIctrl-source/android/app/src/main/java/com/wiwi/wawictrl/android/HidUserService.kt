@@ -56,6 +56,8 @@ class HidUserService : IHidUserService.Stub() {
         writer.newLine()
         writer.write(HidDeviceProtocol.mouseRegistrationCommand())
         writer.newLine()
+        writer.write(HidDeviceProtocol.sensorRegistrationCommand())
+        writer.newLine()
         writer.flush()
 
         // This only confirms that /system/bin/hid accepted the command. The app
@@ -72,7 +74,8 @@ class HidUserService : IHidUserService.Stub() {
     @Synchronized
     override fun sendReport(report: ByteArray) {
         require(report.size == HidDeviceProtocol.REPORT_SIZE ||
-            report.size == HidDeviceProtocol.MOUSE_REPORT_SIZE) {
+            report.size == HidDeviceProtocol.MOUSE_REPORT_SIZE ||
+            report.size == HidDeviceProtocol.SENSOR_REPORT_SIZE) {
             "Longitud de informe HID no reconocida: ${report.size} bytes."
         }
         val process = hidProcess
