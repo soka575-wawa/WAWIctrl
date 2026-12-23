@@ -169,6 +169,12 @@ internal object ControllerDiagnostics {
         previousSender = null
         previousControlPacket = null
         lastSequence = null
+        circleX = 0
+        circleY = 0
+        buttons = 0L
+        touching = false
+        touchX = 0
+        touchY = 0
         packetTimes.clear()
         intervalSamples.clear()
         addEventLocked("Receptor UDP iniciado en el puerto $port")
