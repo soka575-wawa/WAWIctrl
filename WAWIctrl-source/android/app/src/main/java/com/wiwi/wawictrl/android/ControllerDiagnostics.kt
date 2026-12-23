@@ -318,8 +318,7 @@ internal object ControllerDiagnostics {
         }
         val age = if (lastPacketAtMs == 0L) null else (nowMs - lastPacketAtMs).coerceAtLeast(0L)
         val connected = receiverListening && age != null && age <= CONNECTION_TIMEOUT_MS
-        val sequenceProgressPackets = (validPackets - stalePackets).coerceAtLeast(0L)
-        val denominator = sequenceProgressPackets + estimatedLostPackets
+        val denominator = validPackets + estimatedLostPackets
         val lossPercent = if (denominator == 0L) 0.0
             else estimatedLostPackets.toDouble() * 100.0 / denominator.toDouble()
 
