@@ -90,7 +90,7 @@ class HidReportEncoderTest {
     }
 
     @Test
-    fun neutralReportHasTenReleasedButtonsCenteredSticksNeutralHatAndTriggers() {
+    fun neutralGamepadReportHasAllButtonsReleasedCenteredSticksNeutralHatAndTriggers() {
         assertArrayEquals(
             byteArrayOf(0, 0, 8, 0, 0, 0, 0, 0, 0),
             HidReportEncoder.neutral()
