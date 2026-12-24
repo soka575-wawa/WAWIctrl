@@ -27,7 +27,8 @@ internal object ReceiverDiscoveryProtocol {
     fun encodeResponse(nonce: ByteArray, port: Int, name: String = "WAWIctrl Android"): ByteArray {
         require(nonce.size == 8) { "Discovery nonce must contain exactly 8 bytes" }
         require(port in 1024..65535) { "Discovery port must be between 1024 and 65535" }
-        val nameBytes = name.toByteArray(StandardCharsets.US_ASCII).copyOf(minOf(31, name.length))
+        val encodedName = name.toByteArray(StandardCharsets.US_ASCII)
+        val nameBytes = encodedName.copyOf(minOf(31, encodedName.size))
         return ByteBuffer.allocate(RESPONSE_SIZE).order(ByteOrder.BIG_ENDIAN)
             .put(responseMagic)
             .put(1.toByte())
