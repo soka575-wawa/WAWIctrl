@@ -2956,11 +2956,13 @@ static void handle_physical_remap_touch(
             unsigned int row = (touch->py - 34u) / 28u;
             unsigned int column = touch->px < 160 ? 0u : 1u;
             const unsigned int buttonLeft = column == 0u ? 8u : 164u;
+            const unsigned int buttonTop = 34u + row * 28u;
             const unsigned int visibleCount =
                 (new3ds_input_sources_available() && new3dsControlsEnabled)
                     ? PHYSICAL_REMAP_COUNT : 12u;
             const unsigned int source = row * 2u + column;
             if (touch->px >= buttonLeft && touch->px < buttonLeft + 148u &&
+                touch->py >= buttonTop && touch->py < buttonTop + 26u &&
                 source < visibleCount) {
                 remapSelectedPhysical = source;
                 remapChoosingTarget = true;
