@@ -65,7 +65,9 @@ Physical button remapping can direct a source to the standard button bits, L3/R3
 
 ## Receiver discovery 3DCD/3DCR v1
 
-Discovery is initiated by the 3DS from the Network settings page. It uses the same configured UDP port as 3DCP (default `4950`), so receivers do not need an additional listening port or firewall rule. The 3DS sends the 14-byte request to the IPv4 subnet broadcast address and listens on a temporary UDP socket. A receiver replies by unicast to the source IP and ephemeral UDP port of that request. This socket is separate from the controller/ACK socket, so discovery traffic cannot be consumed by the normal 3DCA polling loop.
+Discovery is initiated by the 3DS from the Network settings page. It uses the same configured UDP port as 3DCP (default `4950`), so receivers do not need an additional listening port or firewall rule. The 3DS enumerates the usable host addresses in its local IPv4 subnet and sends the 14-byte request to each address as a unicast UDP datagram. It skips its own address and uses a temporary UDP socket separate from the controller/ACK socket. This avoids the `SO_BROADCAST` socket option and means Desktop can receive discovery probes while bound to one specific local interface.
+
+The automatic scan is deliberately bounded to subnets with no more than 1022 usable host addresses (up to a /22). Invalid netmasks and larger subnets are not scanned; the manual IP/port fields remain available. Probing a closed UDP port can produce ICMP errors, which the 3DS treats as an expected response from a non-receiver rather than aborting the scan.
 
 **Request (14 bytes):**
 
@@ -87,7 +89,7 @@ Discovery is initiated by the 3DS from the Network settings page. It uses the sa
 | 8 | 8 | Nonce | Must exactly match the request |
 | 16 | 32 | Name | ASCII receiver label, null-padded; max 31 characters |
 
-The 3DS accepts only a response with the expected size, magic, version, supported platform, matching nonce, and source UDP port equal to the advertised receiver port. Duplicate IP/port pairs are collapsed. One result is selected automatically; multiple results are shown for explicit selection. The manual IP/port controls remain available. Android listens on all IPv4 interfaces. On Desktop, the default interface-specific binding does not receive subnet broadcast requests; select **All interfaces (0.0.0.0)** in the Connection page to enable discovery. That option also accepts controller packets on every interface, so leave the specific interface selected when you want to keep the receiver limited to one address. Broadcast discovery can be blocked by access-point client isolation or Wi-Fi broadcast filtering; failure to discover a receiver does not imply that direct-IP connectivity is unavailable.
+A receiver replies by unicast to the source IP and ephemeral UDP port of the request, using its active UDP socket. The 3DS accepts only a response with the expected size, magic, version, supported platform, matching nonce, and source UDP port equal to the advertised receiver port. Duplicate IP/port pairs are collapsed. One result is selected automatically; multiple results are shown for explicit selection. The manual IP/port controls remain available. Android listens on all IPv4 interfaces; Desktop responds on the selected interface when the probe targets that interface's address. Selecting **All interfaces (0.0.0.0)** is optional and also allows controller packets on every IPv4 interface. Access-point client isolation or firewall rules can still block peer-to-peer UDP traffic; a failed scan does not prove that direct-IP connectivity is unavailable.
 
 ## ACK 3DCA v1
 
