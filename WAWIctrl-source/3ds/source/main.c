@@ -92,8 +92,8 @@ static bool layoutMacroEditMode = false;
 static bool layoutHiddenListMode = false;
 static bool tutorialMode = false;
 static bool layoutTemplateMenuMode = false;
-static bool physicalButtonsMenuMode = false;
 static bool physicalRemapMenuMode = false;
+static bool remapChoosingTarget = false;
 static bool inputSourcesMenuMode = false;
 static bool stickActionsMenuMode = false;
 static bool stickActionStickSelected = false;
@@ -968,8 +968,8 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     layoutTapOpensEditor = true;
     save_editor_mode();
     layoutTemplateMenuMode = false;
-    physicalButtonsMenuMode = false;
     physicalRemapMenuMode = false;
+    remapChoosingTarget = false;
     stickActionsMenuMode = false;
     stickActionStickSelected = false;
     stickActionButtonMenuMode = false;
@@ -1825,6 +1825,7 @@ static void draw_gamepad_help(void) {
     print_ui_wrapped(48, UI_TEXT(
         "RECUPERAR muestra controles ocultos. PLANTILLAS guarda o carga distribuciones.",
         "RESTORE shows hidden controls. TEMPLATES saves or loads layouts."));
+    print_ui_line(48, "");
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
     print_ui_line(48, "%s", UI_TEXT("BOTONES FISICOS Y ACCIONES DE STICK", "PHYSICAL BUTTONS AND STICK ACTIONS"));
@@ -1832,6 +1833,7 @@ static void draw_gamepad_help(void) {
     print_ui_wrapped(48, UI_TEXT(
         "FISICOS reasigna botones. STICK activa el boton elegido al superar el rango; HOLD lo mantiene y TOQUE envia un pulso breve.",
         "PHYSICAL remaps buttons. STICK activates the chosen button past its range; HOLD keeps it pressed and PULSE sends a brief press."));
+    print_ui_line(48, "");
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
     print_ui_line(48, "%s", UI_TEXT("MOVER Y EDITAR", "MOVE AND EDIT"));
@@ -1839,6 +1841,7 @@ static void draw_gamepad_help(void) {
     print_ui_wrapped(48, UI_TEXT(
         "EDITAR abre opciones. MOVER arrastra controles sin abrirlas.",
         "EDIT opens options. MOVE drags controls without opening them."));
+    print_ui_line(48, "");
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
     print_ui_line(48, "%s", UI_TEXT("HOLD, L2/R2 Y MACROS", "HOLD, L2/R2 AND MACROS"));
@@ -1846,6 +1849,7 @@ static void draw_gamepad_help(void) {
     print_ui_wrapped(48, UI_TEXT(
         "HOLD alterna pulsado/liberado por toque. L2/R2: analogico = presion gradual; digital = pulsado/liberado. M1-M4 ejecutan macros.",
         "HOLD toggles pressed/released with each tap. L2/R2: analog = gradual pressure; digital = pressed/released. M1-M4 run macros."));
+    print_ui_line(48, "");
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
     print_ui_line(48, "%s", UI_TEXT("TOUCHPAD", "TOUCHPAD"));
@@ -2023,45 +2027,37 @@ static void draw_templates_icon(void) {
     ui_draw_panel(&bottomConsole, 74, 17, 14, 2, UI_PANEL, UI_MUTED);
 }
 
-static void draw_physical_buttons_icon(void) {
-    ui_draw_panel(&bottomConsole, 100, 0, 28, 24, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_panel(&bottomConsole, 105, 5, 7, 7, UI_PANEL, UI_ACCENT);
-    ui_draw_panel(&bottomConsole, 116, 5, 7, 7, UI_PANEL, UI_TEXT_COLOR);
-    ui_draw_panel(&bottomConsole, 105, 14, 7, 5, UI_PANEL, UI_TEXT_COLOR);
-    ui_draw_panel(&bottomConsole, 116, 14, 7, 5, UI_PANEL, UI_ACCENT);
-}
-
 static void draw_physical_remap_icon(void) {
-    ui_draw_panel(&bottomConsole, 132, 0, 28, 24, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_panel(&bottomConsole, 136, 6, 8, 8, UI_PANEL, UI_ACCENT);
-    ui_draw_panel(&bottomConsole, 148, 10, 8, 8, UI_PANEL, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 144, 9, 5, 2, UI_GOOD);
-    ui_fill_rect(&bottomConsole, 147, 7, 2, 2, UI_GOOD);
-    ui_fill_rect(&bottomConsole, 147, 11, 2, 2, UI_GOOD);
+    ui_draw_panel(&bottomConsole, 100, 0, 28, 24, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&bottomConsole, 104, 6, 8, 8, UI_PANEL, UI_ACCENT);
+    ui_draw_panel(&bottomConsole, 116, 10, 8, 8, UI_PANEL, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 112, 9, 5, 2, UI_GOOD);
+    ui_fill_rect(&bottomConsole, 115, 7, 2, 2, UI_GOOD);
+    ui_fill_rect(&bottomConsole, 115, 11, 2, 2, UI_GOOD);
 }
 
 static void draw_stick_actions_icon(void) {
-    ui_draw_panel(&bottomConsole, 164, 0, 28, 24, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_circle(&bottomConsole, 178, 12, 6, UI_ACCENT, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 177, 5, 2, 10, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 174, 11, 8, 2, UI_ACCENT);
+    ui_draw_panel(&bottomConsole, 132, 0, 28, 24, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_circle(&bottomConsole, 146, 12, 6, UI_ACCENT, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 145, 5, 2, 10, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 142, 11, 8, 2, UI_ACCENT);
 }
 
 static void draw_editor_mode_icon(void) {
-    ui_draw_panel(&bottomConsole, 196, 0, 28, 24, UI_PANEL_ALT,
+    ui_draw_panel(&bottomConsole, 164, 0, 28, 24, UI_PANEL_ALT,
                   layoutTapOpensEditor ? UI_ACCENT : UI_BORDER);
     if (layoutTapOpensEditor) {
-        ui_fill_rect(&bottomConsole, 205, 6, 3, 12, UI_TEXT_COLOR);
-        ui_fill_rect(&bottomConsole, 208, 5, 3, 12, UI_ACCENT);
-        ui_fill_rect(&bottomConsole, 211, 4, 3, 12, UI_ACCENT);
-        ui_fill_rect(&bottomConsole, 204, 18, 10, 2, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, 173, 6, 3, 12, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, 176, 5, 3, 12, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 179, 4, 3, 12, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 172, 18, 10, 2, UI_TEXT_COLOR);
     } else {
-        ui_fill_rect(&bottomConsole, 209, 5, 2, 14, UI_TEXT_COLOR);
-        ui_fill_rect(&bottomConsole, 203, 11, 14, 2, UI_TEXT_COLOR);
-        ui_fill_rect(&bottomConsole, 207, 5, 6, 2, UI_ACCENT);
-        ui_fill_rect(&bottomConsole, 207, 17, 6, 2, UI_ACCENT);
-        ui_fill_rect(&bottomConsole, 203, 9, 2, 6, UI_ACCENT);
-        ui_fill_rect(&bottomConsole, 215, 9, 2, 6, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 177, 5, 2, 14, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, 171, 11, 14, 2, UI_TEXT_COLOR);
+        ui_fill_rect(&bottomConsole, 175, 5, 6, 2, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 175, 17, 6, 2, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 171, 9, 2, 6, UI_ACCENT);
+        ui_fill_rect(&bottomConsole, 183, 9, 2, 6, UI_ACCENT);
     }
 }
 
@@ -2349,17 +2345,34 @@ static void draw_stick_actions_menu(void) {
                    (int)strlen(title) * 8, title, UI_ACCENT, UI_BACKGROUND);
     if (!stickActionStickSelected) {
         ui_print_label(&bottomConsole, 8, 46, 304,
-                       UI_TEXT("Selecciona el joystick que quieres configurar.",
-                               "Select the stick you want to configure."),
+                       UI_TEXT("Elige un joystick.", "Choose a joystick."),
                        UI_MUTED, UI_BACKGROUND);
-        ui_draw_button(&bottomConsole, 8, 78, 148, 40,
-                       UI_TEXT("JOYSTICK IZQUIERDO", "LEFT STICK"),
+        ui_draw_button(&bottomConsole, 8, 78, 148, 44, "",
                        selectedStickAction == 0 ? UI_ACCENT : UI_PANEL_ALT,
                        selectedStickAction == 0);
-        ui_draw_button(&bottomConsole, 164, 78, 148, 40,
-                       UI_TEXT("JOYSTICK DERECHO", "RIGHT STICK"),
+        ui_draw_button(&bottomConsole, 164, 78, 148, 44, "",
                        selectedStickAction == 1 ? UI_ACCENT : UI_PANEL_ALT,
                        selectedStickAction == 1);
+        const char *leftLine1 = UI_TEXT("JOYSTICK", "LEFT");
+        const char *leftLine2 = UI_TEXT("IZQUIERDO", "JOYSTICK");
+        const char *rightLine1 = UI_TEXT("JOYSTICK", "RIGHT");
+        const char *rightLine2 = UI_TEXT("DERECHO", "JOYSTICK");
+        ui_print_label(&bottomConsole,
+                       8 + (148 - (int)strlen(leftLine1) * 8) / 2, 86,
+                       (int)strlen(leftLine1) * 8, leftLine1,
+                       UI_TEXT_COLOR, selectedStickAction == 0 ? UI_ACCENT : UI_PANEL_ALT);
+        ui_print_label(&bottomConsole,
+                       8 + (148 - (int)strlen(leftLine2) * 8) / 2, 102,
+                       (int)strlen(leftLine2) * 8, leftLine2,
+                       UI_TEXT_COLOR, selectedStickAction == 0 ? UI_ACCENT : UI_PANEL_ALT);
+        ui_print_label(&bottomConsole,
+                       164 + (148 - (int)strlen(rightLine1) * 8) / 2, 86,
+                       (int)strlen(rightLine1) * 8, rightLine1,
+                       UI_TEXT_COLOR, selectedStickAction == 1 ? UI_ACCENT : UI_PANEL_ALT);
+        ui_print_label(&bottomConsole,
+                       164 + (148 - (int)strlen(rightLine2) * 8) / 2, 102,
+                       (int)strlen(rightLine2) * 8, rightLine2,
+                       UI_TEXT_COLOR, selectedStickAction == 1 ? UI_ACCENT : UI_PANEL_ALT);
         return;
     }
 
@@ -2860,29 +2873,15 @@ static void editor_toggle_trigger_mode(void) {
     editor_save_layout();
 }
 
-static void draw_physical_buttons_menu(void) {
-    ui_draw_bottom_base();
-    consoleSelect(&bottomConsole);
-    drawingBottomUi = true;
-    draw_screen_power_icon();
-    draw_back_arrow_icon();
-    ui_print_label(&bottomConsole, 76, 4, 168,
-                   UI_TEXT("BOTONES FISICOS", "PHYSICAL BUTTONS"),
-                   UI_ACCENT, UI_BACKGROUND);
-
-    const unsigned int visibleCount = new3ds_input_sources_available()
-        ? PHYSICAL_REMAP_COUNT : 12u;
-    for (unsigned int i = 0; i < visibleCount; ++i) {
-        unsigned int row = i / 2u;
-        unsigned int column = i % 2u;
-        int x = column == 0 ? 8 : 164;
-        int y = 34 + (int)row * 29;
-        char label[40];
-        snprintf(label, sizeof(label), "%s -> %s",
-                 physicalButtonNames[i], remapTargetNames[physicalRemap[i]]);
-        const bool selected = i == remapSelectedPhysical;
-        ui_draw_button(&bottomConsole, x, y, 148, 28, label,
-                       selected ? UI_ACCENT : UI_PANEL_ALT, selected);
+static const char *physical_button_label(unsigned int source) {
+    switch (source) {
+        case 8: return UI_TEXT("ARRIBA", "UP");
+        case 9: return UI_TEXT("ABAJO", "DOWN");
+        case 10: return UI_TEXT("IZQUIERDA", "LEFT");
+        case 11: return UI_TEXT("DERECHA", "RIGHT");
+        default:
+            return source < PHYSICAL_REMAP_COUNT
+                ? physicalButtonNames[source] : "?";
     }
 }
 
@@ -2893,11 +2892,34 @@ static void draw_physical_remap_menu(void) {
     draw_screen_power_icon();
     draw_back_arrow_icon();
 
+    if (!remapChoosingTarget) {
+        ui_print_label(&bottomConsole, 56, 4, 208,
+                       UI_TEXT("REMAPEO FISICO", "PHYSICAL REMAPPING"),
+                       UI_ACCENT, UI_BACKGROUND);
+        const unsigned int visibleCount =
+            (new3ds_input_sources_available() && new3dsControlsEnabled)
+                ? PHYSICAL_REMAP_COUNT : 12u;
+        for (unsigned int source = 0; source < visibleCount; ++source) {
+            unsigned int row = source / 2u;
+            unsigned int column = source % 2u;
+            int x = column == 0 ? 8 : 164;
+            int y = 34 + (int)row * 28;
+            char label[48];
+            snprintf(label, sizeof(label), "%s -> %s",
+                     physical_button_label(source),
+                     remapTargetNames[physicalRemap[source]]);
+            const bool selected = source == remapSelectedPhysical;
+            ui_draw_button(&bottomConsole, x, y, 148, 26, label,
+                           selected ? UI_ACCENT : UI_PANEL_ALT, selected);
+        }
+        return;
+    }
+
     char heading[48];
     snprintf(heading, sizeof(heading), "%s -> %s",
-             physicalButtonNames[remapSelectedPhysical],
+             physical_button_label(remapSelectedPhysical),
              remapTargetNames[physicalRemap[remapSelectedPhysical]]);
-    ui_print_label(&bottomConsole, 44, 4, 220, heading, UI_ACCENT, UI_BACKGROUND);
+    ui_print_label(&bottomConsole, 40, 4, 240, heading, UI_ACCENT, UI_BACKGROUND);
 
     for (unsigned int target = 0; target < REMAP_TARGET_COUNT; ++target) {
         unsigned int row = target / 3u;
@@ -2910,32 +2932,8 @@ static void draw_physical_remap_menu(void) {
                  remapTargetNames[target]);
         ui_draw_button(&bottomConsole, x, y, 102, 24, label,
                        target == physicalRemap[remapSelectedPhysical]
-                           ? UI_ACCENT : UI_PANEL_ALT, false);
-    }
-}
-
-static void handle_physical_buttons_touch(
-    const touchPosition *touch,
-    bool *modeChanged,
-    bool *forceUiRefresh
-) {
-    if (!touch || !modeChanged || !forceUiRefresh) return;
-    if (touch->px >= 290 && touch->px < 320 && touch->py < 24) {
-        physicalButtonsMenuMode = false;
-        *modeChanged = true;
-        *forceUiRefresh = true;
-        return;
-    }
-    if (touch->py >= 34 && touch->py < 237 && touch->px < 312) {
-        unsigned int row = (touch->py - 34u) / 29u;
-        unsigned int column = touch->px < 160 ? 0u : 1u;
-        unsigned int source = row * 2u + column;
-        const unsigned int visibleCount = new3ds_input_sources_available()
-            ? PHYSICAL_REMAP_COUNT : 12u;
-        if (source < visibleCount) {
-            remapSelectedPhysical = source;
-            *forceUiRefresh = true;
-        }
+                           ? UI_ACCENT : UI_PANEL_ALT,
+                       target == physicalRemap[remapSelectedPhysical]);
     }
 }
 
@@ -2946,14 +2944,34 @@ static void handle_physical_remap_touch(
 ) {
     if (!touch || !modeChanged || !forceUiRefresh) return;
     if (touch->px >= 290 && touch->px < 320 && touch->py < 24) {
-        physicalRemapMenuMode = false;
-        physicalButtonsMenuMode = true;
+        if (remapChoosingTarget) remapChoosingTarget = false;
+        else physicalRemapMenuMode = false;
         *modeChanged = true;
         *forceUiRefresh = true;
         return;
     }
 
-    if (touch->py >= 30 && touch->py < 230 && touch->px < 320) {
+    if (!remapChoosingTarget) {
+        if (touch->py >= 34 && touch->py < 230 &&
+            touch->px >= 8 && touch->px < 312) {
+            unsigned int row = (touch->py - 34u) / 28u;
+            unsigned int column = touch->px < 160 ? 0u : 1u;
+            unsigned int source = row * 2u + column;
+            const unsigned int visibleCount =
+                (new3ds_input_sources_available() && new3dsControlsEnabled)
+                    ? PHYSICAL_REMAP_COUNT : 12u;
+            if (source < visibleCount) {
+                remapSelectedPhysical = source;
+                remapChoosingTarget = true;
+                *modeChanged = true;
+                *forceUiRefresh = true;
+            }
+        }
+        return;
+    }
+
+    if (touch->py >= 30 && touch->py < 220 &&
+        touch->px >= 4 && touch->px < 316) {
         unsigned int row = (touch->py - 30u) / 27u;
         unsigned int column = touch->px / 106u;
         if (column < 3u) {
@@ -2961,8 +2979,7 @@ static void handle_physical_remap_touch(
             if (target < REMAP_TARGET_COUNT) {
                 physicalRemap[remapSelectedPhysical] = (uint8_t)target;
                 (void)save_physical_remap();
-                physicalRemapMenuMode = false;
-                physicalButtonsMenuMode = true;
+                remapChoosingTarget = false;
                 *modeChanged = true;
                 *forceUiRefresh = true;
             }
@@ -3079,7 +3096,6 @@ static void draw_layout_editor_list(void) {
     draw_restore_icon();
     draw_back_arrow_icon();
     draw_templates_icon();
-    draw_physical_buttons_icon();
     draw_physical_remap_icon();
     draw_stick_actions_icon();
     draw_editor_mode_icon();
@@ -3229,11 +3245,6 @@ static void handle_layout_editor_touch(
         return;
     }
 
-    if (physicalButtonsMenuMode) {
-        handle_physical_buttons_touch(touch, modeChanged, forceUiRefresh);
-        return;
-    }
-
     if (physicalRemapMenuMode) {
         handle_physical_remap_touch(touch, modeChanged, forceUiRefresh);
         return;
@@ -3265,14 +3276,14 @@ static void handle_layout_editor_touch(
             return;
         }
 
-        if (touch->py < 24 && touch->px >= 196 && touch->px < 224) {
+        if (touch->py < 24 && touch->px >= 164 && touch->px < 192) {
             layoutTapOpensEditor = !layoutTapOpensEditor;
             save_editor_mode();
             *forceUiRefresh = true;
             return;
         }
 
-        if (touch->py < 24 && touch->px >= 164 && touch->px < 192) {
+        if (touch->py < 24 && touch->px >= 132 && touch->px < 160) {
             stickActionsMenuMode = true;
             stickActionStickSelected = false;
             stickActionButtonMenuMode = false;
@@ -3282,17 +3293,9 @@ static void handle_layout_editor_touch(
             return;
         }
 
-        if (touch->py < 24 && touch->px >= 132 && touch->px < 160) {
-            physicalRemapMenuMode = true;
-            physicalButtonsMenuMode = false;
-            *modeChanged = true;
-            *forceUiRefresh = true;
-            return;
-        }
-
         if (touch->py < 24 && touch->px >= 100 && touch->px < 128) {
-            physicalButtonsMenuMode = true;
-            physicalRemapMenuMode = false;
+            physicalRemapMenuMode = true;
+            remapChoosingTarget = false;
             *modeChanged = true;
             *forceUiRefresh = true;
             return;
@@ -4057,8 +4060,6 @@ int main(int argc, char **argv) {
                 } else if (layoutEditorMode) {
                     if (stickActionsMenuMode) {
                         draw_stick_actions_menu();
-                    } else if (physicalButtonsMenuMode) {
-                        draw_physical_buttons_menu();
                     } else if (physicalRemapMenuMode) {
                         draw_physical_remap_menu();
                     } else if (layoutTemplateMenuMode) {
