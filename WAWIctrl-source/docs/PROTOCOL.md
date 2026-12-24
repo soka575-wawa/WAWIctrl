@@ -63,6 +63,32 @@ The receiver can display the physical C-stick and ZL/ZR state while the standard
 
 Physical button remapping can direct a source to the standard button bits, L3/R3, a macro, Guide/Home, or digital L2/R2. The 3DS saves remaps to its configuration file. Existing version-1 remap files are migrated by preserving their original twelve mappings and adding the default New 3DS trigger mappings.
 
+## Receiver discovery 3DCD/3DCR v1
+
+Discovery is initiated by the 3DS from the Network settings page. It uses the same configured UDP port as 3DCP (default `4950`), so receivers do not need an additional listening port or firewall rule. The 3DS sends the 14-byte request to the IPv4 subnet broadcast address and listens on a temporary UDP socket. A receiver replies by unicast to the source IP and ephemeral UDP port of that request. This socket is separate from the controller/ACK socket, so discovery traffic cannot be consumed by the normal 3DCA polling loop.
+
+**Request (14 bytes):**
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| 0 | 4 | Magic | ASCII `3DCD` |
+| 4 | 1 | Version | `1` |
+| 5 | 1 | Flags | Reserved, zero |
+| 6 | 8 | Nonce | Opaque request token echoed by the response |
+
+**Response (48 bytes):**
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| 0 | 4 | Magic | ASCII `3DCR` |
+| 4 | 1 | Version | `1` |
+| 5 | 1 | Platform | `1` Android, `2` Windows, `3` Linux |
+| 6 | 2 | UDP port | Receiver's active 3DCP listening port, unsigned big-endian |
+| 8 | 8 | Nonce | Must exactly match the request |
+| 16 | 32 | Name | ASCII receiver label, null-padded; max 31 characters |
+
+The 3DS accepts only a response with the expected size, magic, version, supported platform, matching nonce, and source UDP port equal to the advertised receiver port. Duplicate IP/port pairs are collapsed. One result is selected automatically; multiple results are shown for explicit selection. The manual IP/port controls remain available. Broadcast discovery can be blocked by access-point client isolation or Wi-Fi broadcast filtering; failure to discover a receiver does not imply that direct-IP connectivity is unavailable.
+
 ## ACK 3DCA v1
 
 The receiver replies to a valid packet with an eight-byte ACK:
