@@ -1,5 +1,7 @@
 import sys
 import unittest
+import socket
+import threading
 import struct
 import time
 from pathlib import Path
@@ -203,6 +205,45 @@ class UdpReceiverTests(unittest.TestCase):
         self.assertIn("UDP bind scope: specific local IPv4 interface (address redacted)", report)
         self.assertNotIn("192.0.2.11", report)
         self.assertIn("RTT: unavailable", report)
+
+    def test_diagnostic_receiver_replies_to_unicast_probe(self):
+        receiver = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        receiver.bind(("127.0.0.1", 0))
+        port = receiver.getsockname()[1]
+        receiver.settimeout(2.0)
+        ready = threading.Event()
+        stop = threading.Event()
+
+        def serve_once():
+            ready.set()
+            try:
+                data, address = receiver.recvfrom(64)
+                self.assertTrue(udp_receiver.reply_to_discovery(receiver, data, address, port))
+            finally:
+                stop.set()
+
+        worker = threading.Thread(target=serve_once, daemon=True)
+        worker.start()
+        try:
+            self.assertTrue(ready.wait(1.0))
+            nonce = bytes.fromhex("0123456789abcdef")
+            request = udp_receiver.DISCOVERY_REQUEST.pack(b"3DCD", 1, 0, nonce)
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+                sender.settimeout(2.0)
+                sender.sendto(request, ("127.0.0.1", port))
+                response, source = sender.recvfrom(64)
+
+            self.assertEqual(48, len(response))
+            self.assertEqual(b"3DCR", response[:4])
+            self.assertEqual(3, response[5])
+            self.assertEqual(port, int.from_bytes(response[6:8], "big"))
+            self.assertEqual(nonce, response[8:16])
+            self.assertEqual(port, source[1])
+            self.assertTrue(stop.wait(1.0))
+            worker.join(timeout=1.0)
+            self.assertFalse(worker.is_alive())
+        finally:
+            receiver.close()
 
 
 if __name__ == "__main__":
