@@ -24,6 +24,30 @@ class HidDeviceProtocolTest {
     }
 
     @Test
+    fun buttonUsageOrderMatchesTheThirteenReportBits() {
+        val command = HidDeviceProtocol.registrationCommand()
+        val descriptorText = command.substringAfter("\"descriptor\":[", missingDelimiterValue = "")
+            .substringBefore("]")
+        val bytes = Regex("0x([0-9a-f]+)")
+            .findAll(descriptorText)
+            .map { it.groupValues[1].toInt(16) }
+            .toList()
+        val buttonPage = bytes.windowed(2).indexOfFirst { it == listOf(0x05, 0x09) }
+        assertTrue(buttonPage >= 0)
+        val buttonUsageEnd = bytes.indices.drop(buttonPage + 2)
+            .first { index -> index + 1 < bytes.size && bytes[index] == 0x15 && bytes[index + 1] == 0x00 }
+        val usages = bytes.subList(buttonPage + 2, buttonUsageEnd)
+            .chunked(2)
+            .filter { it.size == 2 && it[0] == 0x09 }
+            .map { it[1] }
+
+        assertEquals(
+            listOf(1, 2, 4, 5, 7, 8, 11, 12, 14, 15, 9, 10, 13),
+            usages
+        )
+    }
+
+    @Test
     fun reportCommandRoutesGamepadAndMouseAndSerializesUnsignedBytes() {
         val gamepad = byteArrayOf(1, 0, -1, -128, 127, -2, 1, 2, 3, -1)
         assertEquals(
