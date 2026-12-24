@@ -1305,11 +1305,11 @@ class MainWindow(QMainWindow):
                 else "All interfaces · 0.0.0.0"
             )
             all_tooltip = (
-                "Permite recibir la búsqueda broadcast desde cualquier interfaz. "
-                "El receptor también aceptará paquetes de control por todas las interfaces."
+                "Escucha paquetes de control y solicitudes de búsqueda en todas las interfaces IPv4. "
+                "Esto amplía dónde puede aceptar entradas el receptor."
                 if self.data["language"] == "es"
-                else "Allows broadcast discovery on every interface. "
-                "The receiver will also accept controller packets on all interfaces."
+                else "Listens for controller packets and discovery probes on every IPv4 interface. "
+                "This widens where the receiver can accept input."
             )
             combo.addItem(all_label, "0.0.0.0")
             combo.setItemData(combo.count() - 1, all_tooltip, Qt.ToolTipRole)
