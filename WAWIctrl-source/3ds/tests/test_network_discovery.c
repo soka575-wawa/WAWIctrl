@@ -3,10 +3,11 @@
 #include <arpa/inet.h>
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 
 static struct in_addr address(const char *text) {
     struct in_addr value;
-    assert(inet_aton(text, &value) == 1);
+    assert(inet_pton(AF_INET, text, &value) == 1);
     return value;
 }
 
