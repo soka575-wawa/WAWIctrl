@@ -85,6 +85,19 @@ class UdpReceiver(
 
                         if (!running) break
                         val source = datagram.address?.hostAddress ?: "desconocida"
+                        val discoveryNonce = ReceiverDiscoveryProtocol.decodeRequest(datagram.data, datagram.length)
+                        if (discoveryNonce != null) {
+                            try {
+                                val response = ReceiverDiscoveryProtocol.encodeResponse(discoveryNonce, port)
+                                localSocket.send(DatagramPacket(response, response.size, datagram.address, datagram.port))
+                            } catch (error: Exception) {
+                                ControllerDiagnostics.recordEvent(
+                                    "Receiver discovery reply failed: ${error.javaClass.simpleName}"
+                                )
+                            }
+                            continue
+                        }
+
                         ControllerDiagnostics.recordDatagramReceived()
                         val decoded = ControllerPacket.decode(datagram.data, datagram.length)
                         if (decoded == null) {
