@@ -2307,8 +2307,8 @@ static void draw_tutorial_page(void) {
     switch (tutorialPage) {
         case 0:
             print_ui_wrapped(40, UI_TEXT(
-                "Conecta la 3DS y Android o PC a la misma red Wi-Fi o hotspot. Introduce en Red la IP del receptor y el mismo puerto UDP (4950 por defecto).",
-                "Connect the 3DS and Android or PC to the same Wi-Fi or hotspot. In Network, enter the receiver IP and the same UDP port (4950 by default)."));
+                "Conecta la 3DS y el receptor a la misma red Wi-Fi o hotspot. En Red, pulsa BUSCAR RECEPTORES o introduce manualmente la IP y el mismo puerto UDP (4950 por defecto).",
+                "Connect the 3DS and receiver to the same Wi-Fi or hotspot. In Network, tap FIND RECEIVERS or enter the IP and matching UDP port manually (4950 by default)."));
             break;
         case 1:
             print_ui_wrapped(40, UI_TEXT(
