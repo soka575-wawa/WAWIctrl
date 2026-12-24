@@ -87,7 +87,7 @@ Discovery is initiated by the 3DS from the Network settings page. It uses the sa
 | 8 | 8 | Nonce | Must exactly match the request |
 | 16 | 32 | Name | ASCII receiver label, null-padded; max 31 characters |
 
-The 3DS accepts only a response with the expected size, magic, version, supported platform, matching nonce, and source UDP port equal to the advertised receiver port. Duplicate IP/port pairs are collapsed. One result is selected automatically; multiple results are shown for explicit selection. The manual IP/port controls remain available. Broadcast discovery can be blocked by access-point client isolation or Wi-Fi broadcast filtering; failure to discover a receiver does not imply that direct-IP connectivity is unavailable.
+The 3DS accepts only a response with the expected size, magic, version, supported platform, matching nonce, and source UDP port equal to the advertised receiver port. Duplicate IP/port pairs are collapsed. One result is selected automatically; multiple results are shown for explicit selection. The manual IP/port controls remain available. Android listens on all IPv4 interfaces. On Desktop, the default interface-specific binding does not receive subnet broadcast requests; select **All interfaces (0.0.0.0)** in the Connection page to enable discovery. That option also accepts controller packets on every interface, so leave the specific interface selected when you want to keep the receiver limited to one address. Broadcast discovery can be blocked by access-point client isolation or Wi-Fi broadcast filtering; failure to discover a receiver does not imply that direct-IP connectivity is unavailable.
 
 ## ACK 3DCA v1
 
