@@ -25,6 +25,7 @@
 #include "config.h"
 #include "touch_layout.h"
 #include "stick_actions.h"
+#include "network_discovery.h"
 
 #define SOC_ALIGN       0x1000
 #define SOC_BUFFER_SIZE 0x100000
@@ -173,7 +174,8 @@ typedef struct {
 } DiscoveredReceiver;
 static DiscoveredReceiver discoveredReceivers[RECENT_ENDPOINT_COUNT];
 static unsigned int discoveredReceiverCount = 0;
-static struct in_addr localBroadcastAddress = { 0 };
+static struct in_addr localNetworkAddress = { 0 };
+static struct in_addr localNetworkNetmask = { 0 };
 static RecentEndpoint recentEndpoints[RECENT_ENDPOINT_COUNT];
 static unsigned int recentEndpointCount = 0;
 
@@ -1463,7 +1465,8 @@ static bool refresh_local_network_info(char localIp[INET_ADDRSTRLEN], bool *addr
     if (addressChanged) *addressChanged = false;
     if (result != 0 || localAddress.s_addr == htonl(INADDR_ANY)) {
         networkInfoAvailable = false;
-        localBroadcastAddress.s_addr = htonl(INADDR_ANY);
+        localNetworkAddress.s_addr = htonl(INADDR_ANY);
+        localNetworkNetmask.s_addr = htonl(INADDR_ANY);
         lastNetworkInfoError = result != 0 ? result : -1;
         return false;
     }
@@ -1471,7 +1474,8 @@ static bool refresh_local_network_info(char localIp[INET_ADDRSTRLEN], bool *addr
     const char *ipText = inet_ntoa(localAddress);
     if (!ipText) {
         networkInfoAvailable = false;
-        localBroadcastAddress.s_addr = htonl(INADDR_ANY);
+        localNetworkAddress.s_addr = htonl(INADDR_ANY);
+        localNetworkNetmask.s_addr = htonl(INADDR_ANY);
         lastNetworkInfoError = -1;
         return false;
     }
@@ -1481,7 +1485,8 @@ static bool refresh_local_network_info(char localIp[INET_ADDRSTRLEN], bool *addr
         if (addressChanged) *addressChanged = true;
     }
 
-    localBroadcastAddress = broadcast;
+    localNetworkAddress = localAddress;
+    localNetworkNetmask = netmask;
     networkInfoAvailable = true;
     lastNetworkInfoError = 0;
     return true;
@@ -1505,6 +1510,106 @@ static bool discovery_response_matches(const uint8_t *response, ssize_t length,
     if (source->sin_addr.s_addr == htonl(INADDR_ANY) ||
         source->sin_addr.s_addr == htonl(INADDR_BROADCAST)) return false;
     return true;
+}
+
+static bool is_ignored_discovery_probe_error(int errorCode) {
+    switch (errorCode) {
+#ifdef ECONNREFUSED
+        case ECONNREFUSED:
+#endif
+#ifdef ECONNRESET
+        case ECONNRESET:
+#endif
+#ifdef EHOSTUNREACH
+        case EHOSTUNREACH:
+#endif
+#ifdef ENETUNREACH
+        case ENETUNREACH:
+#endif
+#ifdef ETIMEDOUT
+        case ETIMEDOUT:
+#endif
+            return true;
+        default:
+            return false;
+    }
+}
+
+static int collect_discovery_responses(int discoverySocket,
+                                       const uint8_t nonce[8],
+                                       int targetPort) {
+    uint8_t response[DISCOVERY_RESPONSE_SIZE];
+    for (;;) {
+        struct sockaddr_in source;
+        socklen_t sourceLength = sizeof(source);
+        memset(&source, 0, sizeof(source));
+        const ssize_t received = recvfrom(discoverySocket, response, sizeof(response), 0,
+                                          (struct sockaddr *)&source, &sourceLength);
+        if (received < 0) {
+            const int errorCode = errno ? errno : EIO;
+            if (errorCode == EAGAIN || errorCode == EWOULDBLOCK) return 0;
+            if (errorCode == EINTR || is_ignored_discovery_probe_error(errorCode)) continue;
+            return errorCode;
+        }
+        if (!discovery_response_matches(response, received, nonce, targetPort, &source)) continue;
+
+        const char *sourceIp = inet_ntoa(source.sin_addr);
+        if (!sourceIp) continue;
+        bool duplicate = false;
+        for (unsigned int i = 0; i < discoveredReceiverCount; ++i) {
+            if (discoveredReceivers[i].port == targetPort &&
+                strcmp(discoveredReceivers[i].ip, sourceIp) == 0) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (duplicate || discoveredReceiverCount >= RECENT_ENDPOINT_COUNT) continue;
+
+        DiscoveredReceiver *receiver = &discoveredReceivers[discoveredReceiverCount++];
+        snprintf(receiver->ip, sizeof(receiver->ip), "%s", sourceIp);
+        receiver->port = targetPort;
+        memcpy(receiver->name, response + 16, sizeof(receiver->name));
+        receiver->name[sizeof(receiver->name) - 1] = '\0';
+    }
+}
+
+static int send_discovery_probe_pass(int discoverySocket,
+                                     const WawiDiscoverySubnet *subnet,
+                                     const uint8_t request[DISCOVERY_REQUEST_SIZE],
+                                     const uint8_t nonce[8],
+                                     int targetPort) {
+    struct sockaddr_in probeDestination;
+    memset(&probeDestination, 0, sizeof(probeDestination));
+    probeDestination.sin_family = AF_INET;
+    probeDestination.sin_port = htons((uint16_t)targetPort);
+
+    unsigned int probesSent = 0;
+    for (uint32_t index = 0; index < subnet->host_count; ++index) {
+        struct in_addr hostAddress;
+        if (!wawi_discovery_subnet_get_host(subnet, index, &hostAddress)) continue;
+        probeDestination.sin_addr = hostAddress;
+
+        const ssize_t sent = sendto(discoverySocket, request, DISCOVERY_REQUEST_SIZE, 0,
+                                    (struct sockaddr *)&probeDestination,
+                                    sizeof(probeDestination));
+        if (sent != (ssize_t)DISCOVERY_REQUEST_SIZE) {
+            const int errorCode = errno ? errno : EIO;
+            if (is_ignored_discovery_probe_error(errorCode)) continue;
+            return errorCode;
+        }
+
+        ++probesSent;
+        /* Drain replies while scanning so a subnet with many closed ports cannot
+         * fill the receive queue with expected ICMP port-unreachable notifications. */
+        if ((probesSent & 7u) == 0u) {
+            const int receiveError = collect_discovery_responses(
+                discoverySocket, nonce, targetPort);
+            if (receiveError != 0) return receiveError;
+            svcSleepThread(1u * 1000u * 1000u);
+        }
+    }
+
+    return collect_discovery_responses(discoverySocket, nonce, targetPort);
 }
 
 static bool select_discovered_receiver(unsigned int index,
@@ -1547,25 +1652,32 @@ static unsigned int discover_receivers(char targetIp[INET_ADDRSTRLEN],
                                        char statusMessage[96]) {
     discoveredReceiverCount = 0;
     receiverDiscoveryMenuMode = false;
-    if (!networkInfoAvailable || localBroadcastAddress.s_addr == htonl(INADDR_ANY)) {
-        snprintf(statusMessage, 96, UI_TEXT("No se obtuvo la IP de difusion de la red.",
-                                             "Could not obtain the network broadcast address."));
+
+    WawiDiscoverySubnet subnet;
+    if (!networkInfoAvailable ||
+        !wawi_discovery_subnet_init(&subnet, localNetworkAddress,
+                                    localNetworkNetmask,
+                                    WAWICTRL_DISCOVERY_MAX_HOSTS)) {
+        snprintf(statusMessage, 96, UI_TEXT(
+            "No se puede explorar esta subred (maximo 1022 direcciones). Usa la IP manual.",
+            "This subnet cannot be scanned automatically (maximum 1022 addresses). Enter the IP manually."));
+        log_network_event("Subred no compatible con busqueda automatica", 0,
+                          "missing network info, invalid netmask, or more than 1022 usable hosts");
         return 0;
     }
 
     int discoverySocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (discoverySocket < 0) {
+        const int savedError = errno ? errno : EIO;
         snprintf(statusMessage, 96, UI_TEXT("No se pudo abrir el socket de busqueda.",
                                              "Could not open the discovery socket."));
-        log_network_event("Fallo al abrir socket de descubrimiento", errno, strerror(errno));
+        log_network_event("Fallo al abrir socket de descubrimiento", savedError, strerror(savedError));
         return 0;
     }
 
-    int broadcastEnabled = 1;
-    int socketFlags = fcntl(discoverySocket, F_GETFL, 0);
-    if (setsockopt(discoverySocket, SOL_SOCKET, SO_BROADCAST,
-                   &broadcastEnabled, sizeof(broadcastEnabled)) < 0 ||
-        socketFlags < 0 || fcntl(discoverySocket, F_SETFL, socketFlags | O_NONBLOCK) < 0) {
+    const int socketFlags = fcntl(discoverySocket, F_GETFL, 0);
+    if (socketFlags < 0 ||
+        fcntl(discoverySocket, F_SETFL, socketFlags | O_NONBLOCK) < 0) {
         const int savedError = errno ? errno : EIO;
         close(discoverySocket);
         snprintf(statusMessage, 96, UI_TEXT("No se pudo preparar la busqueda UDP.",
@@ -1575,87 +1687,60 @@ static unsigned int discover_receivers(char targetIp[INET_ADDRSTRLEN],
     }
 
     uint8_t request[DISCOVERY_REQUEST_SIZE] = { '3', 'D', 'C', 'D', 1, 0 };
-    uint8_t response[DISCOVERY_RESPONSE_SIZE];
     uint8_t nonce[8];
     const uint64_t nonceValue = (((uint64_t)osGetTime()) << 32) ^ (uint64_t)svcGetSystemTick();
     write_discovery_u64(nonce, nonceValue);
     memcpy(request + 6, nonce, sizeof(nonce));
 
-    struct sockaddr_in broadcastDestination;
-    memset(&broadcastDestination, 0, sizeof(broadcastDestination));
-    broadcastDestination.sin_family = AF_INET;
-    broadcastDestination.sin_port = htons((uint16_t)*targetPort);
-    broadcastDestination.sin_addr = localBroadcastAddress;
-
-    const u64 startedAt = osGetTime();
-    u64 nextBroadcastAt = startedAt;
     int discoveryError = 0;
-    log_network_event("Inicio de busqueda de receptores", 0, "subnet UDP broadcast");
-    while (osGetTime() - startedAt < DISCOVERY_WINDOW_MS) {
-        const u64 now = osGetTime();
-        if (now >= nextBroadcastAt) {
-            const ssize_t sent = sendto(discoverySocket, request, sizeof(request), 0,
-                                        (struct sockaddr *)&broadcastDestination,
-                                        sizeof(broadcastDestination));
-            if (sent != (ssize_t)sizeof(request)) {
-                discoveryError = sent < 0 ? errno : EIO;
-                break;
+    log_network_event("Inicio de busqueda de receptores", 0,
+                      "unicast UDP scan of local IPv4 subnet");
+    discoveryError = send_discovery_probe_pass(
+        discoverySocket, &subnet, request, nonce, *targetPort);
+
+    if (discoveryError == 0) {
+        const u64 listenStartedAt = osGetTime();
+        const u64 retryAt = listenStartedAt + DISCOVERY_RETRY_MS;
+        bool retrySent = false;
+
+        while (osGetTime() - listenStartedAt < DISCOVERY_WINDOW_MS) {
+            discoveryError = collect_discovery_responses(
+                discoverySocket, nonce, *targetPort);
+            if (discoveryError != 0) break;
+
+            const u64 now = osGetTime();
+            if (!retrySent && now >= retryAt) {
+                discoveryError = send_discovery_probe_pass(
+                    discoverySocket, &subnet, request, nonce, *targetPort);
+                retrySent = true;
+                if (discoveryError != 0) break;
             }
-            nextBroadcastAt = now + DISCOVERY_RETRY_MS;
+            svcSleepThread(10u * 1000u * 1000u);
         }
-
-        for (;;) {
-            struct sockaddr_in source;
-            socklen_t sourceLength = sizeof(source);
-            memset(&source, 0, sizeof(source));
-            const ssize_t received = recvfrom(discoverySocket, response, sizeof(response), 0,
-                                              (struct sockaddr *)&source, &sourceLength);
-            if (received < 0) {
-                if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) break;
-                discoveryError = errno;
-                break;
-            }
-            if (!discovery_response_matches(response, received, nonce, *targetPort, &source)) continue;
-
-            const char *sourceIp = inet_ntoa(source.sin_addr);
-            if (!sourceIp) continue;
-            bool duplicate = false;
-            for (unsigned int i = 0; i < discoveredReceiverCount; ++i) {
-                if (discoveredReceivers[i].port == *targetPort &&
-                    strcmp(discoveredReceivers[i].ip, sourceIp) == 0) {
-                    duplicate = true;
-                    break;
-                }
-            }
-            if (duplicate || discoveredReceiverCount >= RECENT_ENDPOINT_COUNT) continue;
-
-            DiscoveredReceiver *receiver = &discoveredReceivers[discoveredReceiverCount++];
-            snprintf(receiver->ip, sizeof(receiver->ip), "%s", sourceIp);
-            receiver->port = *targetPort;
-            memcpy(receiver->name, response + 16, sizeof(receiver->name));
-            receiver->name[sizeof(receiver->name) - 1] = '\0';
-        }
-        if (discoveryError) break;
-        svcSleepThread(10 * 1000 * 1000);
     }
 
     close(discoverySocket);
     if (discoveryError) {
-        log_network_event("Error durante la busqueda de receptores", discoveryError, strerror(discoveryError));
-        snprintf(statusMessage, 96, UI_TEXT("Fallo la busqueda UDP: %d", "UDP discovery failed: %d"), discoveryError);
+        log_network_event("Error durante la busqueda de receptores",
+                          discoveryError, strerror(discoveryError));
+        snprintf(statusMessage, 96, UI_TEXT("Fallo la busqueda UDP: %d",
+                                             "UDP discovery failed: %d"), discoveryError);
         return 0;
     }
 
     if (discoveredReceiverCount == 0) {
-        log_network_event("Busqueda de receptores sin resultados", 0, "no valid discovery replies");
+        log_network_event("Busqueda de receptores sin resultados", 0,
+                          "no valid discovery replies; check subnet, port and client isolation");
         snprintf(statusMessage, 96, UI_TEXT("No se encontraron receptores. Verifica red y puerto.",
                                              "No receivers found. Check the network and port."));
     } else if (discoveredReceiverCount == 1) {
-        (void)select_discovered_receiver(0, targetIp, targetAddress, targetPort, destination, statusMessage);
+        (void)select_discovered_receiver(0, targetIp, targetAddress, targetPort,
+                                         destination, statusMessage);
     } else {
         receiverDiscoveryMenuMode = true;
         snprintf(statusMessage, 96, UI_TEXT("Se encontraron %u receptores. Selecciona uno.",
-                                             "%u receivers found. Select one."), discoveredReceiverCount);
+                                             "%u receivers found. Select one."),
+                 discoveredReceiverCount);
     }
     return discoveredReceiverCount;
 }
