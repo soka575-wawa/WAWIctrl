@@ -965,7 +965,6 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     bool remapOk = save_physical_remap();
     reset_stick_actions();
     bool stickActionsOk = save_stick_actions();
-    stickActionsMenuMode = false;
     layoutTapOpensEditor = true;
     save_editor_mode();
     layoutTemplateMenuMode = false;
@@ -1831,8 +1830,8 @@ static void draw_gamepad_help(void) {
     print_ui_line(48, "%s", UI_TEXT("BOTONES FISICOS Y ACCIONES DE STICK", "PHYSICAL BUTTONS AND STICK ACTIONS"));
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
     print_ui_wrapped(48, UI_TEXT(
-        "FISICOS reasigna botones. STICK envia el boton elegido al superar el rango al mover ese joystick.",
-        "PHYSICAL remaps buttons. STICK sends the chosen button when that stick moves past its range."));
+        "FISICOS reasigna botones. STICK activa el boton elegido al superar el rango; HOLD lo mantiene y TOQUE envia un pulso breve.",
+        "PHYSICAL remaps buttons. STICK activates the chosen button past its range; HOLD keeps it pressed and PULSE sends a brief press."));
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
     print_ui_line(48, "%s", UI_TEXT("MOVER Y EDITAR", "MOVE AND EDIT"));
@@ -1852,8 +1851,8 @@ static void draw_gamepad_help(void) {
     print_ui_line(48, "%s", UI_TEXT("TOUCHPAD", "TOUCHPAD"));
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
     print_ui_wrapped(48, UI_TEXT(
-        "Mueve el puntero y permite clic izquierdo/derecho; ajusta su sensibilidad en el receptor.",
-        "Moves the pointer and supports left/right clicks; adjust its sensitivity in the receiver."));
+        "Mueve el puntero y permite clic izquierdo/derecho. Su sensibilidad se ajusta en el receptor (25-400%).",
+        "Moves the pointer and supports left/right clicks. Adjust sensitivity on the receiver (25-400%)."));
     draw_battery_indicator(redrawTopBase);
 }
 
@@ -2437,7 +2436,8 @@ static void handle_stick_actions_touch(
     }
 
     if (!stickActionStickSelected) {
-        if (touch->py >= 78 && touch->py < 118) {
+        if (touch->px >= 8 && touch->px < 312 &&
+            touch->py >= 78 && touch->py < 118) {
             selectedStickAction = touch->px < 160 ? 0u : 1u;
             stickActionStickSelected = true;
             *modeChanged = true;
