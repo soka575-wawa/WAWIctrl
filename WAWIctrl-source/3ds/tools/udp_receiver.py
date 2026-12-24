@@ -17,6 +17,8 @@ PACKET_V2 = struct.Struct(">4sBBHIhhHHhhBB")
 PACKET_V4 = struct.Struct(">4sBBHIhhHHhhBBBBhh")
 PACKET_V5 = struct.Struct(">4sBBHIhhHHhhBBBBhhhhB")
 ACK = struct.Struct(">4sBBH")
+DISCOVERY_REQUEST = struct.Struct(">4sBB8s")
+DISCOVERY_RESPONSE_MAGIC = b"3DCR"
 PORT_DEFAULT = 4950
 
 BUTTONS = [
@@ -62,6 +64,18 @@ class DecodedPacket(NamedTuple):
 def encode_ack(sequence: int) -> bytes:
     """Build the 3DCA v1 acknowledgement used by the 3DS connection indicator."""
     return ACK.pack(b"3DCA", 1, 0, sequence & 0xFFFF)
+
+
+def encode_discovery_response(data: bytes, port: int) -> bytes | None:
+    """Reply to a valid 3DCD v1 request; otherwise return None."""
+    if len(data) != DISCOVERY_REQUEST.size:
+        return None
+    magic, version, flags, nonce = DISCOVERY_REQUEST.unpack(data)
+    if magic != b"3DCD" or version != 1 or flags != 0:
+        return None
+    name = b"WAWIctrl Python diagnostic"
+    return struct.pack(">4sBBH8s32s", DISCOVERY_RESPONSE_MAGIC, 1, 3, port, nonce,
+                       name[:31].ljust(32, b"\\0"))
 
 
 def decode(data: bytes) -> DecodedPacket | None:
@@ -426,6 +440,14 @@ def main():
                 elif diagnostics.last_packet_at is None and diagnostics.invalid_packets:
                     current_line = "UDP recibe datagramas, pero ninguno tiene un formato 3DCP valido"
             else:
+                discovery_response = encode_discovery_response(data, args.port)
+                if discovery_response is not None:
+                    try:
+                        sock.sendto(discovery_response, address)
+                    except OSError as error:
+                        diagnostics.record_ack_error(f"Discovery reply failed: {type(error).__name__}: {error}")
+                    continue
+
                 now = time.monotonic()
                 diagnostics.record_datagram(now)
                 decoded = decode(data)
