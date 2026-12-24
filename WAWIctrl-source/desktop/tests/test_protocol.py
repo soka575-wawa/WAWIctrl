@@ -138,7 +138,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(bytes((1, 3)), response[4:6])
         self.assertEqual(4950, int.from_bytes(response[6:8], "big"))
         self.assertEqual(nonce, response[8:16])
-        self.assertEqual("WAWIctrl Linux", response[16:48].split(b"\\0", 1)[0].decode("ascii"))
+        self.assertEqual("WAWIctrl Linux", response[16:48].split(bytes(1), 1)[0].decode("ascii"))
 
     def test_ack_matches_protocol_v1(self):
         ack = encode_ack(0xABCD)
