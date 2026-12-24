@@ -75,7 +75,7 @@ def encode_discovery_response(data: bytes, port: int) -> bytes | None:
         return None
     name = b"WAWIctrl Python diagnostic"
     return struct.pack(">4sBBH8s32s", DISCOVERY_RESPONSE_MAGIC, 1, 3, port, nonce,
-                       name[:31].ljust(32, b"\\0"))
+                       name[:31].ljust(32, bytes(1)))
 
 
 def decode(data: bytes) -> DecodedPacket | None:
