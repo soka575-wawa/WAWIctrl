@@ -78,6 +78,16 @@ def encode_discovery_response(data: bytes, port: int) -> bytes | None:
                        name[:31].ljust(32, bytes(1)))
 
 
+
+def reply_to_discovery(sock: socket.socket, data: bytes, address, port: int) -> bool:
+    """Reply to a discovery request using the active receiver socket."""
+    response = encode_discovery_response(data, port)
+    if response is None:
+        return False
+    sock.sendto(response, address)
+    return True
+
+
 def decode(data: bytes) -> DecodedPacket | None:
     """Decode 3DCP v1/v2/v4/v5 datagrams."""
     new3ds_cstick_x = new3ds_cstick_y = 0
@@ -440,12 +450,11 @@ def main():
                 elif diagnostics.last_packet_at is None and diagnostics.invalid_packets:
                     current_line = "UDP recibe datagramas, pero ninguno tiene un formato 3DCP valido"
             else:
-                discovery_response = encode_discovery_response(data, args.port)
-                if discovery_response is not None:
-                    try:
-                        sock.sendto(discovery_response, address)
-                    except OSError as error:
-                        diagnostics.record_ack_error(f"Discovery reply failed: {type(error).__name__}: {error}")
+                try:
+                    if reply_to_discovery(sock, data, address, args.port):
+                        continue
+                except OSError as error:
+                    diagnostics.record_ack_error(f"Discovery reply failed: {type(error).__name__}: {error}")
                     continue
 
                 now = time.monotonic()
