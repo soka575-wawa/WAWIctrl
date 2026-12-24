@@ -81,8 +81,8 @@ void touch_layout_init_defaults(TouchLayout *layout) {
         { TOUCH_CONTROL_R3,          1, 26, 25,  6,  4, 0, 0 },
         { TOUCH_CONTROL_L,           1,  1,  3,  6,  3, 0, 0 },
         { TOUCH_CONTROL_R,           1, 33,  3,  6,  3, 0, 0 },
-        { TOUCH_CONTROL_MACRO1,      1, 10,  2,  6,  3, 0, 0x003 },
-        { TOUCH_CONTROL_MACRO2,      1, 24,  2,  6,  3, 0, 0x00C },
+        { TOUCH_CONTROL_MACRO1,      1, 10,  3,  6,  3, 0, 0x003 },
+        { TOUCH_CONTROL_MACRO2,      1, 24,  3,  6,  3, 0, 0x00C },
         { TOUCH_CONTROL_MACRO3,      1, 10,  6,  6,  3, 0, 0x030 },
         { TOUCH_CONTROL_MACRO4,      1, 24,  6,  6,  3, 0, 0x0C0 },
         { TOUCH_CONTROL_HOME,        1, 17, 25,  6,  4, 0, 0 },
@@ -193,6 +193,29 @@ bool touch_layout_rename_template(TouchLayout *layout, unsigned int slot, const 
     return set_template_name(layout, slot, name);
 }
 
+static bool move_factory_macros_below_toolbar(TouchLayoutControl controls[TOUCH_LAYOUT_CONTROL_COUNT]) {
+    static const struct {
+        unsigned int id;
+        uint8_t x;
+        uint32_t buttonMask;
+    } factoryMacros[] = {
+        { TOUCH_CONTROL_MACRO1, 10, 0x003u },
+        { TOUCH_CONTROL_MACRO2, 24, 0x00Cu }
+    };
+    bool changed = false;
+    for (unsigned int i = 0; i < sizeof(factoryMacros) / sizeof(factoryMacros[0]); ++i) {
+        TouchLayoutControl *control = &controls[factoryMacros[i].id];
+        if (control->id == factoryMacros[i].id && control->visible &&
+            control->x == factoryMacros[i].x && control->y == 2 &&
+            control->w == 6 && control->h == 3 && control->mode == 0 &&
+            control->buttonMask == factoryMacros[i].buttonMask && control->hold == 0) {
+            control->y = 3;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 bool touch_layout_load(TouchLayout *layout, const char *path) {
     if (!layout || !path) return false;
     FILE *file = fopen(path, "r");
@@ -200,7 +223,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
 
     unsigned int version = 0;
     if (fscanf(file, "WAWICTRL_LAYOUT %u", &version) != 1 ||
-        version < 1 || version > 8) {
+        version < 1 || version > 9) {
         fclose(file);
         return false;
     }
@@ -327,8 +350,27 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
     fclose(file);
     if (!valid) return false;
 
+    bool repairedFactoryMacros = false;
+    if (version < 9) {
+        if (loaded.templateOccupied[0] &&
+            strcmp(loaded.templateNames[0], "Default") == 0) {
+            repairedFactoryMacros |= move_factory_macros_below_toolbar(loaded.templates[0]);
+        }
+        if (loaded.templateOccupied[1] &&
+            strcmp(loaded.templateNames[1], "Compact") == 0) {
+            repairedFactoryMacros |= move_factory_macros_below_toolbar(loaded.templates[1]);
+        }
+        if (loaded.activeTemplate < TOUCH_LAYOUT_TEMPLATE_COUNT) {
+            const char *activeName = loaded.templateNames[loaded.activeTemplate];
+            if ((loaded.activeTemplate == 0 && strcmp(activeName, "Default") == 0) ||
+                (loaded.activeTemplate == 1 && strcmp(activeName, "Compact") == 0)) {
+                repairedFactoryMacros |= move_factory_macros_below_toolbar(loaded.controls);
+            }
+        }
+    }
+
     *layout = loaded;
-    if (version != 8 || repairedOverlaps) {
+    if (version != 9 || repairedOverlaps || repairedFactoryMacros) {
         (void)touch_layout_save(layout, path);
     }
     return true;
@@ -351,7 +393,7 @@ bool touch_layout_save(TouchLayout *layout, const char *path) {
 
     FILE *file = fopen(path, "w");
     if (!file) return false;
-    bool ok = fprintf(file, "WAWICTRL_LAYOUT 8\nACTIVE %u\nDRAFT\n",
+    bool ok = fprintf(file, "WAWICTRL_LAYOUT 9\nACTIVE %u\nDRAFT\n",
                       (unsigned int)layout->activeTemplate) > 0;
     for (unsigned int i = 0; ok && i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         const TouchLayoutControl *control = &layout->controls[i];
