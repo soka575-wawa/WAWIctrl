@@ -104,6 +104,84 @@ static void test_factory_default_shows_touchpad_next_to_right_stick(void) {
     assert(pad->y == stick->y);
 }
 
+static void write_control(FILE *file, const TouchLayoutControl *control) {
+    fprintf(file, "%u %u %u %u %u %u %u %u %u\n",
+            (unsigned int)control->id,
+            (unsigned int)control->visible,
+            (unsigned int)control->x,
+            (unsigned int)control->y,
+            (unsigned int)control->w,
+            (unsigned int)control->h,
+            (unsigned int)control->mode,
+            (unsigned int)control->buttonMask,
+            (unsigned int)control->hold);
+}
+
+static void write_version8_layout(FILE *file, const TouchLayout *layout) {
+    fprintf(file, "WAWICTRL_LAYOUT 8\nACTIVE %u\nDRAFT\n",
+            (unsigned int)layout->activeTemplate);
+    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i)
+        write_control(file, &layout->controls[i]);
+
+    for (unsigned int slot = 0; slot < TOUCH_LAYOUT_TEMPLATE_COUNT; ++slot) {
+        const char *name = layout->templateNames[slot][0]
+            ? layout->templateNames[slot] : "Custom";
+        fprintf(file, "SLOT %u %u %s\n", slot,
+                (unsigned int)layout->templateOccupied[slot], name);
+        if (!layout->templateOccupied[slot]) continue;
+        for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i)
+            write_control(file, &layout->templates[slot][i]);
+    }
+}
+
+static void test_factory_macros_start_below_toolbar_and_old_saves_migrate(void) {
+    TouchLayout layout, loaded;
+    char path[96];
+    snprintf(path, sizeof(path), "/tmp/wawictrl-layout-macro-%ld.txt", (long)getpid());
+    touch_layout_init_defaults(&layout);
+
+    const TouchLayoutControl *m1 = &layout.templates[0][TOUCH_CONTROL_MACRO1];
+    const TouchLayoutControl *m2 = &layout.templates[0][TOUCH_CONTROL_MACRO2];
+    const TouchLayoutControl *m3 = &layout.templates[0][TOUCH_CONTROL_MACRO3];
+    const TouchLayoutControl *m4 = &layout.templates[0][TOUCH_CONTROL_MACRO4];
+    const TouchLayoutControl *left = &layout.templates[0][TOUCH_CONTROL_L];
+    const TouchLayoutControl *right = &layout.templates[0][TOUCH_CONTROL_R];
+    assert(m1->y == 3 && m2->y == 3);
+    assert(m1->y == left->y && m2->y == right->y);
+    assert((unsigned int)m1->y + m1->h == m3->y);
+    assert((unsigned int)m2->y + m2->h == m4->y);
+    assert(layout.templates[1][TOUCH_CONTROL_MACRO1].y == 3);
+    assert(layout.templates[1][TOUCH_CONTROL_MACRO2].y == 3);
+
+    /* Recreate the old factory coordinates to verify v8 files are repaired. */
+    layout.controls[TOUCH_CONTROL_MACRO1].y = 2;
+    layout.controls[TOUCH_CONTROL_MACRO2].y = 2;
+    for (unsigned int slot = 0; slot < 2; ++slot) {
+        layout.templates[slot][TOUCH_CONTROL_MACRO1].y = 2;
+        layout.templates[slot][TOUCH_CONTROL_MACRO2].y = 2;
+    }
+    FILE *file = fopen(path, "w");
+    assert(file != NULL);
+    write_version8_layout(file, &layout);
+    assert(fclose(file) == 0);
+
+    assert(touch_layout_load(&loaded, path));
+    assert(loaded.controls[TOUCH_CONTROL_MACRO1].y == 3);
+    assert(loaded.controls[TOUCH_CONTROL_MACRO2].y == 3);
+    assert(loaded.templates[0][TOUCH_CONTROL_MACRO1].y == 3);
+    assert(loaded.templates[0][TOUCH_CONTROL_MACRO2].y == 3);
+    assert(loaded.templates[1][TOUCH_CONTROL_MACRO1].y == 3);
+    assert(loaded.templates[1][TOUCH_CONTROL_MACRO2].y == 3);
+
+    file = fopen(path, "r");
+    assert(file != NULL);
+    char header[48] = "";
+    assert(fgets(header, sizeof(header), file) != NULL);
+    assert(strcmp(header, "WAWICTRL_LAYOUT 9\n") == 0);
+    fclose(file);
+    (void)remove(path);
+}
+
 static void test_saved_template_is_unchanged_until_explicit_save(void) {
     TouchLayout layout, loaded;
     char path[96];
@@ -132,6 +210,7 @@ int main(void) {
     test_left_click_can_be_disabled_without_disabling_right_click_or_motion();
     test_hidden_touchpad_is_inactive();
     test_factory_default_shows_touchpad_next_to_right_stick();
+    test_factory_macros_start_below_toolbar_and_old_saves_migrate();
     test_saved_template_is_unchanged_until_explicit_save();
     puts("touch_layout: all tests passed");
     return 0;
