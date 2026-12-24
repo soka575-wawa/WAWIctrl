@@ -118,6 +118,23 @@ class UdpReceiverTests(unittest.TestCase):
         self.assertIsNone(udp_receiver.decode(v1[:4] + b"\x02" + v1[5:]))
         self.assertIsNone(udp_receiver.decode(v2[:4] + b"\x01" + v2[5:]))
 
+    def test_discovery_request_receives_matching_response(self):
+        nonce = bytes.fromhex("0123456789abcdef")
+        request = udp_receiver.DISCOVERY_REQUEST.pack(b"3DCD", 1, 0, nonce)
+        response = udp_receiver.encode_discovery_response(request, 4950)
+        self.assertEqual(48, len(response))
+        magic, version, platform_id, port, response_nonce, name = struct.unpack(">4sBBH8s32s", response)
+        self.assertEqual(b"3DCR", magic)
+        self.assertEqual(1, version)
+        self.assertEqual(3, platform_id)
+        self.assertEqual(4950, port)
+        self.assertEqual(nonce, response_nonce)
+        self.assertEqual(b"WAWIctrl Python diagnostic", name.split(bytes(1), 1)[0])
+        self.assertIsNone(udp_receiver.encode_discovery_response(request[:-1], 4950))
+        self.assertIsNone(udp_receiver.encode_discovery_response(
+            udp_receiver.DISCOVERY_REQUEST.pack(b"3DCD", 2, 0, nonce), 4950
+        ))
+
     def test_encodes_ack_with_wrapping_sequence(self):
         self.assertEqual(
             b"3DCA\x01\x00\x12\x34",
