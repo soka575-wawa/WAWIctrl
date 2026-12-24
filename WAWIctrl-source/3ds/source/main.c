@@ -2952,15 +2952,16 @@ static void handle_physical_remap_touch(
     }
 
     if (!remapChoosingTarget) {
-        if (touch->py >= 34 && touch->py < 230 &&
-            touch->px >= 8 && touch->px < 312) {
+        if (touch->py >= 34 && touch->py < 230) {
             unsigned int row = (touch->py - 34u) / 28u;
             unsigned int column = touch->px < 160 ? 0u : 1u;
-            unsigned int source = row * 2u + column;
+            const unsigned int buttonLeft = column == 0u ? 8u : 164u;
             const unsigned int visibleCount =
                 (new3ds_input_sources_available() && new3dsControlsEnabled)
                     ? PHYSICAL_REMAP_COUNT : 12u;
-            if (source < visibleCount) {
+            const unsigned int source = row * 2u + column;
+            if (touch->px >= buttonLeft && touch->px < buttonLeft + 148u &&
+                source < visibleCount) {
                 remapSelectedPhysical = source;
                 remapChoosingTarget = true;
                 *modeChanged = true;
@@ -2970,13 +2971,17 @@ static void handle_physical_remap_touch(
         return;
     }
 
-    if (touch->py >= 30 && touch->py < 220 &&
-        touch->px >= 4 && touch->px < 316) {
-        unsigned int row = (touch->py - 30u) / 27u;
-        unsigned int column = touch->px / 106u;
+    if (touch->py >= 30 && touch->py < 219 &&
+        touch->px >= 4 && touch->px < 318) {
+        const unsigned int row = (touch->py - 30u) / 27u;
+        const unsigned int column = touch->px / 106u;
         if (column < 3u) {
-            unsigned int target = row * 3u + column;
-            if (target < REMAP_TARGET_COUNT) {
+            const unsigned int target = row * 3u + column;
+            const unsigned int buttonLeft = 4u + column * 106u;
+            const unsigned int buttonTop = 30u + row * 27u;
+            if (target < REMAP_TARGET_COUNT &&
+                touch->px >= buttonLeft && touch->px < buttonLeft + 102u &&
+                touch->py >= buttonTop && touch->py < buttonTop + 24u) {
                 physicalRemap[remapSelectedPhysical] = (uint8_t)target;
                 (void)save_physical_remap();
                 remapChoosingTarget = false;
