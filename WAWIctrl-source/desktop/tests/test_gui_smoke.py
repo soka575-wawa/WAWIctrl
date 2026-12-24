@@ -110,7 +110,7 @@ class GuiSmokeTests(unittest.TestCase):
                 all_index = view.interface_combo.findData("0.0.0.0")
                 self.assertGreaterEqual(all_index, 0)
                 self.assertEqual(view.interface_combo.itemText(all_index), "Todas las interfaces · 0.0.0.0")
-                self.assertIn("broadcast", view.interface_combo.itemData(all_index, window_module.Qt.ToolTipRole))
+                self.assertIn("todas las interfaces IPv4", view.interface_combo.itemData(all_index, window_module.Qt.ToolTipRole))
 
                 view.interface_combo.setCurrentIndex(all_index)
                 view._refresh_network_interfaces()
