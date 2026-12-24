@@ -30,6 +30,10 @@
 #define SOC_BUFFER_SIZE 0x100000
 #define PACKET_SIZE     37
 #define ACK_SIZE        8
+#define DISCOVERY_REQUEST_SIZE 14u
+#define DISCOVERY_RESPONSE_SIZE 48u
+#define DISCOVERY_WINDOW_MS 1500u
+#define DISCOVERY_RETRY_MS 400u
 #define RECEIVER_TIMEOUT_MS 1500
 #define ACK_POLL_WINDOW_MS 80
 #define NETWORK_INFO_REFRESH_MS 3000u
@@ -93,6 +97,7 @@ static bool layoutHiddenListMode = false;
 static bool tutorialMode = false;
 static bool layoutTemplateMenuMode = false;
 static bool physicalRemapMenuMode = false;
+static bool receiverDiscoveryMenuMode = false;
 static bool remapChoosingTarget = false;
 static bool inputSourcesMenuMode = false;
 static bool stickActionsMenuMode = false;
@@ -161,6 +166,14 @@ typedef struct {
     char ip[INET_ADDRSTRLEN];
     int port;
 } RecentEndpoint;
+typedef struct {
+    char ip[INET_ADDRSTRLEN];
+    int port;
+    char name[32];
+} DiscoveredReceiver;
+static DiscoveredReceiver discoveredReceivers[RECENT_ENDPOINT_COUNT];
+static unsigned int discoveredReceiverCount = 0;
+static struct in_addr localBroadcastAddress = { 0 };
 static RecentEndpoint recentEndpoints[RECENT_ENDPOINT_COUNT];
 static unsigned int recentEndpointCount = 0;
 
@@ -937,6 +950,8 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
                                 struct sockaddr_in *destination, char statusMessage[96]) {
     (void)targetIp; /* La IP depende de la red local; se conserva para evitar perder el destino valido. */
     *targetPort = TARGET_PORT;
+    receiverDiscoveryMenuMode = false;
+    discoveredReceiverCount = 0;
     destination->sin_port = htons((uint16_t)TARGET_PORT);
     receiverConnected = false;
     lastReceiverAckMs = 0;
@@ -1448,6 +1463,7 @@ static bool refresh_local_network_info(char localIp[INET_ADDRSTRLEN], bool *addr
     if (addressChanged) *addressChanged = false;
     if (result != 0 || localAddress.s_addr == htonl(INADDR_ANY)) {
         networkInfoAvailable = false;
+        localBroadcastAddress.s_addr = htonl(INADDR_ANY);
         lastNetworkInfoError = result != 0 ? result : -1;
         return false;
     }
@@ -1464,9 +1480,183 @@ static bool refresh_local_network_info(char localIp[INET_ADDRSTRLEN], bool *addr
         if (addressChanged) *addressChanged = true;
     }
 
+    localBroadcastAddress = broadcast;
     networkInfoAvailable = true;
     lastNetworkInfoError = 0;
     return true;
+}
+
+static void write_discovery_u64(uint8_t *destination, uint64_t value) {
+    for (unsigned int i = 0; i < 8; ++i) {
+        destination[i] = (uint8_t)(value >> (56u - i * 8u));
+    }
+}
+
+static bool discovery_response_matches(const uint8_t *response, ssize_t length,
+                                       const uint8_t nonce[8], int targetPort,
+                                       const struct sockaddr_in *source) {
+    if (length != (ssize_t)DISCOVERY_RESPONSE_SIZE || !response || !nonce || !source) return false;
+    if (memcmp(response, "3DCR", 4) != 0 || response[4] != 1u ||
+        response[5] < 1u || response[5] > 3u) return false;
+    if (memcmp(response + 8, nonce, 8) != 0) return false;
+    const unsigned int responsePort = ((unsigned int)response[6] << 8) | response[7];
+    if (responsePort != (unsigned int)targetPort || ntohs(source->sin_port) != responsePort) return false;
+    if (source->sin_addr.s_addr == htonl(INADDR_ANY) ||
+        source->sin_addr.s_addr == htonl(INADDR_BROADCAST)) return false;
+    return true;
+}
+
+static bool select_discovered_receiver(unsigned int index,
+                                       char targetIp[INET_ADDRSTRLEN],
+                                       struct in_addr *targetAddress,
+                                       int *targetPort,
+                                       struct sockaddr_in *destination,
+                                       char statusMessage[96]) {
+    if (index >= discoveredReceiverCount || index >= RECENT_ENDPOINT_COUNT) return false;
+    struct in_addr parsed;
+    char normalized[INET_ADDRSTRLEN];
+    if (!parse_ipv4(discoveredReceivers[index].ip, normalized, &parsed)) return false;
+
+    snprintf(targetIp, INET_ADDRSTRLEN, "%s", normalized);
+    *targetAddress = parsed;
+    *targetPort = discoveredReceivers[index].port;
+    destination->sin_addr = parsed;
+    destination->sin_port = htons((uint16_t)*targetPort);
+    receiverConnected = false;
+    lastReceiverAckMs = 0;
+    forceNetworkSend = true;
+
+    const bool ipSaved = save_ip(targetIp);
+    const bool portSaved = save_port(*targetPort);
+    if (ipSaved && portSaved) {
+        snprintf(statusMessage, 96, UI_TEXT("Receptor encontrado: %s:%d. Conectando...",
+                                             "Receiver found: %s:%d. Connecting..."),
+                 targetIp, *targetPort);
+    } else {
+        snprintf(statusMessage, 96, UI_TEXT("Receptor aplicado; no se pudo guardar en SD.",
+                                             "Receiver selected; could not save to SD."));
+    }
+    return true;
+}
+
+static unsigned int discover_receivers(char targetIp[INET_ADDRSTRLEN],
+                                       struct in_addr *targetAddress,
+                                       int *targetPort,
+                                       struct sockaddr_in *destination,
+                                       char statusMessage[96]) {
+    discoveredReceiverCount = 0;
+    receiverDiscoveryMenuMode = false;
+    if (!networkInfoAvailable || localBroadcastAddress.s_addr == htonl(INADDR_ANY)) {
+        snprintf(statusMessage, 96, UI_TEXT("No se obtuvo la IP de difusion de la red.",
+                                             "Could not obtain the network broadcast address."));
+        return 0;
+    }
+
+    int discoverySocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (discoverySocket < 0) {
+        snprintf(statusMessage, 96, UI_TEXT("No se pudo abrir el socket de busqueda.",
+                                             "Could not open the discovery socket."));
+        log_network_event("Fallo al abrir socket de descubrimiento", errno, strerror(errno));
+        return 0;
+    }
+
+    int broadcastEnabled = 1;
+    int socketFlags = fcntl(discoverySocket, F_GETFL, 0);
+    if (setsockopt(discoverySocket, SOL_SOCKET, SO_BROADCAST,
+                   &broadcastEnabled, sizeof(broadcastEnabled)) < 0 ||
+        socketFlags < 0 || fcntl(discoverySocket, F_SETFL, socketFlags | O_NONBLOCK) < 0) {
+        const int savedError = errno ? errno : EIO;
+        close(discoverySocket);
+        snprintf(statusMessage, 96, UI_TEXT("No se pudo preparar la busqueda UDP.",
+                                             "Could not prepare UDP discovery."));
+        log_network_event("Fallo al configurar socket de descubrimiento", savedError, strerror(savedError));
+        return 0;
+    }
+
+    uint8_t request[DISCOVERY_REQUEST_SIZE] = { '3', 'D', 'C', 'D', 1, 0 };
+    uint8_t response[DISCOVERY_RESPONSE_SIZE];
+    uint8_t nonce[8];
+    const uint64_t nonceValue = (((uint64_t)osGetTime()) << 32) ^ (uint64_t)svcGetSystemTick();
+    write_discovery_u64(nonce, nonceValue);
+    memcpy(request + 6, nonce, sizeof(nonce));
+
+    struct sockaddr_in broadcastDestination;
+    memset(&broadcastDestination, 0, sizeof(broadcastDestination));
+    broadcastDestination.sin_family = AF_INET;
+    broadcastDestination.sin_port = htons((uint16_t)*targetPort);
+    broadcastDestination.sin_addr = localBroadcastAddress;
+
+    const u64 startedAt = osGetTime();
+    u64 nextBroadcastAt = startedAt;
+    int discoveryError = 0;
+    log_network_event("Inicio de busqueda de receptores", 0, "subnet UDP broadcast");
+    while (osGetTime() - startedAt < DISCOVERY_WINDOW_MS) {
+        const u64 now = osGetTime();
+        if (now >= nextBroadcastAt) {
+            const ssize_t sent = sendto(discoverySocket, request, sizeof(request), 0,
+                                        (struct sockaddr *)&broadcastDestination,
+                                        sizeof(broadcastDestination));
+            if (sent != (ssize_t)sizeof(request)) {
+                discoveryError = sent < 0 ? errno : EIO;
+                break;
+            }
+            nextBroadcastAt = now + DISCOVERY_RETRY_MS;
+        }
+
+        for (;;) {
+            struct sockaddr_in source;
+            socklen_t sourceLength = sizeof(source);
+            memset(&source, 0, sizeof(source));
+            const ssize_t received = recvfrom(discoverySocket, response, sizeof(response), 0,
+                                              (struct sockaddr *)&source, &sourceLength);
+            if (received < 0) {
+                if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) break;
+                discoveryError = errno;
+                break;
+            }
+            if (!discovery_response_matches(response, received, nonce, *targetPort, &source)) continue;
+
+            const char *sourceIp = inet_ntoa(source.sin_addr);
+            if (!sourceIp) continue;
+            bool duplicate = false;
+            for (unsigned int i = 0; i < discoveredReceiverCount; ++i) {
+                if (discoveredReceivers[i].port == *targetPort &&
+                    strcmp(discoveredReceivers[i].ip, sourceIp) == 0) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate || discoveredReceiverCount >= RECENT_ENDPOINT_COUNT) continue;
+
+            DiscoveredReceiver *receiver = &discoveredReceivers[discoveredReceiverCount++];
+            snprintf(receiver->ip, sizeof(receiver->ip), "%s", sourceIp);
+            receiver->port = *targetPort;
+            memcpy(receiver->name, response + 16, sizeof(receiver->name));
+            receiver->name[sizeof(receiver->name) - 1] = '\0';
+        }
+        if (discoveryError) break;
+        svcSleepThread(10 * 1000 * 1000);
+    }
+
+    close(discoverySocket);
+    if (discoveryError) {
+        log_network_event("Error durante la busqueda de receptores", discoveryError, strerror(discoveryError));
+        snprintf(statusMessage, 96, UI_TEXT("Fallo la busqueda UDP: %d", "UDP discovery failed: %d"), discoveryError);
+        return 0;
+    }
+
+    if (discoveredReceiverCount == 0) {
+        log_network_event("Busqueda de receptores sin resultados", 0, "no valid discovery replies");
+        snprintf(statusMessage, 96, UI_TEXT("No se encontraron receptores. Verifica red y puerto.",
+                                             "No receivers found. Check the network and port."));
+    } else if (discoveredReceiverCount == 1) {
+        (void)select_discovered_receiver(0, targetIp, targetAddress, targetPort, destination, statusMessage);
+    } else {
+        receiverDiscoveryMenuMode = true;
+        snprintf(statusMessage, 96, UI_TEXT("Se encontraron %u receptores. Selecciona uno.",
+                                             "%u receivers found. Select one."), discoveredReceiverCount);
+    }
+    return discoveredReceiverCount;
 }
 
 static bool initialize_network(struct sockaddr_in *destination,
@@ -2187,27 +2377,43 @@ static void draw_bottom_controls(const char *statusMessage) {
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
 
     if (configTab == 0) {
-        print_ui_line(40, "%s", UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION"));
-        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-        print_ui_wrapped(40, UI_TEXT("Configura el destino Android y la red local.",
-                                      "Configure the Android receiver and local network."));
-        drawingUiRow = 8;
-        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
-        draw_touch_button_pair(UI_TEXT("CAMBIAR IP", "CHANGE IP"),
-                               UI_TEXT("CAMBIAR PUERTO", "CHANGE PORT"));
+        if (receiverDiscoveryMenuMode && discoveredReceiverCount > 1) {
+            print_ui_line(40, "%s", UI_TEXT("RECEPTORES ENCONTRADOS", "FOUND RECEIVERS"));
+            ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+            print_ui_wrapped(40, UI_TEXT("Toca un receptor para conectarte. Usa la flecha para volver.",
+                                          "Tap a receiver to connect. Use the arrow to return."));
+            drawingUiRow = 8;
+            ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+            for (unsigned int i = 0; i < discoveredReceiverCount; ++i) {
+                char label[40];
+                snprintf(label, sizeof(label), "%s:%d", discoveredReceivers[i].ip, discoveredReceivers[i].port);
+                draw_touch_button_full(label);
+            }
+        } else {
+            print_ui_line(40, "%s", UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION"));
+            ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+            print_ui_wrapped(40, UI_TEXT("Configura el destino del receptor y la red local.",
+                                          "Configure the receiver endpoint and local network."));
+            drawingUiRow = 8;
+            ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+            draw_touch_button_pair(UI_TEXT("CAMBIAR IP", "CHANGE IP"),
+                                   UI_TEXT("CAMBIAR PUERTO", "CHANGE PORT"));
 
-        char history0[32], history1[32], history2[32], history3[32], history4[32];
-        format_recent_endpoint_label(0, history0);
-        format_recent_endpoint_label(1, history1);
-        format_recent_endpoint_label(2, history2);
-        format_recent_endpoint_label(3, history3);
-        format_recent_endpoint_label(4, history4);
-        drawingUiRow = 12;
-        draw_touch_button_pair(history0, history1);
-        drawingUiRow = 16;
-        draw_touch_button_pair(history2, history3);
-        drawingUiRow = 20;
-        draw_touch_button_full(history4);
+            char history0[32], history1[32], history2[32], history3[32], history4[32];
+            format_recent_endpoint_label(0, history0);
+            format_recent_endpoint_label(1, history1);
+            format_recent_endpoint_label(2, history2);
+            format_recent_endpoint_label(3, history3);
+            format_recent_endpoint_label(4, history4);
+            drawingUiRow = 12;
+            draw_touch_button_pair(history0, history1);
+            drawingUiRow = 16;
+            draw_touch_button_pair(history2, history3);
+            drawingUiRow = 20;
+            draw_touch_button_full(history4);
+            drawingUiRow = 24;
+            draw_touch_button_full(UI_TEXT("BUSCAR RECEPTORES", "FIND RECEIVERS"));
+        }
     } else if (configTab == 1) {
         const char *shortcutsTitle = UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS");
         print_ui_line(40, "%s", shortcutsTitle);
@@ -3690,6 +3896,7 @@ int main(int argc, char **argv) {
                 forceUiRefresh = true;
             } else if (touch_on_game_config(&pressedTouch)) {
                 /* La misma flecha permite volver al mando desde Red, Atajos o Ajustes. */
+                receiverDiscoveryMenuMode = false;
                 enter_gamepad_mode(statusMessage);
                 modeChanged = true;
                 forceUiRefresh = true;
@@ -3712,8 +3919,26 @@ int main(int argc, char **argv) {
                 int requestedTab = config_tab_from_touch(&pressedTouch);
                 if (requestedTab >= 0 && requestedTab != configTab) {
                     configTab = requestedTab;
+                    receiverDiscoveryMenuMode = false;
                     forceUiRefresh = true;
                 }
+            } else if (configTab == 0 && receiverDiscoveryMenuMode) {
+                for (unsigned int i = 0; i < discoveredReceiverCount; ++i) {
+                    const unsigned int row = 8u + i * 4u;
+                    if (touch_on_full_width_row(&pressedTouch, (int)row, 4)) {
+                        (void)select_discovered_receiver(i, targetIp, &targetAddress, &targetPort,
+                                                          &destination, statusMessage);
+                        receiverDiscoveryMenuMode = false;
+                        ackPending = false;
+                        forceUiRefresh = true;
+                        break;
+                    }
+                }
+            } else if (configTab == 0 && touch_on_full_width_row(&pressedTouch, 24, 4)) {
+                ackPending = false;
+                (void)discover_receivers(targetIp, &targetAddress, &targetPort,
+                                         &destination, statusMessage);
+                forceUiRefresh = true;
             } else if (configTab == 0 && touch_in_rows(touchY, TOUCH_ROW_IP_PORT, 4)) {
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_IP_PORT, false)) {
                     change_target_ip(targetIp, &targetAddress, &destination, statusMessage);
