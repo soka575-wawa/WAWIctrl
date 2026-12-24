@@ -1471,6 +1471,7 @@ static bool refresh_local_network_info(char localIp[INET_ADDRSTRLEN], bool *addr
     const char *ipText = inet_ntoa(localAddress);
     if (!ipText) {
         networkInfoAvailable = false;
+        localBroadcastAddress.s_addr = htonl(INADDR_ANY);
         lastNetworkInfoError = -1;
         return false;
     }
