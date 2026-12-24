@@ -81,6 +81,12 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Wno-missing-field-initializers -Isource tests/test_touch_layout.c source/touch_layout.c -lm -o /tmp/test_touch_layout
           /tmp/test_touch_layout
+      - name: Test IPv4 subnet scanner used by receiver discovery
+        working-directory: WAWIctrl-source/3ds
+        run: |
+          cc -std=c11 -Wall -Wextra -Isource tests/test_network_discovery.c source/network_discovery.c -o /tmp/test_network_discovery
+          /tmp/test_network_discovery
+
       - name: Test independent joystick threshold actions
         working-directory: WAWIctrl-source/3ds
         run: |
