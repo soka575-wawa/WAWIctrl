@@ -35,6 +35,8 @@
 #define DISCOVERY_RESPONSE_SIZE 48u
 #define DISCOVERY_WINDOW_MS 1500u
 #define DISCOVERY_RETRY_MS 400u
+#define DISCOVERY_LOCAL_PORT_BASE 4951u
+#define DISCOVERY_LOCAL_PORT_ATTEMPTS 8u
 #define RECEIVER_TIMEOUT_MS 1500
 #define ACK_POLL_WINDOW_MS 80
 #define NETWORK_INFO_REFRESH_MS 3000u
@@ -1672,6 +1674,34 @@ static unsigned int discover_receivers(char targetIp[INET_ADDRSTRLEN],
         snprintf(statusMessage, 96, UI_TEXT("No se pudo abrir el socket de busqueda.",
                                              "Could not open the discovery socket."));
         log_network_event("Fallo al abrir socket de descubrimiento", savedError, strerror(savedError));
+        return 0;
+    }
+
+    /* 3DS SOC sockets can miss replies when they rely on an automatically
+     * assigned ephemeral source port. Bind a dedicated fixed local port first. */
+    struct sockaddr_in localDiscoveryAddress;
+    memset(&localDiscoveryAddress, 0, sizeof(localDiscoveryAddress));
+    localDiscoveryAddress.sin_family = AF_INET;
+    localDiscoveryAddress.sin_addr.s_addr = htonl(INADDR_ANY);
+    bool discoveryBound = false;
+    int localDiscoveryPort = (int)DISCOVERY_LOCAL_PORT_BASE;
+    int bindError = EADDRINUSE;
+    for (unsigned int attempt = 0; attempt < DISCOVERY_LOCAL_PORT_ATTEMPTS; ++attempt) {
+        localDiscoveryAddress.sin_port = htons((uint16_t)localDiscoveryPort);
+        if (bind(discoverySocket, (struct sockaddr *)&localDiscoveryAddress,
+                 sizeof(localDiscoveryAddress)) == 0) {
+            discoveryBound = true;
+            break;
+        }
+        bindError = errno ? errno : EIO;
+        if (bindError != EADDRINUSE) break;
+        ++localDiscoveryPort;
+    }
+    if (!discoveryBound) {
+        close(discoverySocket);
+        snprintf(statusMessage, 96, UI_TEXT("No se pudo reservar el puerto local de busqueda UDP.",
+                                             "Could not reserve the local UDP discovery port."));
+        log_network_event("Fallo al enlazar socket de descubrimiento", bindError, strerror(bindError));
         return 0;
     }
 
