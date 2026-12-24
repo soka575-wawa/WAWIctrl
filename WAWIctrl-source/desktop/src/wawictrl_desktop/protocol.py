@@ -12,6 +12,10 @@ V2_SIZE = 26
 V4_SIZE = 32
 V5_SIZE = 37
 ACK_SIZE = 8
+DISCOVERY_REQUEST_MAGIC = b"3DCD"
+DISCOVERY_RESPONSE_MAGIC = b"3DCR"
+DISCOVERY_REQUEST_SIZE = 14
+DISCOVERY_RESPONSE_SIZE = 48
 DEFAULT_PORT = 4950
 
 FLAG_TOUCH_ACTIVE = 1 << 0
@@ -197,6 +201,32 @@ def encode_ack(sequence: int) -> bytes:
     """Build the unchanged 3DCA v1 acknowledgement."""
     sequence &= 0xFFFF
     return ACK_MAGIC + bytes((1, 0, (sequence >> 8) & 0xFF, sequence & 0xFF))
+
+
+def decode_discovery_request(data: bytes | bytearray | memoryview) -> bytes | None:
+    """Return the 8-byte nonce from a valid 3DCD v1 request."""
+    view = memoryview(data)
+    if (len(view) != DISCOVERY_REQUEST_SIZE
+            or bytes(view[:4]) != DISCOVERY_REQUEST_MAGIC
+            or view[4] != 1 or view[5] != 0):
+        return None
+    return bytes(view[6:14])
+
+
+def encode_discovery_response(nonce: bytes, port: int, platform_id: int, name: str) -> bytes:
+    """Build a fixed-size 3DCR v1 response for a matching discovery nonce."""
+    if len(nonce) != 8:
+        raise ValueError("Discovery nonce must contain exactly 8 bytes")
+    if not 1024 <= int(port) <= 65535:
+        raise ValueError("Discovery port must be between 1024 and 65535")
+    if platform_id not in (1, 2, 3):
+        raise ValueError("Unknown discovery platform identifier")
+    name_bytes = str(name).encode("ascii", errors="replace")[:31]
+    return (
+        DISCOVERY_RESPONSE_MAGIC + bytes((1, platform_id))
+        + int(port).to_bytes(2, "big") + nonce
+        + name_bytes + bytes(32 - len(name_bytes))
+    )
 
 
 class SequenceTracker:
