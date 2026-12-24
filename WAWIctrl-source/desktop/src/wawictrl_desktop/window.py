@@ -1022,6 +1022,7 @@ class MainWindow(QMainWindow):
         self.mapping_hint.setText(tr(language, "mapping_hint"))
         self.macro_note.setText(tr(language, "macro_note"))
         self._rebuild_mapping_table()
+        self._refresh_network_interfaces()
         self._apply_theme()
         self._refresh_live_status()
 
@@ -1288,17 +1289,35 @@ class MainWindow(QMainWindow):
         return str(self.interface_combo.currentData() or "0.0.0.0")
 
     def _refresh_network_interfaces(self) -> None:
-        previous = self._selected_bind_address() if hasattr(self, "interface_combo") else "0.0.0.0"
+        combo = self.interface_combo
+        had_previous_selection = combo.count() > 0
+        previous = self._selected_bind_address()
         interfaces = available_ipv4_interfaces()
         self._network_interfaces = interfaces
-        combo = self.interface_combo
         combo.blockSignals(True)
         combo.clear()
         if interfaces:
             for name, address in interfaces:
                 combo.addItem(f"{name} · {address}", address)
+            all_label = (
+                "Todas las interfaces · 0.0.0.0"
+                if self.data["language"] == "es"
+                else "All interfaces · 0.0.0.0"
+            )
+            all_tooltip = (
+                "Permite recibir la búsqueda broadcast desde cualquier interfaz. "
+                "El receptor también aceptará paquetes de control por todas las interfaces."
+                if self.data["language"] == "es"
+                else "Allows broadcast discovery on every interface. "
+                "The receiver will also accept controller packets on all interfaces."
+            )
+            combo.addItem(all_label, "0.0.0.0")
+            combo.setItemData(combo.count() - 1, all_tooltip, Qt.ToolTipRole)
             addresses = [address for _name, address in interfaces]
-            combo.setCurrentIndex(addresses.index(previous) if previous in addresses else 0)
+            if previous == "0.0.0.0" and had_previous_selection:
+                combo.setCurrentIndex(combo.count() - 1)
+            else:
+                combo.setCurrentIndex(addresses.index(previous) if previous in addresses else 0)
         else:
             combo.addItem("0.0.0.0", "0.0.0.0")
         combo.blockSignals(False)
