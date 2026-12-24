@@ -6,6 +6,10 @@ from wawictrl_desktop.protocol import (
     SequenceTracker,
     decode_packet,
     encode_ack,
+    decode_discovery_request,
+    encode_discovery_response,
+    DISCOVERY_REQUEST_MAGIC,
+    DISCOVERY_RESPONSE_MAGIC,
 )
 
 
@@ -120,6 +124,21 @@ class ProtocolTests(unittest.TestCase):
         self.assertIsNone(decode_packet(b"3DCP" + bytes([3]) + bytes(30)))
         self.assertIsNone(decode_packet(make_v1()[:-1]))
         self.assertIsNone(decode_packet(make_v2() + b"\x00"))
+
+    def test_receiver_discovery_request_and_response(self):
+        nonce = bytes.fromhex("0123456789abcdef")
+        request = DISCOVERY_REQUEST_MAGIC + bytes((1, 0)) + nonce
+        self.assertEqual(nonce, decode_discovery_request(request))
+        self.assertIsNone(decode_discovery_request(request[:-1]))
+        self.assertIsNone(decode_discovery_request(request[:4] + bytes((2, 0)) + nonce))
+
+        response = encode_discovery_response(nonce, 4950, 3, "WAWIctrl Linux")
+        self.assertEqual(48, len(response))
+        self.assertEqual(DISCOVERY_RESPONSE_MAGIC, response[:4])
+        self.assertEqual(bytes((1, 3)), response[4:6])
+        self.assertEqual(4950, int.from_bytes(response[6:8], "big"))
+        self.assertEqual(nonce, response[8:16])
+        self.assertEqual("WAWIctrl Linux", response[16:48].split(b"\\0", 1)[0].decode("ascii"))
 
     def test_ack_matches_protocol_v1(self):
         ack = encode_ack(0xABCD)
