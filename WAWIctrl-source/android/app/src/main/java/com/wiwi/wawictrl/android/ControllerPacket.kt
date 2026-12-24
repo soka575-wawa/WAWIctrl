@@ -3,7 +3,7 @@ package com.wiwi.wawictrl.android
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Decodes 3DCP v1/v2/v4 datagrams. */
+/** Decodes 3DCP v1/v2/v4/v5 datagrams. */
 data class ControllerPacket(
     val sequence: Int,
     val buttons: Long,
