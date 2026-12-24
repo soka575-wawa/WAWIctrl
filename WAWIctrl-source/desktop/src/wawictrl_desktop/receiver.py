@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import socket
+import sys
 import threading
 import time
 from collections.abc import Callable
 
 from .diagnostics import Diagnostics
-from .protocol import V1_SIZE, V2_SIZE, V4_SIZE, V5_SIZE, SequenceTracker, decode_packet, encode_ack
+from .protocol import (
+    V1_SIZE, V2_SIZE, V4_SIZE, V5_SIZE, SequenceTracker,
+    decode_packet, encode_ack, decode_discovery_request, encode_discovery_response,
+)
 
 
 def invalid_datagram_reason(data: bytes) -> str:
@@ -96,6 +100,19 @@ class UdpReceiver:
                     try:
                         data, address = active.recvfrom(65_535)
                     except socket.timeout:
+                        continue
+
+                    nonce = decode_discovery_request(data)
+                    if nonce is not None:
+                        platform_id = 2 if sys.platform == "win32" else 3
+                        platform_name = "Windows" if platform_id == 2 else "Linux"
+                        try:
+                            response = encode_discovery_response(
+                                nonce, self.port, platform_id, f"WAWIctrl {platform_name}"
+                            )
+                            active.sendto(response, address)
+                        except OSError as error:
+                            self.on_status(f"ERROR DE RESPUESTA DE BUSQUEDA: {error}")
                         continue
 
                     self.diagnostics.datagram_received()
