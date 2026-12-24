@@ -99,6 +99,32 @@ class GuiSmokeTests(unittest.TestCase):
                 view.close()
                 self.app.processEvents()
 
+    def test_all_interfaces_option_is_explicit_and_survives_refresh(self):
+        with patch.object(window_module, "SettingsStore", _MemorySettingsStore), patch.object(
+            window_module, "available_ipv4_interfaces",
+            return_value=[("wlan0", "192.168.1.20")],
+        ):
+            view = window_module.MainWindow()
+            try:
+                self.assertEqual(view.interface_combo.currentData(), "192.168.1.20")
+                all_index = view.interface_combo.findData("0.0.0.0")
+                self.assertGreaterEqual(all_index, 0)
+                self.assertEqual(view.interface_combo.itemText(all_index), "Todas las interfaces · 0.0.0.0")
+                self.assertIn("broadcast", view.interface_combo.itemData(all_index, window_module.Qt.ToolTipRole))
+
+                view.interface_combo.setCurrentIndex(all_index)
+                view._refresh_network_interfaces()
+                self.assertEqual(view.interface_combo.currentData(), "0.0.0.0")
+
+                view.language_combo.setCurrentIndex(1)
+                self.assertEqual(
+                    view.interface_combo.itemText(view.interface_combo.findData("0.0.0.0")),
+                    "All interfaces · 0.0.0.0",
+                )
+            finally:
+                view.close()
+                self.app.processEvents()
+
     def test_window_builds_and_switches_between_languages(self):
         with patch.object(window_module, "SettingsStore", _MemorySettingsStore):
             view = window_module.MainWindow()
