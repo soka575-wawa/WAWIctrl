@@ -66,6 +66,17 @@ def fake_vgamepad_module():
     module.DS4_SPECIAL_BUTTONS = SimpleNamespace(DS4_SPECIAL_BUTTON_PS=1)
     module.DS4_DPAD_DIRECTIONS = dpad
     module.VDS4Gamepad = FakeXboxPad
+    module.XUSB_BUTTON = SimpleNamespace(
+        XUSB_GAMEPAD_A=101, XUSB_GAMEPAD_B=102,
+        XUSB_GAMEPAD_X=103, XUSB_GAMEPAD_Y=104,
+        XUSB_GAMEPAD_LEFT_SHOULDER=105, XUSB_GAMEPAD_RIGHT_SHOULDER=106,
+        XUSB_GAMEPAD_START=107, XUSB_GAMEPAD_BACK=108,
+        XUSB_GAMEPAD_DPAD_UP=109, XUSB_GAMEPAD_DPAD_DOWN=110,
+        XUSB_GAMEPAD_DPAD_LEFT=111, XUSB_GAMEPAD_DPAD_RIGHT=112,
+        XUSB_GAMEPAD_LEFT_THUMB=113, XUSB_GAMEPAD_RIGHT_THUMB=114,
+        XUSB_GAMEPAD_GUIDE=115,
+    )
+    module.VX360Gamepad = FakeXboxPad
     return module, buttons
 
 
@@ -117,6 +128,34 @@ class LinuxGamepadBackendTests(unittest.TestCase):
                 ))
                 self.assertAlmostEqual(-31 / 156, backend.pad.right_stick["x_value_float"])
                 self.assertAlmostEqual(-42 / 156, backend.pad.right_stick["y_value_float"])
+            finally:
+                backend.close()
+
+    def test_linux_xbox360_profile_maps_buttons_axes_and_digital_triggers(self):
+        fake_module, _ = fake_vgamepad_module()
+        xbox = fake_module.XUSB_BUTTON
+        with patch.dict(sys.modules, {"vgamepad": fake_module}):
+            backend = LinuxGamepadBackend(
+                deadzone=0, sensitivity=100, right_deadzone=0,
+                right_sensitivity=100, gamepad_type="xbox360",
+            )
+            try:
+                backend.apply(make_packet(buttons=(1 << 0) | (1 << 8) | (1 << 18)))
+                self.assertIn(xbox.XUSB_GAMEPAD_A, backend.pad.pressed)
+                self.assertIn(xbox.XUSB_GAMEPAD_DPAD_UP, backend.pad.pressed)
+                self.assertIn(xbox.XUSB_GAMEPAD_GUIDE, backend.pad.pressed)
+                self.assertAlmostEqual(backend.pad.right_stick["x_value_float"], 0.5)
+                self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], 1.0)
+                self.assertEqual(backend.pad.left_trigger_value, 128)
+                self.assertEqual(backend.pad.right_trigger_value, 255)
+
+                backend.apply(make_packet(
+                    buttons=0, left_trigger=0, right_trigger=64,
+                    left_trigger_digital=True, left_trigger_pressed=True,
+                    right_trigger_digital=False, right_trigger_pressed=False,
+                ))
+                self.assertEqual(backend.pad.left_trigger_value, 255)
+                self.assertEqual(backend.pad.right_trigger_value, 64)
             finally:
                 backend.close()
 
