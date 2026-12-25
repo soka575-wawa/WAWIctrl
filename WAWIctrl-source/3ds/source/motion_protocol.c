@@ -27,6 +27,10 @@ size_t wawi_motion_packet_encode(
     if (sample_count == 0 || sample_count > WAWI_MOTION_BATCH_MAX) return 0;
     if (flags & (uint16_t)~WAWI_MOTION_FLAGS_MASK) return 0;
     if (accel_raw_per_g == 0 || gyro_raw_per_dps_x1000 == 0) return 0;
+    if ((flags & WAWI_MOTION_FLAG_ACCEL_CALIBRATED) &&
+        !(flags & WAWI_MOTION_FLAG_ACCEL_ENABLED)) return 0;
+    if ((flags & WAWI_MOTION_FLAG_GYRO_CALIBRATED) &&
+        !(flags & WAWI_MOTION_FLAG_GYRO_ENABLED)) return 0;
 
     const size_t packet_length =
         WAWI_MOTION_HEADER_SIZE + WAWI_MOTION_SAMPLE_SIZE * sample_count;
@@ -35,9 +39,11 @@ size_t wawi_motion_packet_encode(
     for (size_t i = 0; i < sample_count; ++i) {
         const uint8_t sensor_type = samples[i].sensor_type;
         if (sensor_type == WAWI_MOTION_SAMPLE_ACCEL) {
-            if ((flags & WAWI_MOTION_FLAG_ACCEL_ENABLED) == 0) return 0;
+            if ((flags & WAWI_MOTION_FLAG_ACCEL_ENABLED) == 0 ||
+                (flags & WAWI_MOTION_FLAG_ACCEL_CALIBRATED) == 0) return 0;
         } else if (sensor_type == WAWI_MOTION_SAMPLE_GYRO) {
-            if ((flags & WAWI_MOTION_FLAG_GYRO_ENABLED) == 0) return 0;
+            if ((flags & WAWI_MOTION_FLAG_GYRO_ENABLED) == 0 ||
+                (flags & WAWI_MOTION_FLAG_GYRO_CALIBRATED) == 0) return 0;
         } else {
             return 0;
         }
