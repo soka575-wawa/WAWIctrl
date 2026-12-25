@@ -2291,7 +2291,7 @@ static void draw_status(const char *targetIp, int targetPort,
                   (unsigned int)touchX, (unsigned int)touchY);
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(48, "SENSORES DE MOVIMIENTO / 3DMS");
+    print_ui_line(48, "%s", UI_TEXT("SENSORES DE MOVIMIENTO / 3DMS", "MOTION SENSORS / 3DMS"));
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
     if (motionHaveAccelSample) {
         print_ui_line(48, "ACC X:%5d Y:%5d Z:%5d",
