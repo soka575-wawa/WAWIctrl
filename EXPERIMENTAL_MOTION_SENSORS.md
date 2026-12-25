@@ -175,3 +175,13 @@ Orden recomendado:
 - Accelerometer and gyroscope sample periods are now estimated from the HID shared-memory index-zero timestamps (current and previous values), with 104 Hz and 101 Hz used only as startup fallbacks. The firmware records measured rates and overrun counts in `network.log`.
 - The Linux/Windows DS4 receiver now emits ordinary controller reports for 3DCP updates and extended DS4 reports only when a new 3DMS sample arrives. This avoids manufacturing repeated sensor events at the controller's 60 Hz update rate.
 - DS4 gyro values are scaled to the virtual controller's 1024 units/(degree/second) sensor convention using the vgamepad Linux DS4 calibration scale. This still requires hardware/game validation of axis orientation and Windows driver behavior.
+
+
+### Accelerometer calibration refinement (2026-12-25)
+
+- The accelerometer no longer advertises a fixed 512 raw-counts-per-g scale as calibrated.
+- The firmware estimates raw counts per g from the magnitude `sqrt(x²+y²+z²)` across 100 consecutive plausible samples. The estimate is accepted only when the coefficient of variation is at most 10%; an unstable window is discarded and calibration retries.
+- Calibration samples are not forwarded. The receiver gets accelerometer samples only after bit 3 (`ACCEL_CALIBRATED`) is set in 3DMS flags. The gyro continues through its independent 64-sample zero-rate calibration and is gated by bit 2.
+- The encoder, Python receiver and Android receiver reject samples whose sensor-specific calibration flag is absent. The fallback value in the packet header is metadata only until bit 3 is set.
+- The calibration math is isolated in the portable C module `motion_accel_calibration.c` and exercised by native tests for orientation-independent magnitude, unstable-window rejection/retry and invalid samples.
+- Keep the 3DS still during startup calibration. Physical raw scale, sensor axes, rate/jitter and game-level motion behavior still require validation on the target Old 3DS XL and receiving hosts.
