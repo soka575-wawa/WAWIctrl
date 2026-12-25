@@ -4578,7 +4578,7 @@ int main(int argc, char **argv) {
             );
         }
         if (motionCapture.gyroscope_enabled &&
-            !wawi_motion_capture_gyro_calibrated(&motionCapture))
+            !wawi_motion_capture_gyro_calibrated(&motionCapture)) {
             snprintf(statusMessage, sizeof(statusMessage),
                      UI_TEXT("Calibrando IMU: manten la 3DS quieta.",
                              "Calibrating IMU: keep the 3DS still."));
