@@ -93,6 +93,12 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -Isource tests/test_motion_protocol.c source/motion_protocol.c -o /tmp/test_motion_protocol
           /tmp/test_motion_protocol
 
+      - name: Test automatic accelerometer scale calibration
+        working-directory: WAWIctrl-source/3ds
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -Isource tests/test_motion_accel_calibration.c source/motion_accel_calibration.c -lm -o /tmp/test_motion_accel_calibration
+          /tmp/test_motion_accel_calibration
+
       - name: Test independent joystick threshold actions
         working-directory: WAWIctrl-source/3ds
         run: |
