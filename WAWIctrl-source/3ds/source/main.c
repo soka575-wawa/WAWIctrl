@@ -1047,13 +1047,16 @@ static size_t build_motion_packet(
     if (wawi_motion_capture_gyroscope_enabled(&motionCapture)) {
         flags |= WAWI_MOTION_FLAG_GYRO_ENABLED;
     }
+    if (wawi_motion_capture_accel_calibrated(&motionCapture)) {
+        flags |= WAWI_MOTION_FLAG_ACCEL_CALIBRATED;
+    }
     if (wawi_motion_capture_gyro_calibrated(&motionCapture)) {
         flags |= WAWI_MOTION_FLAG_GYRO_CALIBRATED;
     }
 
     return wawi_motion_packet_encode(
         packet, MOTION_PACKET_MAX_SIZE, sequence, flags,
-        wawi_motion_capture_accel_raw_per_g(),
+        wawi_motion_capture_accel_raw_per_g(&motionCapture),
         wawi_motion_capture_gyro_raw_per_dps_x1000(&motionCapture),
         samples, sampleCount
     );
@@ -4585,26 +4588,32 @@ int main(int argc, char **argv) {
         }
 
         if (nowMs - lastMotionStatsMs >= 5000u) {
-            char motionStats[96];
+            char motionStats[128];
             snprintf(
                 motionStats, sizeof(motionStats),
-                "accel=%.1f Hz; gyro=%.1f Hz; calibration=%s; dropped=%u",
+                "accel=%.1f Hz (%s, %u raw/g); gyro=%.1f Hz (%s); dropped=%u",
                 wawi_motion_capture_accel_hz(&motionCapture),
+                wawi_motion_capture_accel_calibrated(&motionCapture) ? "ready" : "calibrating",
+                (unsigned int)wawi_motion_capture_accel_raw_per_g(&motionCapture),
                 wawi_motion_capture_gyro_hz(&motionCapture),
-                wawi_motion_capture_gyro_calibrated(&motionCapture) ? "ready" : "pending",
+                wawi_motion_capture_gyro_calibrated(&motionCapture) ? "ready" : "calibrating",
                 (unsigned int)motionDrops
             );
             log_network_event("Estado del flujo IMU", 0, motionStats);
             lastMotionStatsMs = nowMs;
         }
-        if (motionCapture.gyroscope_enabled &&
-            !wawi_motion_capture_gyro_calibrated(&motionCapture)) {
+        const bool accelCalibrationPending =
+            motionCapture.accelerometer_enabled &&
+            !wawi_motion_capture_accel_calibrated(&motionCapture);
+        const bool gyroCalibrationPending =
+            motionCapture.gyroscope_enabled &&
+            !wawi_motion_capture_gyro_calibrated(&motionCapture);
+        if (accelCalibrationPending || gyroCalibrationPending) {
             snprintf(statusMessage, sizeof(statusMessage),
                      UI_TEXT("Calibrando IMU: manten la 3DS quieta.",
                              "Calibrating IMU: keep the 3DS still."));
-        } else if (wawi_motion_capture_gyro_calibrated(&motionCapture) &&
-                   strcmp(statusMessage, UI_TEXT("Calibrando IMU: manten la 3DS quieta.",
-                                                "Calibrating IMU: keep the 3DS still.")) == 0) {
+        } else if (strcmp(statusMessage, UI_TEXT("Calibrando IMU: manten la 3DS quieta.",
+                                                 "Calibrating IMU: keep the 3DS still.")) == 0) {
             statusMessage[0] = '\0';
         }
 
