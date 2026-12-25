@@ -440,7 +440,7 @@ class MotionBackendTests(unittest.TestCase):
 
     def test_linux_ds4_profile_uses_extended_reports_for_motion(self):
         from wawictrl_desktop.motion import (
-            MOTION_FLAG_GYRO_ENABLED, MOTION_SENSOR_GYRO,
+            MOTION_FLAG_GYRO_ENABLED, MOTION_FLAG_GYRO_CALIBRATED, MOTION_SENSOR_GYRO,
             MotionPacket, MotionSample,
         )
         button_names = (
@@ -460,7 +460,7 @@ class MotionBackendTests(unittest.TestCase):
             backend = LinuxGamepadBackend(gamepad_type="playstation")
             try:
                 backend.apply_motion(MotionPacket(
-                    sequence=5, flags=MOTION_FLAG_GYRO_ENABLED,
+                    sequence=5, flags=MOTION_FLAG_GYRO_ENABLED | MOTION_FLAG_GYRO_CALIBRATED,
                     accel_raw_per_g=512, gyro_raw_per_dps_x1000=14375,
                     samples=(MotionSample(2_000_000, MOTION_SENSOR_GYRO, 14375, 0, -14375),),
                 ))
