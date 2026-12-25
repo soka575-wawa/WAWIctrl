@@ -135,6 +135,7 @@ class UdpReceiver:
                             continue
                         if reset:
                             self.diagnostics.event("Nueva sesión de sensores IMU")
+                        self.diagnostics.motion_packet_received(motion)
                         try:
                             self.on_motion(address[0], motion)
                         except Exception as error:
