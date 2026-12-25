@@ -8,6 +8,7 @@ Nintendo 3DS homebrew for the upcoming WAWIctrl 2.0 release. This branch builds 
 - Receives `3DCA` v1 acknowledgements and displays receiver connectivity. Android and Desktop receivers accept `3DCP` v1, v2, v4 and v5.
 - Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, analog/digital L2/R2, L3/R3, virtual HOME/Guide, macro buttons and touchscreen mouse events. New 3DS also sends C-stick and physical ZL/ZR state.
 - Saves receiver IP, UDP port, language, brightness preference and shortcut combinations on the SD card.
+- Discovers compatible Android/Desktop receivers over local IPv4 from Network settings; manual IP and port entry remain available.
 - Shows the battery percentage in the upper-screen status header and lets the user adjust both LCD brightness levels together (1–5) from Settings.
 - Migrates old settings from `sdmc:/3ds/3DSController` to `sdmc:/3ds/WAWIctrl`.
 - Spanish and English interface.
