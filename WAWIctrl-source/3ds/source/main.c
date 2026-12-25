@@ -3826,14 +3826,47 @@ static void editor_update_drag(const touchPosition *touch, bool *forceUiRefresh)
     *forceUiRefresh = true;
 }
 
-static void draw_touch_gamepad(void) {
+static void cache_touch_gamepad_feedback(const ControllerFrameState *state) {
+    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+        touchControlFeedbackCache[i] =
+            touch_control_feedback_key(&touchLayout.controls[i], state);
+    }
+    touchControlFeedbackCacheValid = true;
+}
+
+static bool touch_gamepad_feedback_changed(const ControllerFrameState *state) {
+    if (!state || !touchControlFeedbackCacheValid) return false;
+    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+        if (touchControlFeedbackCache[i] !=
+            touch_control_feedback_key(&touchLayout.controls[i], state)) return true;
+    }
+    return false;
+}
+
+static bool draw_touch_gamepad_feedback(const ControllerFrameState *state) {
+    if (!state || !touchControlFeedbackCacheValid) return false;
+    bool changed = false;
+    consoleSelect(&bottomConsole);
+    drawingBottomUi = true;
+    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+        const uint8_t next = touch_control_feedback_key(&touchLayout.controls[i], state);
+        if (next == touchControlFeedbackCache[i]) continue;
+        draw_layout_control(&touchLayout.controls[i], false, state);
+        touchControlFeedbackCache[i] = next;
+        changed = true;
+    }
+    return changed;
+}
+
+static void draw_touch_gamepad(const ControllerFrameState *state) {
     ui_draw_bottom_base();
     draw_screen_power_icon();
     draw_back_arrow_icon();
 
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
-        draw_layout_control(&touchLayout.controls[i], false);
+        draw_layout_control(&touchLayout.controls[i], false, state);
     }
+    cache_touch_gamepad_feedback(state);
 }
 
 int main(int argc, char **argv) {
@@ -4448,11 +4481,13 @@ int main(int argc, char **argv) {
         bool regularUiRefresh = (forceUiRefresh && !editorDragFrame) ||
             (frame % UI_REFRESH_EVERY_N_FRAMES) == 0;
         bool stickUiRefresh = rightStickNeedsRedraw && (frame % 2u) == 0;
+        bool touchFeedbackChanged = !bottomScreenOff && controllerMode &&
+            !bottomUiNeedsRedraw && touch_gamepad_feedback_changed(&currentState);
         if (forceUiRefresh && !editorDragFrame) bottomUiNeedsRedraw = true;
         if (editorDragFrame && regularUiRefresh && layoutEditorDragMoved) {
             bottomUiNeedsRedraw = true;
         }
-        if (regularUiRefresh || stickUiRefresh) {
+        if (regularUiRefresh || stickUiRefresh || touchFeedbackChanged) {
             if (!topScreenOff && regularUiRefresh) {
                 if (layoutEditorMode && !tutorialMode) {
                     draw_gamepad_help();
@@ -4467,7 +4502,7 @@ int main(int argc, char **argv) {
                 if (tutorialMode) {
                     draw_tutorial_page();
                 } else if (controllerMode) {
-                    draw_touch_gamepad();
+                    draw_touch_gamepad(&currentState);
                 } else if (layoutEditorMode) {
                     if (stickActionsMenuMode) {
                         draw_stick_actions_menu();
@@ -4486,11 +4521,15 @@ int main(int argc, char **argv) {
                 bottomUiNeedsRedraw = false;
                 rightStickNeedsRedraw = false;
                 bottomWasDrawn = true;
-            } else if (!bottomScreenOff && controllerMode && !bottomUiNeedsRedraw &&
-                       rightStickNeedsRedraw && stickUiRefresh) {
-                draw_right_stick_region();
-                rightStickNeedsRedraw = false;
-                bottomWasDrawn = true;
+            } else if (!bottomScreenOff && controllerMode && !bottomUiNeedsRedraw) {
+                if (touchFeedbackChanged && draw_touch_gamepad_feedback(&currentState)) {
+                    bottomWasDrawn = true;
+                }
+                if (rightStickNeedsRedraw && stickUiRefresh) {
+                    draw_right_stick_region();
+                    rightStickNeedsRedraw = false;
+                    bottomWasDrawn = true;
+                }
             }
             /* El editor limita el repintado completo; UDP conserva sus 60 Hz. */
             if ((!topScreenOff && regularUiRefresh) || bottomWasDrawn) {
