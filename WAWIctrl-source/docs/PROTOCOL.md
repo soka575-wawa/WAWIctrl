@@ -31,7 +31,7 @@ Receivers support v1, v2 and v4 as well as the current v5 format. New senders em
 | 24 | 1 | L2 | Unsigned analog value, 0–255 |
 | 25 | 1 | R2 | Unsigned analog value, 0–255 |
 | 26 | 1 | Source flags | Bit 2: physical controls enabled; bit 3: touchscreen controls enabled; bit 4: New 3DS controls enabled; other bits reserved |
-| 27 | 1 | Touchpad flags | Bit 0: touchpad contact; bit 1: left-click pulse; bit 2: right-click pulse; bit 3: left button held (tap-drag); bit 4: right button held (tap-drag); bits 5–7 reserved |
+| 27 | 1 | Touchpad flags | Bit 0: touchpad contact; bit 1: left click; bit 2: right click; bits 3–7 reserved in v4 |
 | 28 | 2 | Mouse delta X | Signed 16-bit relative movement |
 | 30 | 2 | Mouse delta Y | Signed 16-bit relative movement |
 
@@ -42,6 +42,8 @@ The receiver maps the right-stick axes and trigger values through the same contr
 ## 3DCP v5 extension
 
 The first 32 bytes retain the v4 layout and meanings. The final five bytes report the New 3DS physical source independently of the effective right-stick and remapped button outputs.
+
+In v5, touchpad flag bit 3 means the left mouse button is held and bit 4 means the right mouse button is held. These flags remain reserved in v4. A receiver keeps the corresponding OS mouse button down while the flag is set and releases it when the flag clears; a quick second tap still produces the existing double-click pulse.
 
 | Offset | Size | Field | Description |
 |---:|---:|---|---|
