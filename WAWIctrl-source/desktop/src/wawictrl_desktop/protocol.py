@@ -31,6 +31,8 @@ SOURCE_NEW3DS_ENABLED = 1 << 4
 TOUCHPAD_CONTACT = 1 << 0
 TOUCHPAD_LEFT_CLICK = 1 << 1
 TOUCHPAD_RIGHT_CLICK = 1 << 2
+TOUCHPAD_LEFT_HELD = 1 << 3
+TOUCHPAD_RIGHT_HELD = 1 << 4
 
 BUTTON_NAMES = (
     "A", "B", "X", "Y", "L", "R", "START", "SELECT",
@@ -69,6 +71,8 @@ class ControllerPacket:
     mouse_dy: int = 0
     mouse_left_click: bool = False
     mouse_right_click: bool = False
+    mouse_left_held: bool = False
+    mouse_right_held: bool = False
 
     def pressed(self, bit: int) -> bool:
         return bool(self.buttons & (1 << bit))
@@ -105,6 +109,8 @@ class ControllerPacket:
             and self.mouse_dx == other.mouse_dx and self.mouse_dy == other.mouse_dy
             and self.mouse_left_click == other.mouse_left_click
             and self.mouse_right_click == other.mouse_right_click
+            and self.mouse_left_held == other.mouse_left_held
+            and self.mouse_right_held == other.mouse_right_held
         )
 
 
@@ -146,6 +152,7 @@ def decode_packet(data: bytes | bytearray | memoryview) -> Optional[ControllerPa
     new3ds_zl_pressed = new3ds_zr_pressed = False
     physical_enabled = touchscreen_enabled = True
     touchpad_contact = mouse_left_click = mouse_right_click = False
+    mouse_left_held = mouse_right_held = False
     mouse_dx = mouse_dy = 0
     if version in (4, 5):
         source_flags = int(view[26])
@@ -156,6 +163,8 @@ def decode_packet(data: bytes | bytearray | memoryview) -> Optional[ControllerPa
         touchpad_contact = bool(touchpad_flags & TOUCHPAD_CONTACT)
         mouse_left_click = bool(touchpad_flags & TOUCHPAD_LEFT_CLICK)
         mouse_right_click = bool(touchpad_flags & TOUCHPAD_RIGHT_CLICK)
+        mouse_left_held = bool(touchpad_flags & TOUCHPAD_LEFT_HELD)
+        mouse_right_held = bool(touchpad_flags & TOUCHPAD_RIGHT_HELD)
         mouse_dx = int.from_bytes(view[28:30], "big", signed=True)
         mouse_dy = int.from_bytes(view[30:32], "big", signed=True)
         if version == 5:
@@ -194,6 +203,8 @@ def decode_packet(data: bytes | bytearray | memoryview) -> Optional[ControllerPa
         mouse_dy=mouse_dy,
         mouse_left_click=mouse_left_click,
         mouse_right_click=mouse_right_click,
+        mouse_left_held=mouse_left_held,
+        mouse_right_held=mouse_right_held,
     )
 
 
