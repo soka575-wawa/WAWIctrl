@@ -87,6 +87,12 @@ jobs:
           cc -std=c11 -Wall -Wextra -Isource tests/test_network_discovery.c source/network_discovery.c -o /tmp/test_network_discovery
           /tmp/test_network_discovery
 
+      - name: Test the 3DMS motion packet encoder
+        working-directory: WAWIctrl-source/3ds
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -Isource tests/test_motion_protocol.c source/motion_protocol.c -o /tmp/test_motion_protocol
+          /tmp/test_motion_protocol
+
       - name: Test independent joystick threshold actions
         working-directory: WAWIctrl-source/3ds
         run: |
