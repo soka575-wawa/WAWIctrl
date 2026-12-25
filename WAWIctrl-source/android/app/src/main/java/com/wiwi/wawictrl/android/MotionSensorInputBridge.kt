@@ -13,6 +13,7 @@ internal object MotionSensorInputBridge {
     private val androidGyroEvents = AtomicLong(0)
     @Volatile private var lastAndroidAccel = "—"
     @Volatile private var lastAndroidGyro = "—"
+    @Volatile private var inputDeviceScanSummary = "sin escaneo"
 
     @Volatile private var active = false
     @Volatile private var androidDeviceReady = false
@@ -145,6 +146,11 @@ internal object MotionSensorInputBridge {
     }
 
     @Synchronized
+    fun setInputDeviceScanSummary(summary: String) {
+        inputDeviceScanSummary = summary.take(180)
+    }
+
+    @Synchronized
     fun setError(message: String) {
         androidDeviceReady = false
         spanishStatus = "Error de sensores virtuales: $message"
@@ -169,7 +175,7 @@ internal object MotionSensorInputBridge {
         } else {
             "Callbacks Android A:${androidAccelEvents.get()} G:${androidGyroEvents.get()} · ult A:$lastAndroidAccel G:$lastAndroidGyro"
         }
-        return "$base · TX ${sentPackets.get()} / drops ${droppedPackets.get()} · $androidValues"
+        return "$base · TX ${sentPackets.get()} / drops ${droppedPackets.get()} · $androidValues · devices:$inputDeviceScanSummary"
     }
 
     private fun detachWorker() {

@@ -2039,10 +2039,23 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     }
 
     private fun updateMotionSensorInputDevice() {
-        val device = inputManager.inputDeviceIds
-            .asSequence()
+        val devices = inputManager.inputDeviceIds
             .mapNotNull { InputDevice.getDevice(it) }
-            .firstOrNull { it.name == MotionUinputEncoder.DEVICE_NAME }
+        val summary = if (devices.isEmpty()) {
+            "ninguno"
+        } else {
+            devices.take(4).joinToString(";") { candidate ->
+                "${candidate.id}:${candidate.name.take(16)} ${candidate.vendorId.toString(16)}:${candidate.productId.toString(16)} src=${candidate.sources.toString(16)}"
+            }
+        }
+        MotionSensorInputBridge.setInputDeviceScanSummary(summary)
+
+        val device = devices.firstOrNull { it.name == MotionUinputEncoder.DEVICE_NAME }
+            ?: devices.firstOrNull {
+                it.vendorId == 0x054c &&
+                    it.productId == 0x05c4 &&
+                    it.supportsSource(InputDevice.SOURCE_SENSOR)
+            }
         if (device == null) {
             stopMotionSensorMonitoring()
             MotionSensorInputBridge.updateAndroidDevice(false, false, false)
@@ -2054,6 +2067,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             return
         }
         try {
+            val supportsSensorSource = device.supportsSource(InputDevice.SOURCE_SENSOR)
             if (motionSensorDeviceId != device.id || motionSensorManager == null) {
                 stopMotionSensorMonitoring()
                 val manager = device.sensorManager
@@ -2076,12 +2090,24 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                 if (registered.isEmpty()) {
                     stopMotionSensorMonitoring()
                     MotionSensorInputBridge.updateAndroidDevice(true, false, false)
+                    if (!supportsSensorSource) {
+                        MotionSensorInputBridge.setInputDeviceScanSummary(
+                            "$summary · encontrado sin SOURCE_SENSOR"
+                        )
+                    }
                     return
                 }
             }
-            val hasAccelerometer = motionInputSensors.any { it.type == Sensor.TYPE_ACCELEROMETER }
-            val hasGyroscope = motionInputSensors.any { it.type == Sensor.TYPE_GYROSCOPE }
+            val hasAccelerometer = supportsSensorSource &&
+                motionInputSensors.any { it.type == Sensor.TYPE_ACCELEROMETER }
+            val hasGyroscope = supportsSensorSource &&
+                motionInputSensors.any { it.type == Sensor.TYPE_GYROSCOPE }
             MotionSensorInputBridge.updateAndroidDevice(true, hasAccelerometer, hasGyroscope)
+            if (!supportsSensorSource) {
+                MotionSensorInputBridge.setInputDeviceScanSummary(
+                    "$summary · encontrado sin SOURCE_SENSOR"
+                )
+            }
         } catch (error: Exception) {
             stopMotionSensorMonitoring()
             MotionSensorInputBridge.setError(

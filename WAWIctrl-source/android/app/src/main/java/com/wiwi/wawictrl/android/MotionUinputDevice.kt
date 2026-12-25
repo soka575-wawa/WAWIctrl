@@ -6,6 +6,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
 import java.util.TreeMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
@@ -43,6 +44,9 @@ internal object MotionUinputEncoder {
           ]
         }
     """.trimIndent()
+
+    fun registrationSyncCommand(syncToken: String): String =
+        """{"id":$DEVICE_ID,"command":"sync","syncToken":"$syncToken"}"""
 
     fun accelerometerCount(raw: Int, rawPerG: Int): Int {
         require(rawPerG > 0)
@@ -136,6 +140,8 @@ internal class MotionUinputDevice(
     @Volatile private var process: Process? = null
     @Volatile private var writer: BufferedWriter? = null
     private val lastOutput = AtomicReference("")
+    private val registrationSyncToken = "wawi-motion-${System.nanoTime()}"
+    private val registrationAck = CountDownLatch(1)
     private val encoder = MotionUinputFrameEncoder()
 
     @Synchronized
@@ -162,15 +168,26 @@ internal class MotionUinputDevice(
             synchronized(output) {
                 output.write(MotionUinputEncoder.registrationCommand())
                 output.newLine()
+                output.write(MotionUinputEncoder.registrationSyncCommand(registrationSyncToken))
+                output.newLine()
                 output.flush()
             }
-            Thread.sleep(450)
-            if (!processIsAlive(created)) {
-                val detail = lastOutput.get().ifBlank { "sin diagnóstico de salida" }
+
+            // /system/bin/uinput creates devices on its own HandlerThread. The process
+            // can stay alive even if that thread fails while opening/configuring uinput.
+            // A sync reply is emitted only after the registration command was processed.
+            if (!registrationAck.await(3, TimeUnit.SECONDS)) {
+                val detail = lastOutput.get().ifBlank {
+                    if (processIsAlive(created)) "el proceso sigue vivo, pero no confirmó el registro"
+                    else "el proceso terminó antes de confirmar el registro"
+                }
                 stopDevice()
-                throw IllegalStateException(
-                    "uinput terminó al registrar el dispositivo de sensores: $detail"
-                )
+                throw IllegalStateException("uinput no confirmó el registro del dispositivo: $detail")
+            }
+            if (!processIsAlive(created)) {
+                val detail = lastOutput.get().ifBlank { "el proceso terminó después del registro" }
+                stopDevice()
+                throw IllegalStateException("uinput terminó después de confirmar el registro: $detail")
             }
         } catch (error: Exception) {
             stopDevice()
@@ -238,7 +255,12 @@ internal class MotionUinputDevice(
             try {
                 InputStreamReader(stream, StandardCharsets.UTF_8).buffered().use { reader ->
                     reader.lineSequence().forEach { line ->
-                        if (line.isNotBlank()) lastOutput.set(line.take(300))
+                        if (line.isNotBlank()) {
+                            lastOutput.set(line.take(300))
+                            if (line.contains("\"syncToken\":\"$registrationSyncToken\"")) {
+                                registrationAck.countDown()
+                            }
+                        }
                     }
                 }
             } catch (_: Exception) {

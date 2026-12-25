@@ -8,6 +8,14 @@ import org.junit.Test
 
 class MotionUinputEncoderTest {
     @Test
+    fun registrationSyncUsesTheMotionDeviceIdAndToken() {
+        val command = MotionUinputEncoder.registrationSyncCommand("wawi-motion-test-1")
+        assertTrue(command.contains("\"id\":3"))
+        assertTrue(command.contains("\"command\":\"sync\""))
+        assertTrue(command.contains("\"syncToken\":\"wawi-motion-test-1\""))
+    }
+
+    @Test
     fun convertsAccelerometerToDualShockLinuxUnits() {
         assertEquals(8192, MotionUinputEncoder.accelerometerCount(1000, 1000))
         assertEquals(-8192, MotionUinputEncoder.accelerometerCount(-1000, 1000))
