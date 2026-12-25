@@ -492,6 +492,8 @@ void touch_layout_cancel_touchpad(TouchLayout *layout) {
     layout->touchpadCapturing = 0;
     layout->touchpadMoved = 0;
     layout->touchpadRightZone = 0;
+    layout->touchpadDragCandidate = 0;
+    layout->touchpadDragButton = 0;
     layout->touchpadPendingClick = 0;
     layout->touchpadDoubleClickRemaining = 0;
     layout->previousTouchControl = -1;
@@ -539,15 +541,22 @@ void touch_layout_apply(
             const unsigned int bottom = (touchpad->y + touchpad->h) * TOUCH_LAYOUT_CELL_SIZE;
             unsigned int rightZoneHeight = (touchpad->h * TOUCH_LAYOUT_CELL_SIZE) / 5u;
             if (rightZoneHeight < 12u) rightZoneHeight = 12u;
+            const uint8_t rightZone = (uint8_t)(touchY >= bottom - rightZoneHeight);
+            const bool isSecondTap = layout->touchpadPendingClick &&
+                layout->touchpadPendingRight == rightZone &&
+                nowMs <= layout->touchpadPendingClickDeadlineMs;
             layout->touchpadCapturing = 1;
             layout->touchpadMoved = 0;
-            layout->touchpadRightZone = touchY >= bottom - rightZoneHeight;
+            layout->touchpadRightZone = rightZone;
+            layout->touchpadDragCandidate = isSecondTap ? 1u : 0u;
+            layout->touchpadDragButton = 0;
             layout->touchpadStartX = touchX;
             layout->touchpadStartY = touchY;
             layout->touchpadLastX = touchX;
             layout->touchpadLastY = touchY;
             layout->touchpadStartMs = nowMs;
-        } else if (!layout->touchpadRightZone) {
+        } else if (!layout->touchpadRightZone || layout->touchpadDragCandidate ||
+                   layout->touchpadDragButton != 0) {
             const int dx = (int)touchX - (int)layout->touchpadLastX;
             const int dy = (int)touchY - (int)layout->touchpadLastY;
             const int fromStartX = (int)touchX - (int)layout->touchpadStartX;
@@ -567,11 +576,28 @@ void touch_layout_apply(
             layout->touchpadLastX = touchX;
             layout->touchpadLastY = touchY;
         }
+        if (layout->touchpadDragCandidate && layout->touchpadDragButton == 0) {
+            const uint64_t heldFor = nowMs >= layout->touchpadStartMs
+                ? nowMs - layout->touchpadStartMs : 0;
+            if (layout->touchpadMoved || heldFor >= 180u) {
+                const bool clickEnabled = layout->touchpadRightZone
+                    ? (touchpad->mode & 2u) != 0
+                    : (touchpad->mode & 1u) != 0;
+                if (clickEnabled) {
+                    layout->touchpadDragButton = layout->touchpadRightZone ? 2u : 1u;
+                    layout->touchpadPendingClick = 0;
+                    layout->touchpadDoubleClickRemaining = 0;
+                }
+            }
+        }
         output->touchpadContact = true;
+        output->mouseLeftHeld = layout->touchpadDragButton == 1u;
+        output->mouseRightHeld = layout->touchpadDragButton == 2u;
     } else if (!active && layout->touchpadCapturing) {
         const uint64_t duration = nowMs >= layout->touchpadStartMs
             ? nowMs - layout->touchpadStartMs : 0;
-        if (!layout->touchpadMoved && duration <= 500u) {
+        const bool wasDragging = layout->touchpadDragButton != 0;
+        if (!wasDragging && !layout->touchpadMoved && duration <= 500u) {
             const bool right = layout->touchpadRightZone != 0;
             const bool enabled = right ? (touchpad->mode & 2u) != 0
                                        : (touchpad->mode & 1u) != 0;
@@ -598,6 +624,8 @@ void touch_layout_apply(
         layout->touchpadCapturing = 0;
         layout->touchpadMoved = 0;
         layout->touchpadRightZone = 0;
+        layout->touchpadDragCandidate = 0;
+        layout->touchpadDragButton = 0;
     }
 
     if (layout->touchpadDoubleClickRemaining &&
