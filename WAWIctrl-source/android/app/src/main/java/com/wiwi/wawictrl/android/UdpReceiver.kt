@@ -29,10 +29,10 @@ internal class UdpReceiver(
     private val port: Int,
     private val onListening: () -> Unit,
     private val onPacket: (String, ControllerPacket) -> Unit,
-    private val onMotionPacket: (String, MotionPacket) -> Unit = { _, _ -> },
     private val onInvalidPacket: (String, Int) -> Unit,
     private val onStalePacket: (String, Int) -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val onMotionPacket: (String, MotionPacket) -> Unit = { _, _ -> }
 ) {
     private val lifecycleLock = Any()
 

@@ -343,7 +343,12 @@ class MotionBackendTests(unittest.TestCase):
                     item[1] for item in calls if item[0] == "update_from_extended_report"
                 ]
                 self.assertEqual(2, len(timestamps))
-                self.assertGreater(timestamps[1], timestamps[0])
+                # The DS4 extended report timestamp is an unsigned 16-bit counter
+                # at 187500 ticks/second and therefore wraps approximately every
+                # 349 ms. Compare the modular delta, not the absolute values.
+                delta = (timestamps[1] - timestamps[0]) & 0xFFFF
+                self.assertGreater(delta, 0)
+                self.assertLess(delta, 2500)
             finally:
                 backend.close()
 
