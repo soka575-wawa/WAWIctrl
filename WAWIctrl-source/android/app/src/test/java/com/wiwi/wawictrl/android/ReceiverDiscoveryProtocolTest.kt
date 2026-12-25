@@ -129,7 +129,7 @@ class ReceiverDiscoveryProtocolTest {
                 .put(1.toByte()) // version
                 .put(1.toByte()) // one sample
                 .putShort(0x1234.toShort())
-                .putShort(MOTION_FLAG_GYRO_ENABLED.toShort())
+                .putShort((MOTION_FLAG_GYRO_ENABLED or MOTION_FLAG_GYRO_CALIBRATED).toShort())
                 .putShort(512.toShort())
                 .putShort(14375.toShort())
                 .putLong(123456789L)
@@ -151,7 +151,7 @@ class ReceiverDiscoveryProtocolTest {
             )
             val packet = requireNotNull(receivedPacket.get())
             assertEquals(0x1234, packet.sequence)
-            assertEquals(MOTION_FLAG_GYRO_ENABLED, packet.flags)
+            assertEquals(MOTION_FLAG_GYRO_ENABLED or MOTION_FLAG_GYRO_CALIBRATED, packet.flags)
             assertEquals(1, packet.samples.size)
             assertEquals(MotionSample(123456789L, MOTION_SENSOR_GYRO, 14375, 0, -14375), packet.samples[0])
             assertTrue("Android receiver reported an error: $errors", errors.isEmpty())
