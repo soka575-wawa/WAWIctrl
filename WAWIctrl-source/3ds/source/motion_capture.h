@@ -37,6 +37,8 @@ typedef struct {
     uint64_t gyro_last_index0_tick;
     uint64_t accel_sample_period_ticks;
     uint64_t gyro_sample_period_ticks;
+    volatile uint32_t accel_rate_millihz;
+    volatile uint32_t gyro_rate_millihz;
     int64_t gyro_bias_sum[3];
     int16_t gyro_bias[3];
     uint32_t gyro_calibration_samples;

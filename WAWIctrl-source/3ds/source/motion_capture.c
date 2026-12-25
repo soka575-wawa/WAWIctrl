@@ -60,13 +60,23 @@ static void update_sample_period(
     uint64_t current_index0_tick,
     uint64_t previous_index0_tick,
     uint32_t ring_size,
-    uint64_t *sample_period_ticks
+    uint64_t *sample_period_ticks,
+    volatile uint32_t *sample_rate_millihz
 ) {
     if (current_index0_tick <= previous_index0_tick || sample_period_ticks == NULL) return;
 
     const uint64_t measured_period =
         (current_index0_tick - previous_index0_tick) / ring_size;
-    if (measured_period > 0) *sample_period_ticks = measured_period;
+    if (measured_period == 0) return;
+
+    *sample_period_ticks = measured_period;
+    if (sample_rate_millihz != NULL) {
+        const uint64_t rate =
+            ((uint64_t)SYSCLOCK_ARM11 * 1000ULL) / measured_period;
+        const uint32_t bounded_rate =
+            rate > UINT32_MAX ? UINT32_MAX : (uint32_t)rate;
+        __atomic_store_n(sample_rate_millihz, bounded_rate, __ATOMIC_RELEASE);
+    }
 }
 
 static uint64_t ticks_to_microseconds(uint64_t ticks) {
@@ -94,7 +104,8 @@ static uint32_t estimate_ring_updates(
     const uint64_t cycle_ticks = current_index0_tick - previous_index0_tick;
     uint64_t period = *sample_period_ticks;
     if (period == 0) {
-        const uint64_t nominal_hz = ring_size == ACCEL_RING_SIZE ? 512ULL : 101ULL;
+        const uint64_t nominal_hz = ring_size == ACCEL_RING_SIZE
+            ? ACCEL_NOMINAL_HZ : GYRO_NOMINAL_HZ;
         period = (uint64_t)SYSCLOCK_ARM11 / nominal_hz;
     }
 
@@ -174,7 +185,8 @@ static void drain_accelerometer_ring(WawiMotionCapture *capture) {
     );
     update_sample_period(
         index0_tick, previous_index0_tick, ACCEL_RING_SIZE,
-        &capture->accel_sample_period_ticks
+        &capture->accel_sample_period_ticks,
+        &capture->accel_rate_millihz
     );
     uint32_t updates = estimate_ring_updates(
         capture->accel_last_index,
@@ -229,7 +241,8 @@ static void drain_gyroscope_ring(WawiMotionCapture *capture) {
     );
     update_sample_period(
         index0_tick, previous_index0_tick, GYRO_RING_SIZE,
-        &capture->gyro_sample_period_ticks
+        &capture->gyro_sample_period_ticks,
+        &capture->gyro_rate_millihz
     );
     uint32_t updates = estimate_ring_updates(
         capture->gyro_last_index,
@@ -338,9 +351,14 @@ bool wawi_motion_capture_start(WawiMotionCapture *capture) {
             &previous_index0_tick
         );
         capture->accel_sample_period_ticks = (uint64_t)SYSCLOCK_ARM11 / ACCEL_NOMINAL_HZ;
+        __atomic_store_n(
+            &capture->accel_rate_millihz, (uint32_t)(ACCEL_NOMINAL_HZ * 1000ULL),
+            __ATOMIC_RELEASE
+        );
         update_sample_period(
             capture->accel_last_index0_tick, previous_index0_tick, ACCEL_RING_SIZE,
-            &capture->accel_sample_period_ticks
+            &capture->accel_sample_period_ticks,
+            &capture->accel_rate_millihz
         );
     }
     if (capture->gyroscope_enabled) {
@@ -351,9 +369,14 @@ bool wawi_motion_capture_start(WawiMotionCapture *capture) {
             &previous_index0_tick
         );
         capture->gyro_sample_period_ticks = (uint64_t)SYSCLOCK_ARM11 / GYRO_NOMINAL_HZ;
+        __atomic_store_n(
+            &capture->gyro_rate_millihz, (uint32_t)(GYRO_NOMINAL_HZ * 1000ULL),
+            __ATOMIC_RELEASE
+        );
         update_sample_period(
             capture->gyro_last_index0_tick, previous_index0_tick, GYRO_RING_SIZE,
-            &capture->gyro_sample_period_ticks
+            &capture->gyro_sample_period_ticks,
+            &capture->gyro_rate_millihz
         );
         capture->gyro_calibrated = false;
     }
@@ -458,13 +481,11 @@ uint16_t wawi_motion_capture_gyro_raw_per_dps_x1000(const WawiMotionCapture *cap
 
 
 float wawi_motion_capture_accel_hz(const WawiMotionCapture *capture) {
-    if (capture == NULL || !capture->accelerometer_enabled ||
-        capture->accel_sample_period_ticks == 0) return 0.0f;
-    return (float)SYSCLOCK_ARM11 / (float)capture->accel_sample_period_ticks;
+    if (capture == NULL || !capture->accelerometer_enabled) return 0.0f;
+    return (float)__atomic_load_n(&capture->accel_rate_millihz, __ATOMIC_ACQUIRE) / 1000.0f;
 }
 
 float wawi_motion_capture_gyro_hz(const WawiMotionCapture *capture) {
-    if (capture == NULL || !capture->gyroscope_enabled ||
-        capture->gyro_sample_period_ticks == 0) return 0.0f;
-    return (float)SYSCLOCK_ARM11 / (float)capture->gyro_sample_period_ticks;
+    if (capture == NULL || !capture->gyroscope_enabled) return 0.0f;
+    return (float)__atomic_load_n(&capture->gyro_rate_millihz, __ATOMIC_ACQUIRE) / 1000.0f;
 }

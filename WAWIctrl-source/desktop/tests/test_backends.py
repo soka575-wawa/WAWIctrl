@@ -297,6 +297,8 @@ class FakeDS4MotionPad(FakeDS4Pad):
         self.calls.append(("accelerometer", (x_value, y_value, z_value)))
     def update_from_report(self, report):
         self.calls.append(("update_from_report",))
+    def update_from_report(self, report):
+        self.calls.append(("update_from_report",))
     def update_from_extended_report(self, report):
         self.calls.append(("update_from_extended_report", report.Report.wTimestamp))
 

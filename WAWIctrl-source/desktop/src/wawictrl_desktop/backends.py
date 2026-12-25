@@ -243,7 +243,7 @@ class WindowsGamepadBackend:
                 self.pad.accelerometer(*axes)
             elif sample.sensor_type == MOTION_SENSOR_GYRO:
                 # 3DS packet axes are roll, pitch, yaw. DS4 report order is
-                # pitch, yaw, roll, with 16 raw counts per degree/second.
+                # pitch, yaw, roll.
                 # vgamepad's Linux DS4 sensor device normalizes the virtual
                 # report with 62.5x to 1024 units/(degree/second). Feed 16.384
                 # DS4 raw counts per degree/second to match that standard scale.
