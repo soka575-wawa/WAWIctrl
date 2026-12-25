@@ -377,7 +377,7 @@ class MotionBackendTests(unittest.TestCase):
 
         with patch.dict(sys.modules, {"vgamepad": fake}), patch(
             "wawictrl_desktop.backends.time.monotonic",
-            side_effect=[1000.0, 1000.01],
+            side_effect=[1000.0, 1000.01, 1000.02],
         ):
             backend = WindowsGamepadBackend(gamepad_type="playstation")
             try:
@@ -394,12 +394,12 @@ class MotionBackendTests(unittest.TestCase):
                 first_report_time = backend._last_motion_report_time_us
                 backend.apply_motion(motion(1_000))
 
-                self.assertEqual(1_000_010, backend._last_motion_report_time_us)
+                self.assertEqual(1_000_010_000, backend._last_motion_report_time_us)
                 self.assertGreater(
                     backend._last_motion_report_time_us,
                     first_report_time,
                 )
-                self.assertEqual(1_000_010 - 1_000, backend._motion_clock_offset_us)
+                self.assertEqual(1_000_009_000, backend._motion_clock_offset_us)
             finally:
                 backend.close()
 
