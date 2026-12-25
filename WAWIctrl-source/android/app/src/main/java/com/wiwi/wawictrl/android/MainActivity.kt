@@ -81,6 +81,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "Gamepad requiere Shizuku activo y autorizado, además de que la ROM permita /system/bin/hid. Teclado requiere habilitar y seleccionar WAWIctrl Keyboard en los ajustes de métodos de entrada. Key Mapper es una integración opcional." to "Gamepad requires Shizuku to be running and authorized, plus a ROM that supports /system/bin/hid. Keyboard requires enabling and selecting WAWIctrl Keyboard in Android input-method settings. Key Mapper integration is optional.",
         "ENTRADAS" to "INPUTS",
         "ENTRADAS NEW 3DS" to "NEW 3DS INPUTS",
+        "SENSORES DE MOVIMIENTO · 3DMS" to "MOTION SENSORS · 3DMS",
         "NEW 3DS: NO ACTIVADO" to "NEW 3DS: NOT ENABLED",
         "NEW 3DS: DATOS NO DISPONIBLES" to "NEW 3DS: DATA NOT AVAILABLE",
         "La sección Entradas muestra el Circle Pad, joystick derecho, botones, gatillos y estado táctil recibido. L2/R2 pueden ser analógicos (presión gradual) o digitales (pulsado/liberado). Las coordenadas táctiles son telemetría: Android no convierte esa pantalla táctil de 3DS en toques de pantalla." to "The Inputs section shows the Circle Pad, right stick, buttons, triggers and received touch state. L2/R2 can be analog (gradual pressure) or digital (pressed/released). Touch coordinates are telemetry: Android does not convert the 3DS touchscreen into Android screen taps.",
@@ -368,6 +369,10 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private lateinit var rightStickView: CirclePadView
     private lateinit var rightStickAxisView: TextView
     private lateinit var new3dsCStickView: TextView
+    private lateinit var motionStatusView: TextView
+    private lateinit var motionAccelView: TextView
+    private lateinit var motionGyroView: TextView
+    private lateinit var motionOutputView: TextView
     private lateinit var touchPanelView: TouchPanelView
 
     private val indicators = linkedMapOf<String, TextView>()
@@ -566,6 +571,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                 intervalView.text = if (lastInterPacketIntervalMs > 0L) "${lastInterPacketIntervalMs} ms" else "—"
                 staleCountView.text = staleCount.toString()
             }
+            if (::motionStatusView.isInitialized) updateMotionInputMonitor(now)
             mainHandler.postDelayed(this, 500L)
         }
     }
@@ -1140,6 +1146,27 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         }
         inputCard.addView(new3dsCStickView)
 
+        inputCard.addView(sectionTitle("SENSORES DE MOVIMIENTO · 3DMS"))
+        motionStatusView = label("3DMS: ESPERANDO PAQUETES", 12f, mutedColor, true).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(3), 0, dp(4))
+        }
+        motionAccelView = label("ACC RAW · X: —  Y: —  Z: —", 11f, mutedColor, true).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        motionGyroView = label("GYRO RAW · X: —  Y: —  Z: —", 11f, mutedColor, true).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        motionOutputView = label("RX: 0 pkt · 0 muestras · broadcast app: 0", 10f, mutedColor, false).apply {
+            setPadding(0, dp(3), 0, dp(8))
+        }
+        inputCard.addView(motionStatusView)
+        inputCard.addView(motionAccelView)
+        inputCard.addView(motionGyroView)
+        inputCard.addView(motionOutputView)
+
         // Los dos sticks comparten una fila con columnas del mismo ancho y vistas de igual altura.
         val sticksRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1224,7 +1251,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         lastPacket?.let { showPacket(lastPacketSource, it) }
         setStatus(currentStatusText, currentStatusMuted)
         translateViewTree(content)
-        updateConnectionIndicator(android.os.SystemClock.elapsedRealtime())
+        val initialNow = android.os.SystemClock.elapsedRealtime()
+        updateConnectionIndicator(initialNow)
+        updateMotionInputMonitor(initialNow)
     }
 
     private fun showThemePicker() {
@@ -1573,6 +1602,51 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             "Sin tocar"
         })
         if (touchValueView.text.toString() != touchText) touchValueView.text = touchText
+    }
+
+    private fun updateMotionInputMonitor(nowMs: Long) {
+        if (!::motionStatusView.isInitialized) return
+        val snapshot = ControllerDiagnostics.motionSnapshot(nowMs)
+        val english = languageCode == "en"
+        val age = snapshot.lastPacketAgeMs
+        val recent = age != null && age <= 1_800L
+
+        motionStatusView.text = when {
+            snapshot.packets == 0L -> if (english) {
+                "3DMS: WAITING FOR SENSOR DATA"
+            } else {
+                "3DMS: ESPERANDO DATOS DE SENSORES"
+            }
+            recent -> if (english) {
+                "3DMS RECEIVED · ${snapshot.packetsPerSecond} pkt/s · seq ${snapshot.sequence}"
+            } else {
+                "3DMS RECIBIDO · ${snapshot.packetsPerSecond} pkt/s · sec ${snapshot.sequence}"
+            }
+            else -> if (english) {
+                "3DMS STALE · last packet ${age} ms ago"
+            } else {
+                "3DMS SIN ACTUALIZAR · ultimo paquete hace ${age} ms"
+            }
+        }
+
+        val accel = snapshot.latestAccel
+        motionAccelView.text = if (accel != null) {
+            "ACC RAW · X:${accel.x}  Y:${accel.y}  Z:${accel.z} · ${if (snapshot.accelCalibrated) "CAL OK" else "CAL..."}"
+        } else {
+            if (english) "ACC · NO SAMPLES" else "ACC · SIN MUESTRAS"
+        }
+        val gyro = snapshot.latestGyro
+        motionGyroView.text = if (gyro != null) {
+            "GYRO RAW · X:${gyro.x}  Y:${gyro.y}  Z:${gyro.z} · ${if (snapshot.gyroCalibrated) "CAL OK" else "CAL..."}"
+        } else {
+            if (english) "GYRO · NO SAMPLES" else "GYRO · SIN MUESTRAS"
+        }
+
+        motionOutputView.text = if (english) {
+            "RX ${snapshot.packets} packets / ${snapshot.samples} samples · ${snapshot.broadcastPackets} app broadcasts OK / ${snapshot.broadcastErrors} errors\nApp broadcast only; not global Android SensorManager sensors."
+        } else {
+            "RX ${snapshot.packets} paquetes / ${snapshot.samples} muestras · ${snapshot.broadcastPackets} broadcasts app OK / ${snapshot.broadcastErrors} errores\nSolo broadcast entre apps; no son sensores globales de Android."
+        }
     }
 
     private fun sendTouchpadMouse(packet: ControllerPacket) {
