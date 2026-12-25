@@ -110,6 +110,12 @@ void touch_layout_init_defaults(TouchLayout *layout) {
     layout->holdMask = 0;
     layout->previousTouchControl = -1;
     layout->touchpadCapturing = 0;
+    layout->touchpadMoved = 0;
+    layout->touchpadRightZone = 0;
+    layout->touchpadDragCandidate = 0;
+    layout->touchpadDragButton = 0;
+    layout->touchpadPendingClick = 0;
+    layout->touchpadDoubleClickRemaining = 0;
 }
 
 static bool read_control(
@@ -634,7 +640,7 @@ void touch_layout_apply(
         --layout->touchpadDoubleClickRemaining;
         layout->touchpadNextClickPulseMs = nowMs + 50u;
     }
-    if (layout->touchpadPendingClick &&
+    if (layout->touchpadPendingClick && !layout->touchpadDragCandidate &&
         nowMs >= layout->touchpadPendingClickDeadlineMs) {
         touchpad_emit_click(output, layout->touchpadPendingRight != 0);
         layout->touchpadPendingClick = 0;
