@@ -11,6 +11,7 @@ internal const val MOTION_SENSOR_GYRO = 2
 internal const val MOTION_FLAG_ACCEL_ENABLED = 1
 internal const val MOTION_FLAG_GYRO_ENABLED = 2
 internal const val MOTION_FLAG_GYRO_CALIBRATED = 4
+internal const val MOTION_FLAG_ACCEL_CALIBRATED = 8
 
 internal data class MotionSample(
     val timestampUs: Long,
@@ -28,6 +29,7 @@ internal data class MotionPacket(
     val samples: List<MotionSample>
 ) {
     val gyroCalibrated: Boolean get() = flags and MOTION_FLAG_GYRO_CALIBRATED != 0
+    val accelerometerCalibrated: Boolean get() = flags and MOTION_FLAG_ACCEL_CALIBRATED != 0
 
     companion object {
         const val HEADER_SIZE = 14
@@ -52,7 +54,9 @@ internal data class MotionPacket(
 
             if (version != 1 || count !in 1..MAX_SAMPLES) return null
             if (length != HEADER_SIZE + count * SAMPLE_SIZE) return null
-            if (flags and 0xFFF8 != 0 || accelScale == 0 || gyroScale == 0) return null
+            if (flags and 0xFFF0 != 0 || accelScale == 0 || gyroScale == 0) return null
+            if (flags and MOTION_FLAG_ACCEL_CALIBRATED != 0 && flags and MOTION_FLAG_ACCEL_ENABLED == 0) return null
+            if (flags and MOTION_FLAG_GYRO_CALIBRATED != 0 && flags and MOTION_FLAG_GYRO_ENABLED == 0) return null
 
             val samples = ArrayList<MotionSample>(count)
             repeat(count) {
@@ -62,8 +66,8 @@ internal data class MotionPacket(
                 val y = input.short.toInt()
                 val z = input.short.toInt()
                 when (type) {
-                    MOTION_SENSOR_ACCEL -> if (flags and MOTION_FLAG_ACCEL_ENABLED == 0) return null
-                    MOTION_SENSOR_GYRO -> if (flags and MOTION_FLAG_GYRO_ENABLED == 0) return null
+                    MOTION_SENSOR_ACCEL -> if (flags and MOTION_FLAG_ACCEL_ENABLED == 0 || flags and MOTION_FLAG_ACCEL_CALIBRATED == 0) return null
+                    MOTION_SENSOR_GYRO -> if (flags and MOTION_FLAG_GYRO_ENABLED == 0 || flags and MOTION_FLAG_GYRO_CALIBRATED == 0) return null
                     else -> return null
                 }
                 samples += MotionSample(timestamp, type, x, y, z)
@@ -84,6 +88,7 @@ object MotionSensorContract {
     const val FLAG_ACCELEROMETER_ENABLED = 1
     const val FLAG_GYROSCOPE_ENABLED = 2
     const val FLAG_GYROSCOPE_CALIBRATED = 4
+    const val FLAG_ACCELEROMETER_CALIBRATED = 8
     const val EXTRA_SEQUENCE = "sequence"
     const val EXTRA_FLAGS = "flags"
     const val EXTRA_ACCEL_RAW_PER_G = "accel_raw_per_g"
