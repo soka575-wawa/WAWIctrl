@@ -375,6 +375,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private var lastSentHidReport: ByteArray? = null
     private var lastSentMouseReport: ByteArray? = null
     @Volatile private var heldMouseButtons = 0
+    @Volatile private var lastSlowHidWriteEventAtMs = 0L
     @Volatile private var lastMouseButtons = 0
     private val mouseReleaseTask = Runnable {
         lastMouseButtons = heldMouseButtons
@@ -1738,6 +1739,15 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         }, "3DS-HID-RemoteProcess").start()
     }
 
+    private fun recordSlowHidWrite(startedAtMs: Long) {
+        val now = SystemClock.elapsedRealtime()
+        val duration = now - startedAtMs
+        if (duration >= 16L && now - lastSlowHidWriteEventAtMs >= 1_000L) {
+            lastSlowHidWriteEventAtMs = now
+            ControllerDiagnostics.recordEvent("Escritura HID lenta: ${duration} ms")
+        }
+    }
+
     @Synchronized
     private fun sendHidReport(report: ByteArray, deduplicate: Boolean = true) {
         if (!hidActive) return
@@ -1750,6 +1760,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
         val remoteProcess = hidRemoteProcessController
         if (remoteProcess != null) {
+            val writeStartedAt = SystemClock.elapsedRealtime()
             try {
                 remoteProcess.sendReport(report)
                 rememberHidReport(report, deduplicate)
@@ -1758,11 +1769,14 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                 runOnUiThread {
                     stopHidController("HID: se perdió el proceso remoto: ${e.message ?: e.javaClass.simpleName}")
                 }
+            } finally {
+                recordSlowHidWrite(writeStartedAt)
             }
             return
         }
 
         val remote = hidService ?: return
+        val writeStartedAt = SystemClock.elapsedRealtime()
         try {
             remote.sendReport(report)
             rememberHidReport(report, deduplicate)
@@ -1781,6 +1795,8 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         } catch (_: Exception) {
             clearHidReportCache(report.size)
             // The connection/status callback reports the failure; avoid interrupting UDP reception.
+        } finally {
+            recordSlowHidWrite(writeStartedAt)
         }
     }
 
