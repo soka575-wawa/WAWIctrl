@@ -105,3 +105,53 @@ The receiver replies to a valid packet with an eight-byte ACK:
 | 6 | 2 | Sequence | Sequence number being acknowledged |
 
 The sender validates the ACK magic, version, sender address, sender port and sequence window before marking the receiver connected.
+
+## Experimental motion stream 3DMS v1
+
+The motion stream is an independent, best-effort UDP datagram. It uses the receiver's configured UDP port (normally 4950) and does not alter the existing 3DCP v5 controller packet or 3DCA acknowledgement. 3DMS datagrams are not acknowledged or retransmitted; the controller stream keeps priority.
+
+All multibyte fields are unsigned or signed big-endian as specified.
+
+**Header (14 bytes):**
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| 0 | 4 | Magic | ASCII `3DMS` |
+| 4 | 1 | Version | `1` |
+| 5 | 1 | Sample count | Number of samples, 1–12 |
+| 6 | 2 | Sequence | Per-datagram sequence counter |
+| 8 | 2 | Flags | Sensor availability and calibration state |
+| 10 | 2 | Accelerometer scale | Measured raw counts per g; provisional fallback until bit 3 is set |
+| 12 | 2 | Gyroscope scale | Raw counts per degree/second, multiplied by 1000 |
+
+**Flags:**
+
+| Bit | Name | Meaning |
+|---:|---|---|
+| 0 | Accelerometer enabled | 3DS HID accelerometer was enabled |
+| 1 | Gyroscope enabled | 3DS HID gyroscope was enabled |
+| 2 | Gyroscope calibrated | Startup zero-rate bias calibration completed |
+| 3 | Accelerometer calibrated | Startup raw-counts-per-g scale calibration completed |
+| 4–15 | Reserved | Must be zero |
+
+A sample is valid only when its sensor is enabled and its corresponding calibration flag is set. Receivers must reject samples without that calibration marker rather than interpreting provisional scales.
+
+**Sample (15 bytes each):**
+
+| Relative offset | Size | Field | Description |
+|---:|---:|---|---|
+| 0 | 8 | Timestamp | Monotonic 3DS sensor timestamp in microseconds |
+| 8 | 1 | Sensor type | `1` accelerometer; `2` gyroscope |
+| 9 | 2 | X | Signed raw axis value |
+| 11 | 2 | Y | Signed raw axis value |
+| 13 | 2 | Z | Signed raw axis value |
+
+The packet length must equal `14 + 15 × sample_count`. The maximum datagram is 194 bytes. Samples are sorted by estimated sensor timestamp before batching. Timestamps derive from HID shared-memory sample indices and ARM11 system ticks; they are not wall-clock time.
+
+**Units and startup calibration:**
+
+- Accelerometer: raw integer counts; convert an axis to g with `raw / accel_raw_per_g`. Values include gravity. WAWIctrl estimates the scale from the magnitude `sqrt(x² + y² + z²)` over 100 plausible startup samples and accepts the window only when its coefficient of variation is at most 10%. Unstable windows are discarded and retried. Calibration samples are not transmitted.
+- Gyroscope: raw integer counts; convert to degrees/second with `raw × 1000 / gyro_raw_per_dps_x1000`. The first 64 samples estimate the zero-rate bias while the console is held still; those samples are not transmitted.
+- Keep the 3DS stationary during startup. Absolute orientation is not provided by the raw gyro/accelerometer pair; gyroscope integration drifts, and no magnetometer-based heading is claimed.
+
+This protocol is experimental. Axis orientation/sign conventions, effective sample rates, jitter and end-to-end game compatibility must still be checked on physical 3DS hardware and each target receiver stack.
