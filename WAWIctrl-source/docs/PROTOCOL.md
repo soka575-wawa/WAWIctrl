@@ -37,13 +37,13 @@ Receivers support v1, v2 and v4 as well as the current v5 format. New senders em
 
 The 3DS touchscreen layout can provide a virtual right stick and trigger values. On New Nintendo 3DS hardware, the physical C-stick supplies the right-stick axes when active. The additional ZL and ZR buttons are independent remappable physical sources; their factory mappings are digital L2 and R2. The New 3DS input-source switch enables or disables the C-stick and ZL/ZR together without disabling the regular physical controls or touchscreen controls.
 
-The receiver maps the right-stick axes and trigger values through the same controller paths used by the virtual touchscreen controls. Desktop gamepad backends expose these as the right stick and L2/R2; Android HID exposes the corresponding standard gamepad axes and buttons. Relative touchpad movement is delivered through a separate mouse device and scaled by the user's touchpad-sensitivity setting. Bits 3 and 4 keep the corresponding mouse button down while dragging; the receiver must release it when the bit clears. A quick second tap remains a double-click, while holding the second tap or moving during it starts tap-drag.
+The receiver maps the right-stick axes and trigger values through the same controller paths used by the virtual touchscreen controls. Desktop gamepad backends expose these as the right stick and L2/R2; Android HID exposes the corresponding standard gamepad axes and buttons. Relative touchpad movement is delivered through a separate mouse device and scaled by the user's touchpad-sensitivity setting.
 
 ## 3DCP v5 extension
 
 The first 32 bytes retain the v4 layout and meanings. The final five bytes report the New 3DS physical source independently of the effective right-stick and remapped button outputs.
 
-In v5, touchpad flag bit 3 means the left mouse button is held and bit 4 means the right mouse button is held. These flags remain reserved in v4. A receiver keeps the corresponding OS mouse button down while the flag is set and releases it when the flag clears; a quick second tap still produces the existing double-click pulse.
+In v5, touchpad flag bit 3 means the left mouse button is held and bit 4 means the right mouse button is held. These flags remain reserved in v4. A receiver keeps the corresponding OS mouse button down while the flag is set and releases it when the flag clears; a quick second tap still produces the existing double-click pulse. Relative touchpad movement is delivered through a separate mouse device and scaled by the user's touchpad-sensitivity setting. A second tap held or moved starts tap-drag; a quick second tap remains a double-click pulse.
 
 | Offset | Size | Field | Description |
 |---:|---:|---|---|
