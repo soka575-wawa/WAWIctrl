@@ -4005,9 +4005,15 @@ int main(int argc, char **argv) {
             0,
             "accelerometer/gyroscope capture worker started; keep the console still during gyro calibration"
         );
-        snprintf(statusMessage, sizeof(statusMessage),
-                 UI_TEXT("Calibrando IMU: manten la 3DS quieta.",
-                         "Calibrating IMU: keep the 3DS still."));
+        if (motionCapture.gyroscope_enabled) {
+            snprintf(statusMessage, sizeof(statusMessage),
+                     UI_TEXT("Calibrando IMU: manten la 3DS quieta.",
+                             "Calibrating IMU: keep the 3DS still."));
+        } else {
+            snprintf(statusMessage, sizeof(statusMessage),
+                     UI_TEXT("Acelerometro activo; giroscopio no disponible.",
+                             "Accelerometer active; gyroscope unavailable."));
+        }
     } else {
         log_network_event(
             "Sensores de movimiento no disponibles",

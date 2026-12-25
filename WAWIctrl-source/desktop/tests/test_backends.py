@@ -275,6 +275,79 @@ class WindowsKeyboardBackendTests(unittest.TestCase):
 
 
 
+class FakeExtendedReport:
+    def __init__(self):
+        self.wTimestamp = 0
+
+
+class FakeExtendedReportContainer:
+    def __init__(self):
+        self.Report = FakeExtendedReport()
+
+
+class FakeDS4MotionPad(FakeDS4Pad):
+    def __init__(self):
+        super().__init__()
+        self.extended_report = FakeExtendedReportContainer()
+    def _sync_extended_report(self):
+        self.calls.append(("sync_extended_report",))
+    def gyroscope(self, x_value, y_value, z_value):
+        self.calls.append(("gyroscope", (x_value, y_value, z_value)))
+    def accelerometer(self, x_value, y_value, z_value):
+        self.calls.append(("accelerometer", (x_value, y_value, z_value)))
+    def update_from_extended_report(self, report):
+        self.calls.append(("update_from_extended_report", report.Report.wTimestamp))
+
+
+class MotionBackendTests(unittest.TestCase):
+    def test_ds4_motion_is_scaled_and_axes_are_reordered(self):
+        from wawictrl_desktop.motion import (
+            MOTION_FLAG_ACCEL_ENABLED, MOTION_FLAG_GYRO_ENABLED,
+            MOTION_FLAG_GYRO_CALIBRATED, MOTION_SENSOR_ACCEL,
+            MOTION_SENSOR_GYRO, MotionPacket, MotionSample,
+        )
+        button_names = (
+            "DS4_BUTTON_CROSS DS4_BUTTON_CIRCLE DS4_BUTTON_SQUARE DS4_BUTTON_TRIANGLE "
+            "DS4_BUTTON_SHOULDER_LEFT DS4_BUTTON_SHOULDER_RIGHT DS4_BUTTON_OPTIONS "
+            "DS4_BUTTON_SHARE DS4_BUTTON_THUMB_LEFT DS4_BUTTON_THUMB_RIGHT "
+            "DS4_BUTTON_TRIGGER_LEFT DS4_BUTTON_TRIGGER_RIGHT"
+        ).split()
+        buttons = types.SimpleNamespace(**{name: index for index, name in enumerate(button_names)})
+        special = types.SimpleNamespace(DS4_SPECIAL_BUTTON_PS=1)
+        dpad = types.SimpleNamespace(DS4_BUTTON_DPAD_NONE=8)
+        fake = types.SimpleNamespace(
+            DS4_BUTTONS=buttons, DS4_SPECIAL_BUTTONS=special,
+            DS4_DPAD_DIRECTIONS=dpad, VDS4Gamepad=FakeDS4MotionPad,
+        )
+        packet_value = MotionPacket(
+            sequence=4,
+            flags=MOTION_FLAG_ACCEL_ENABLED | MOTION_FLAG_GYRO_ENABLED | MOTION_FLAG_GYRO_CALIBRATED,
+            accel_raw_per_g=512,
+            gyro_raw_per_dps_x1000=14375,
+            samples=(
+                MotionSample(1_000_000, MOTION_SENSOR_ACCEL, 512, -256, 1024),
+                MotionSample(1_010_000, MOTION_SENSOR_GYRO, 14375, -7187, 0),
+            ),
+        )
+        with patch.dict(sys.modules, {"vgamepad": fake}):
+            backend = WindowsGamepadBackend(
+                deadzone=0, sensitivity=100, right_deadzone=0,
+                right_sensitivity=100, gamepad_type="playstation",
+            )
+            try:
+                backend.apply_motion(packet_value)
+                calls = backend.pad.calls
+                self.assertIn(("accelerometer", (8192, -4096, 16384)), calls)
+                self.assertIn(("gyroscope", (-8000, 0, 16000)), calls)
+                timestamps = [
+                    item[1] for item in calls if item[0] == "update_from_extended_report"
+                ]
+                self.assertEqual(2, len(timestamps))
+                self.assertGreater(timestamps[1], timestamps[0])
+            finally:
+                backend.close()
+
+
 
 if __name__ == "__main__":
     unittest.main()
