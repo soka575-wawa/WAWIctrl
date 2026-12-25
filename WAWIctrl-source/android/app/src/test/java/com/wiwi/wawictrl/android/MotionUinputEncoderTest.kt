@@ -16,6 +16,13 @@ class MotionUinputEncoderTest {
     }
 
     @Test
+    fun syncAckDetectorHandlesJsonSplitAcrossStreamReads() {
+        val detector = MotionUinputSyncAckDetector("wawi-motion-xyz")
+        assertEquals(false, detector.append("""{"reason":"sync","id":3,"syncToken":"wawi-"""))
+        assertEquals(true, detector.append("""motion-xyz"}"""))
+    }
+
+    @Test
     fun convertsAccelerometerToDualShockLinuxUnits() {
         assertEquals(8192, MotionUinputEncoder.accelerometerCount(1000, 1000))
         assertEquals(-8192, MotionUinputEncoder.accelerometerCount(-1000, 1000))

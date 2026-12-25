@@ -61,6 +61,23 @@ internal object MotionUinputEncoder {
     }
 }
 
+internal class MotionUinputSyncAckDetector(private val syncToken: String) {
+    private val marker = "\"syncToken\":\"$syncToken\""
+    private var trailing = ""
+
+    @Synchronized
+    fun append(chunk: String): Boolean {
+        val combined = trailing + chunk
+        val matched = combined.contains(marker)
+        trailing = if (combined.length > marker.length - 1) {
+            combined.takeLast(marker.length - 1)
+        } else {
+            combined
+        }
+        return matched
+    }
+}
+
 internal class MotionUinputFrameEncoder {
     private var hasAccelerometer = false
     private var hasGyroscope = false
@@ -142,6 +159,7 @@ internal class MotionUinputDevice(
     private val lastOutput = AtomicReference("")
     private val registrationSyncToken = "wawi-motion-${System.nanoTime()}"
     private val registrationAck = CountDownLatch(1)
+    private val syncAckDetector = MotionUinputSyncAckDetector(registrationSyncToken)
     private val encoder = MotionUinputFrameEncoder()
 
     @Synchronized
@@ -253,13 +271,19 @@ internal class MotionUinputDevice(
     private fun startOutputReader(stream: InputStream, threadName: String) {
         Thread({
             try {
-                InputStreamReader(stream, StandardCharsets.UTF_8).buffered().use { reader ->
-                    reader.lineSequence().forEach { line ->
-                        if (line.isNotBlank()) {
-                            lastOutput.set(line.take(300))
-                            if (line.contains("\"syncToken\":\"$registrationSyncToken\"")) {
-                                registrationAck.countDown()
-                            }
+                InputStreamReader(stream, StandardCharsets.UTF_8).use { reader ->
+                    val buffer = CharArray(512)
+                    val tail = StringBuilder()
+                    while (true) {
+                        val count = reader.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+                        val chunk = String(buffer, 0, count)
+                        tail.append(chunk)
+                        if (tail.length > 2048) tail.delete(0, tail.length - 2048)
+                        lastOutput.set(tail.toString().takeLast(300))
+                        if (syncAckDetector.append(chunk)) {
+                            registrationAck.countDown()
                         }
                     }
                 }
