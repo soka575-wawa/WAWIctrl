@@ -189,17 +189,24 @@ class WindowsGamepadBackend:
                 return
         self.pad.update()
 
-    def _send_motion_report(self, sensor_timestamp_us: int | None) -> None:
-        """Send one real sensor sample in a DS4 extended report."""
-        if self.gamepad_type != "playstation":
-            return
+    def supports_motion_output(self) -> bool:
+        """Whether this vgamepad instance exposes the DS4 extended-report API."""
+        return (
+            not self._closed
+            and self.gamepad_type == "playstation"
+            and callable(getattr(self.pad, "_sync_extended_report", None))
+            and callable(getattr(self.pad, "update_from_extended_report", None))
+            and getattr(self.pad, "extended_report", None) is not None
+        )
 
-        sync = getattr(self.pad, "_sync_extended_report", None)
-        send_extended = getattr(self.pad, "update_from_extended_report", None)
-        extended = getattr(self.pad, "extended_report", None)
-        if not callable(sync) or not callable(send_extended) or extended is None:
-            # Older third-party vgamepad builds cannot transport IMU data.
-            return
+    def _send_motion_report(self, sensor_timestamp_us: int | None) -> bool:
+        """Submit one real sensor sample through a DS4 extended report."""
+        if not self.supports_motion_output():
+            return False
+
+        sync = getattr(self.pad, "_sync_extended_report")
+        send_extended = getattr(self.pad, "update_from_extended_report")
+        extended = getattr(self.pad, "extended_report")
 
         now_us = int(time.monotonic() * 1_000_000)
         if sensor_timestamp_us is not None:
@@ -232,19 +239,21 @@ class WindowsGamepadBackend:
         # DS4 timestamps are unsigned 16-bit units of 16/3 microseconds.
         extended.Report.wTimestamp = ((report_time_us * 3) // 16) & 0xFFFF
         send_extended(extended)
+        return True
 
-    def apply_motion(self, packet: MotionPacket) -> None:
-        """Map 3DS IMU samples into the extended DualShock 4 sensor report."""
-        if self._closed or self.gamepad_type != "playstation":
-            return
+    def apply_motion(self, packet: MotionPacket) -> int:
+        """Map 3DS IMU samples into DS4 extended reports; return submitted sample count."""
+        if not self.supports_motion_output():
+            return 0
 
         gyro_raw_per_dps = packet.gyro_raw_per_dps_x1000 / 1000.0
         if gyro_raw_per_dps <= 0:
-            return
+            return 0
         accel_raw_per_g = float(packet.accel_raw_per_g)
         if accel_raw_per_g <= 0:
-            return
+            return 0
 
+        submitted = 0
         for sample in packet.samples:
             if sample.sensor_type == MOTION_SENSOR_ACCEL:
                 # DS4 reports use approximately 8192 raw counts per g.
@@ -266,7 +275,9 @@ class WindowsGamepadBackend:
                 self.pad.gyroscope(pitch, yaw, roll)
             else:
                 continue
-            self._send_motion_report(sample.timestamp_us)
+            if self._send_motion_report(sample.timestamp_us):
+                submitted += 1
+        return submitted
 
     def release_all(self) -> None:
         if self._closed:
