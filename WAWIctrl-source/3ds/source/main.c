@@ -87,6 +87,14 @@ static int udpSocket = -1;
 static bool socReady = false;
 static bool hidReady = false;
 static WawiMotionCapture motionCapture;
+static WawiMotionSample motionLatestAccel = { 0 };
+static WawiMotionSample motionLatestGyro = { 0 };
+static bool motionHaveAccelSample = false;
+static bool motionHaveGyroSample = false;
+static uint32_t motionSamplesRead = 0;
+static uint32_t motionSamplesTransmitted = 0;
+static uint32_t motionDatagramsTransmitted = 0;
+static uint32_t motionSendErrors = 0;
 static bool lcdReady = false;
 static bool cfguReady = false;
 static bool mcuReady = false;
@@ -2281,6 +2289,32 @@ static void draw_status(const char *targetIp, int targetPort,
                   touchActive ? UI_TEXT("TOQUE ACTIVO", "TOUCH ACTIVE")
                               : UI_TEXT("SIN TOQUE", "NOT TOUCHING"),
                   (unsigned int)touchX, (unsigned int)touchY);
+
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(48, "SENSORES DE MOVIMIENTO / 3DMS");
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+    if (motionHaveAccelSample) {
+        print_ui_line(48, "ACC X:%5d Y:%5d Z:%5d",
+                      motionLatestAccel.x, motionLatestAccel.y, motionLatestAccel.z);
+    } else {
+        print_ui_line(48, "ACC: %s", UI_TEXT("SIN MUESTRAS", "NO SAMPLES"));
+    }
+    if (motionHaveGyroSample) {
+        print_ui_line(48, "GYR X:%5d Y:%5d Z:%5d",
+                      motionLatestGyro.x, motionLatestGyro.y, motionLatestGyro.z);
+    } else {
+        print_ui_line(48, "GYR: %s", UI_TEXT("SIN MUESTRAS", "NO SAMPLES"));
+    }
+    print_ui_line(48, "HZ A:%3.0f G:%3.0f CAL:%c/%c",
+                  wawi_motion_capture_accel_hz(&motionCapture),
+                  wawi_motion_capture_gyro_hz(&motionCapture),
+                  wawi_motion_capture_accel_calibrated(&motionCapture) ? 'Y' : 'N',
+                  wawi_motion_capture_gyro_calibrated(&motionCapture) ? 'Y' : 'N');
+    print_ui_line(48, "READ:%lu TX:%lu PKT:%lu ERR:%lu",
+                  (unsigned long)motionSamplesRead,
+                  (unsigned long)motionSamplesTransmitted,
+                  (unsigned long)motionDatagramsTransmitted,
+                  (unsigned long)motionSendErrors);
 
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
     print_ui_line(48, "");
@@ -4553,6 +4587,17 @@ int main(int argc, char **argv) {
             &motionCapture, motionSamples, MOTION_BATCH_MAX
         );
         if (motionCount > 0) {
+            for (size_t sampleIndex = 0; sampleIndex < motionCount; ++sampleIndex) {
+                const WawiMotionSample *sample = &motionSamples[sampleIndex];
+                motionSamplesRead++;
+                if (sample->sensor_type == WAWI_MOTION_SAMPLE_ACCEL) {
+                    motionLatestAccel = *sample;
+                    motionHaveAccelSample = true;
+                } else if (sample->sensor_type == WAWI_MOTION_SAMPLE_GYRO) {
+                    motionLatestGyro = *sample;
+                    motionHaveGyroSample = true;
+                }
+            }
             uint8_t motionPacket[MOTION_PACKET_MAX_SIZE];
             const size_t motionLength = build_motion_packet(
                 motionPacket, motionSequence, motionSamples, motionCount
@@ -4564,7 +4609,10 @@ int main(int argc, char **argv) {
                 );
                 if (motionSent == (ssize_t)motionLength) {
                     motionSequence++;
+                    motionDatagramsTransmitted++;
+                    motionSamplesTransmitted += (uint32_t)motionCount;
                 } else {
+                    motionSendErrors++;
                     const int motionError = motionSent < 0 ? errno : EIO;
                     if (motionError != EAGAIN && motionError != EWOULDBLOCK) {
                         log_network_event(
@@ -4574,6 +4622,9 @@ int main(int argc, char **argv) {
                         );
                     }
                 }
+            } else {
+                motionSendErrors++;
+                log_network_event("No se pudo codificar paquete IMU", -1, "3DMS encoder rejected captured samples");
             }
         }
         const uint32_t motionDrops = wawi_motion_capture_dropped(&motionCapture)
