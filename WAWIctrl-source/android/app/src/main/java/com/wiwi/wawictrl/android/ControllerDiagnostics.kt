@@ -10,6 +10,24 @@ import kotlin.math.abs
  * No sender IP address, MAC address, or network identifier is exported.
  */
 internal object ControllerDiagnostics {
+    data class MotionSnapshot(
+        val packets: Long,
+        val samples: Long,
+        val packetsPerSecond: Int,
+        val lastPacketAgeMs: Long?,
+        val sequence: Int?,
+        val accelEnabled: Boolean,
+        val gyroEnabled: Boolean,
+        val accelCalibrated: Boolean,
+        val gyroCalibrated: Boolean,
+        val accelScaleRawPerG: Int,
+        val gyroScaleRawPerDpsX1000: Int,
+        val latestAccel: MotionSample?,
+        val latestGyro: MotionSample?,
+        val broadcastPackets: Long,
+        val broadcastErrors: Long
+    )
+
     data class Snapshot(
         val receiverListening: Boolean,
         val receiverPort: Int,
@@ -88,6 +106,7 @@ internal object ControllerDiagnostics {
     private val processStartedAtMs = elapsedRealtimeMs()
     private val packetTimes = ArrayDeque<Long>()
     private val intervalSamples = ArrayDeque<Long>()
+    private val motionPacketTimes = ArrayDeque<Long>()
     private val eventHistory = ArrayDeque<String>()
 
     private var receiverListening = false
@@ -135,6 +154,32 @@ internal object ControllerDiagnostics {
     private var lastSocketErrorAtMs = 0L
     private var lastAckError: String? = null
     private var lastNetworkEvent: String? = null
+    private var motionPackets = 0L
+    private var motionSamples = 0L
+    private var motionLastPacketAtMs = 0L
+    private var motionSequence: Int? = null
+    private var motionFlags = 0
+    private var motionAccelScaleRawPerG = 0
+    private var motionGyroScaleRawPerDpsX1000 = 0
+    private var motionLatestAccel: MotionSample? = null
+    private var motionLatestGyro: MotionSample? = null
+    private var motionBroadcastPackets = 0L
+    private var motionBroadcastErrors = 0L
+
+    private fun resetMotionLocked() {
+        motionPacketTimes.clear()
+        motionPackets = 0L
+        motionSamples = 0L
+        motionLastPacketAtMs = 0L
+        motionSequence = null
+        motionFlags = 0
+        motionAccelScaleRawPerG = 0
+        motionGyroScaleRawPerDpsX1000 = 0
+        motionLatestAccel = null
+        motionLatestGyro = null
+        motionBroadcastPackets = 0L
+        motionBroadcastErrors = 0L
+    }
 
     private fun addEventLocked(message: String) {
         val seconds = ((elapsedRealtimeMs() - processStartedAtMs) / 1_000L).coerceAtLeast(0L)
@@ -177,6 +222,7 @@ internal object ControllerDiagnostics {
         touchY = 0
         packetTimes.clear()
         intervalSamples.clear()
+        resetMotionLocked()
         addEventLocked("Receptor UDP iniciado en el puerto $port")
     }
 
@@ -268,6 +314,58 @@ internal object ControllerDiagnostics {
 
         packetTimes.addLast(nowMs)
         trimPacketTimes(nowMs)
+    }
+
+    fun recordMotionPacket(packet: MotionPacket, nowMs: Long = elapsedRealtimeMs()) = synchronized(lock) {
+        motionPackets++
+        motionSamples += packet.samples.size.toLong()
+        motionLastPacketAtMs = nowMs
+        motionSequence = packet.sequence
+        motionFlags = packet.flags
+        motionAccelScaleRawPerG = packet.accelRawPerG
+        motionGyroScaleRawPerDpsX1000 = packet.gyroRawPerDpsX1000
+        packet.samples.forEach { sample ->
+            when (sample.sensorType) {
+                MOTION_SENSOR_ACCEL -> motionLatestAccel = sample
+                MOTION_SENSOR_GYRO -> motionLatestGyro = sample
+            }
+        }
+        motionPacketTimes.addLast(nowMs)
+        trimMotionPacketTimes(nowMs)
+    }
+
+    /** Counts a successful sendBroadcast call, not confirmed delivery to another app. */
+    fun recordMotionBroadcast(success: Boolean) = synchronized(lock) {
+        if (success) motionBroadcastPackets++ else motionBroadcastErrors++
+    }
+
+    fun motionSnapshot(nowMs: Long = elapsedRealtimeMs()): MotionSnapshot = synchronized(lock) {
+        trimMotionPacketTimes(nowMs)
+        val age = if (motionLastPacketAtMs == 0L) null
+            else (nowMs - motionLastPacketAtMs).coerceAtLeast(0L)
+        MotionSnapshot(
+            packets = motionPackets,
+            samples = motionSamples,
+            packetsPerSecond = motionPacketTimes.size,
+            lastPacketAgeMs = age,
+            sequence = motionSequence,
+            accelEnabled = motionFlags and MOTION_FLAG_ACCEL_ENABLED != 0,
+            gyroEnabled = motionFlags and MOTION_FLAG_GYRO_ENABLED != 0,
+            accelCalibrated = motionFlags and MOTION_FLAG_ACCEL_CALIBRATED != 0,
+            gyroCalibrated = motionFlags and MOTION_FLAG_GYRO_CALIBRATED != 0,
+            accelScaleRawPerG = motionAccelScaleRawPerG,
+            gyroScaleRawPerDpsX1000 = motionGyroScaleRawPerDpsX1000,
+            latestAccel = motionLatestAccel,
+            latestGyro = motionLatestGyro,
+            broadcastPackets = motionBroadcastPackets,
+            broadcastErrors = motionBroadcastErrors
+        )
+    }
+
+    private fun trimMotionPacketTimes(nowMs: Long) {
+        while (motionPacketTimes.isNotEmpty() && nowMs - motionPacketTimes.first() > RATE_WINDOW_MS) {
+            motionPacketTimes.removeFirst()
+        }
     }
 
     fun recordDatagramReceived() = synchronized(lock) {
@@ -442,5 +540,6 @@ internal object ControllerDiagnostics {
         lastSocketErrorAtMs = 0L
         lastAckError = null
         lastNetworkEvent = null
+        resetMotionLocked()
     }
 }
