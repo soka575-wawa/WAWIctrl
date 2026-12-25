@@ -23,6 +23,41 @@ class ControllerDiagnosticsTest {
     )
 
     @Test
+    fun tracksMotionPacketSamplesCalibrationAndAppBroadcastResults() {
+        ControllerDiagnostics.receiverStarted(4950)
+        val motion = MotionPacket(
+            sequence = 9,
+            flags = MOTION_FLAG_ACCEL_ENABLED or MOTION_FLAG_GYRO_ENABLED or
+                MOTION_FLAG_ACCEL_CALIBRATED or MOTION_FLAG_GYRO_CALIBRATED,
+            accelRawPerG = 512,
+            gyroRawPerDpsX1000 = 14375,
+            samples = listOf(
+                MotionSample(1000L, MOTION_SENSOR_ACCEL, 512, -256, 1024),
+                MotionSample(2000L, MOTION_SENSOR_GYRO, 100, -200, 300)
+            )
+        )
+
+        ControllerDiagnostics.recordMotionPacket(motion, 100L)
+        ControllerDiagnostics.recordMotionBroadcast(success = true)
+        ControllerDiagnostics.recordMotionBroadcast(success = false)
+        val snapshot = ControllerDiagnostics.motionSnapshot(120L)
+
+        assertEquals(1L, snapshot.packets)
+        assertEquals(2L, snapshot.samples)
+        assertEquals(1, snapshot.packetsPerSecond)
+        assertEquals(20L, snapshot.lastPacketAgeMs)
+        assertEquals(9, snapshot.sequence)
+        assertTrue(snapshot.accelEnabled)
+        assertTrue(snapshot.gyroEnabled)
+        assertTrue(snapshot.accelCalibrated)
+        assertTrue(snapshot.gyroCalibrated)
+        assertEquals(MotionSample(1000L, MOTION_SENSOR_ACCEL, 512, -256, 1024), snapshot.latestAccel)
+        assertEquals(MotionSample(2000L, MOTION_SENSOR_GYRO, 100, -200, 300), snapshot.latestGyro)
+        assertEquals(1L, snapshot.broadcastPackets)
+        assertEquals(1L, snapshot.broadcastErrors)
+    }
+
+    @Test
     fun countsAcceptedPacketsAndEstimatesForwardSequenceGaps() {
         ControllerDiagnostics.receiverStarted(4950)
         ControllerDiagnostics.recordAcceptedPacket("192.168.1.2:40000", packet(65_534), 100)
