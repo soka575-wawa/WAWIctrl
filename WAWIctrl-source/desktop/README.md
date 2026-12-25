@@ -90,6 +90,31 @@ Build on the target operating system; PyInstaller does not cross-compile Windows
 
 The one-file executable bundles the Python application and its packaged dependencies, but it is not a universal static binary. Linux still needs compatible system GLIBC/Qt/X11 libraries and `/dev/uinput` permissions. Windows virtual gamepad output still needs the separate ViGEmBus driver.
 
+## Experimental motion-sensor output
+
+The motion-sensor path is available on the `experiment/motion-sensors` branch. It receives separate `3DMS v1` accelerometer/gyroscope datagrams while preserving the existing `3DCP v5` controller stream.
+
+To expose motion to host software:
+
+1. Select **Gamepad** mode and the **PlayStation / DualShock 4** controller profile in the receiver. The Xbox 360 profile has no standard IMU fields and intentionally does not emit motion.
+2. Connect the 3DS to the same local network and receiver as usual. Keep the console still while the gyroscope estimates its zero-rate bias at startup.
+3. Use a game, emulator or input layer that supports DualShock 4 motion sensors. A virtual DS4 is not a guarantee that every game exposes gyro aiming or motion controls; the consuming application must support DS4 IMU data.
+
+On Linux, vgamepad creates a separate evdev device named `Sony Interactive Entertainment Wireless Controller Motion Sensors` in addition to the virtual gamepad. It needs the same `/dev/uinput` access described above. Install `evtest` and inspect the sensor device to verify raw motion events:
+
+```bash
+sudo apt install evtest
+sudo evtest
+```
+
+Select the motion-sensor device, then rotate and tilt the 3DS. The sensor device reports acceleration and angular velocity separately from the gamepad's buttons and sticks.
+
+On Windows, the PlayStation profile sends DS4 extended reports through ViGEmBus. This depends on the installed ViGEmBus driver and on the target software reading DS4 motion reports. `joy.cpl` can confirm the virtual gamepad's basic buttons/sticks, but it is not a motion-sensor validation tool.
+
+The virtual DS4 output normalizes sensor values to the DS4 report scale. The 3DS raw sample scales and timestamps are carried in each UDP packet; the desktop receiver maps them to the DS4 IMU fields. The original 3DS timestamp is used to preserve relative sensor timing, with re-synchronization if the console's monotonic clock resets after a reboot.
+
+**Compatibility boundary:** this is an experimental DS4-compatible output, not a host-wide generic sensor API. A game must support DS4 motion input (directly or through an input layer that exposes it). Actual support still needs testing with the chosen Windows/Linux driver stack and game.
+
 ## Network, testing and security
 
 The PC is the receiver. Select the active LAN interface, enter its displayed IPv4 address in the 3DS settings, use UDP port 4950 on both sides and allow inbound UDP 4950 through the PC firewall. The receiver binds to the selected local address so acknowledgements are sent from that interface.
