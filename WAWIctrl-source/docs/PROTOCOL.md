@@ -31,13 +31,13 @@ Receivers support v1, v2 and v4 as well as the current v5 format. New senders em
 | 24 | 1 | L2 | Unsigned analog value, 0–255 |
 | 25 | 1 | R2 | Unsigned analog value, 0–255 |
 | 26 | 1 | Source flags | Bit 2: physical controls enabled; bit 3: touchscreen controls enabled; bit 4: New 3DS controls enabled; other bits reserved |
-| 27 | 1 | Touchpad flags | Bit 0: touchpad contact; bit 1: left click; bit 2: right click; other bits reserved |
+| 27 | 1 | Touchpad flags | Bit 0: touchpad contact; bit 1: left-click pulse; bit 2: right-click pulse; bit 3: left button held (tap-drag); bit 4: right button held (tap-drag); bits 5–7 reserved |
 | 28 | 2 | Mouse delta X | Signed 16-bit relative movement |
 | 30 | 2 | Mouse delta Y | Signed 16-bit relative movement |
 
 The 3DS touchscreen layout can provide a virtual right stick and trigger values. On New Nintendo 3DS hardware, the physical C-stick supplies the right-stick axes when active. The additional ZL and ZR buttons are independent remappable physical sources; their factory mappings are digital L2 and R2. The New 3DS input-source switch enables or disables the C-stick and ZL/ZR together without disabling the regular physical controls or touchscreen controls.
 
-The receiver maps the right-stick axes and trigger values through the same controller paths used by the virtual touchscreen controls. Desktop gamepad backends expose these as the right stick and L2/R2; Android HID exposes the corresponding standard gamepad axes and buttons. Relative touchpad movement is delivered through a separate mouse device and scaled by the user's touchpad-sensitivity setting.
+The receiver maps the right-stick axes and trigger values through the same controller paths used by the virtual touchscreen controls. Desktop gamepad backends expose these as the right stick and L2/R2; Android HID exposes the corresponding standard gamepad axes and buttons. Relative touchpad movement is delivered through a separate mouse device and scaled by the user's touchpad-sensitivity setting. Bits 3 and 4 keep the corresponding mouse button down while dragging; the receiver must release it when the bit clears. A quick second tap remains a double-click, while holding the second tap or moving during it starts tap-drag.
 
 ## 3DCP v5 extension
 
