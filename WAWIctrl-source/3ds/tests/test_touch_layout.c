@@ -48,6 +48,55 @@ static void test_single_and_double_left_click(void) {
     assert(out.mouseLeftClick);
 }
 
+static void test_left_tap_drag_holds_button_until_release(void) {
+    TouchLayout layout; TouchLayoutInput out;
+    prepare(&layout);
+
+    /* First tap arms tap-drag; second tap moves while held. */
+    touch(&layout, true, 100, 100, 10, &out);
+    touch(&layout, false, 100, 100, 20, &out);
+    touch(&layout, true, 100, 100, 100, &out);
+    assert(!out.mouseLeftHeld);
+    touch(&layout, true, 106, 100, 116, &out);
+    assert(out.mouseDx == 6 && out.mouseLeftHeld && !out.mouseRightHeld);
+    touch(&layout, true, 111, 103, 132, &out);
+    assert(out.mouseDx == 5 && out.mouseDy == 3 && out.mouseLeftHeld);
+    touch(&layout, false, 111, 103, 140, &out);
+    assert(!out.mouseLeftHeld && !out.mouseRightHeld);
+    touch(&layout, false, 111, 103, 500, &out);
+    assert(!out.mouseLeftClick && !out.mouseRightClick);
+}
+
+static void test_right_tap_drag_holds_right_button_until_release(void) {
+    TouchLayout layout; TouchLayoutInput out;
+    prepare(&layout);
+
+    touch(&layout, true, 100, 150, 10, &out);
+    touch(&layout, false, 100, 150, 20, &out);
+    touch(&layout, true, 100, 150, 100, &out);
+    touch(&layout, true, 106, 150, 116, &out);
+    assert(out.mouseDx == 6 && out.mouseRightHeld && !out.mouseLeftHeld);
+    touch(&layout, false, 106, 150, 130, &out);
+    assert(!out.mouseRightHeld && !out.mouseLeftHeld);
+    touch(&layout, false, 106, 150, 500, &out);
+    assert(!out.mouseRightClick && !out.mouseLeftClick);
+}
+
+static void test_tap_drag_can_activate_by_holding_second_tap_then_moving(void) {
+    TouchLayout layout; TouchLayoutInput out;
+    prepare(&layout);
+
+    touch(&layout, true, 100, 100, 10, &out);
+    touch(&layout, false, 100, 100, 20, &out);
+    touch(&layout, true, 100, 100, 100, &out);
+    touch(&layout, true, 100, 100, 281, &out);
+    assert(out.mouseLeftHeld);
+    touch(&layout, true, 105, 100, 290, &out);
+    assert(out.mouseDx == 5 && out.mouseLeftHeld);
+    touch(&layout, false, 105, 100, 300, &out);
+    assert(!out.mouseLeftHeld);
+}
+
 static void test_right_click_zone_and_independent_disable(void) {
     TouchLayout layout; TouchLayoutInput out;
     prepare(&layout);
@@ -206,6 +255,9 @@ static void test_saved_template_is_unchanged_until_explicit_save(void) {
 int main(void) {
     test_relative_drag();
     test_single_and_double_left_click();
+    test_left_tap_drag_holds_button_until_release();
+    test_right_tap_drag_holds_right_button_until_release();
+    test_tap_drag_can_activate_by_holding_second_tap_then_moving();
     test_right_click_zone_and_independent_disable();
     test_left_click_can_be_disabled_without_disabling_right_click_or_motion();
     test_hidden_touchpad_is_inactive();
