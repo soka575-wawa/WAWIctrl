@@ -111,7 +111,7 @@ Select the motion-sensor device, then rotate and tilt the 3DS. The sensor device
 
 On Windows, the PlayStation profile sends DS4 extended reports through ViGEmBus. This depends on the installed ViGEmBus driver and on the target software reading DS4 motion reports. `joy.cpl` can confirm the virtual gamepad's basic buttons/sticks, but it is not a motion-sensor validation tool.
 
-The virtual DS4 output normalizes sensor values to the DS4 report scale. The 3DS raw sample scales and timestamps are carried in each UDP packet; the desktop receiver maps them to the DS4 IMU fields. The original 3DS timestamp is used to preserve relative sensor timing, with re-synchronization if the console's monotonic clock resets after a reboot.
+The virtual DS4 output normalizes sensor values to the DS4 report scale. The 3DS estimates its accelerometer raw-counts-per-g scale from 100 stable gravity-magnitude samples at startup, and withholds acceleration samples until that scale is accepted; gyro bias has its own 64-sample stillness calibration. Calibration status and raw scales travel in each `3DMS` packet. The original 3DS timestamp is used to preserve relative sensor timing, with re-synchronization if the console's monotonic clock resets after a reboot. Keep the console still during startup calibration.
 
 **Compatibility boundary:** this is an experimental DS4-compatible output, not a host-wide generic sensor API. A game must support DS4 motion input (directly or through an input layer that exposes it). Actual support still needs testing with the chosen Windows/Linux driver stack and game.
 
