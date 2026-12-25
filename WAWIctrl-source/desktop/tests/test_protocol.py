@@ -40,7 +40,7 @@ def make_v2(sequence=1, buttons=0, x=0, y=0, rx=0, ry=0, lt=0, rt=0, flags=0):
     )
 
 
-def make_v4(sequence=7, *, source_flags=0x1C, touchpad_flags=0x1F,
+def make_v4(sequence=7, *, source_flags=0x1C, touchpad_flags=0x07,
             dx=-120, dy=90):
     base = make_v2(sequence=sequence, buttons=0x1234, x=12, y=-34,
                    rx=56, ry=-78, lt=99, rt=201, flags=0x1F)
@@ -51,8 +51,8 @@ def make_v4(sequence=7, *, source_flags=0x1C, touchpad_flags=0x1F,
     )
 
 
-def make_v5(sequence=8, *, cstick_x=-31, cstick_y=42, new3ds_buttons=0x03):
-    base = make_v4(sequence=sequence)
+def make_v5(sequence=8, *, cstick_x=-31, cstick_y=42, new3ds_buttons=0x03, touchpad_flags=0x1F):
+    base = make_v4(sequence=sequence, touchpad_flags=touchpad_flags)
     cstick_x_bytes = cstick_x.to_bytes(2, "big", signed=True)
     cstick_y_bytes = cstick_y.to_bytes(2, "big", signed=True)
     return (
@@ -102,8 +102,8 @@ class ProtocolTests(unittest.TestCase):
         self.assertTrue(packet.touchpad_contact)
         self.assertTrue(packet.mouse_left_click)
         self.assertTrue(packet.mouse_right_click)
-        self.assertTrue(packet.mouse_left_held)
-        self.assertTrue(packet.mouse_right_held)
+        self.assertFalse(packet.mouse_left_held)
+        self.assertFalse(packet.mouse_right_held)
         self.assertEqual((packet.mouse_dx, packet.mouse_dy), (-120, 90))
 
     def test_decodes_v5_raw_new3ds_controls(self):
@@ -114,6 +114,8 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual((-31, 42), (packet.right_stick_x, packet.right_stick_y))
         self.assertTrue(packet.new3ds_zl_pressed)
         self.assertTrue(packet.new3ds_zr_pressed)
+        self.assertTrue(packet.mouse_left_held)
+        self.assertTrue(packet.mouse_right_held)
 
     def test_v4_can_disable_input_sources(self):
         packet = decode_packet(make_v4(source_flags=0))
