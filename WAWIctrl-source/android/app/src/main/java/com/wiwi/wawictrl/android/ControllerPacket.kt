@@ -32,7 +32,9 @@ data class ControllerPacket(
     val mouseDx: Int = 0,
     val mouseDy: Int = 0,
     val mouseLeftClick: Boolean = false,
-    val mouseRightClick: Boolean = false
+    val mouseRightClick: Boolean = false,
+    val mouseLeftHeld: Boolean = false,
+    val mouseRightHeld: Boolean = false
 ) {
     fun hasSameControllerState(other: ControllerPacket): Boolean =
         buttons == other.buttons &&
@@ -57,7 +59,9 @@ data class ControllerPacket(
             touchpadContact == other.touchpadContact &&
             mouseDx == other.mouseDx && mouseDy == other.mouseDy &&
             mouseLeftClick == other.mouseLeftClick &&
-            mouseRightClick == other.mouseRightClick
+            mouseRightClick == other.mouseRightClick &&
+            mouseLeftHeld == other.mouseLeftHeld &&
+            mouseRightHeld == other.mouseRightHeld
 
     fun hasSameKeyboardInput(other: ControllerPacket): Boolean =
         buttons == other.buttons && circleX == other.circleX && circleY == other.circleY
@@ -84,6 +88,8 @@ data class ControllerPacket(
         private const val TOUCHPAD_CONTACT = 1 shl 0
         private const val TOUCHPAD_LEFT_CLICK = 1 shl 1
         private const val TOUCHPAD_RIGHT_CLICK = 1 shl 2
+        private const val TOUCHPAD_LEFT_HELD = 1 shl 3
+        private const val TOUCHPAD_RIGHT_HELD = 1 shl 4
 
         fun encodeAck(sequence: Int): ByteArray =
             ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN)
@@ -135,6 +141,8 @@ data class ControllerPacket(
             var mouseDy = 0
             var mouseLeftClick = false
             var mouseRightClick = false
+            var mouseLeftHeld = false
+            var mouseRightHeld = false
             if (version == 4 || version == 5) {
                 val sourceFlags = input.get().toInt() and 0xFF
                 val touchpadFlags = input.get().toInt() and 0xFF
@@ -144,6 +152,8 @@ data class ControllerPacket(
                 touchpadContact = (touchpadFlags and TOUCHPAD_CONTACT) != 0
                 mouseLeftClick = (touchpadFlags and TOUCHPAD_LEFT_CLICK) != 0
                 mouseRightClick = (touchpadFlags and TOUCHPAD_RIGHT_CLICK) != 0
+                mouseLeftHeld = (touchpadFlags and TOUCHPAD_LEFT_HELD) != 0
+                mouseRightHeld = (touchpadFlags and TOUCHPAD_RIGHT_HELD) != 0
                 mouseDx = input.short.toInt()
                 mouseDy = input.short.toInt()
                 if (version == 5) {
@@ -182,7 +192,9 @@ data class ControllerPacket(
                 mouseDx = mouseDx,
                 mouseDy = mouseDy,
                 mouseLeftClick = mouseLeftClick,
-                mouseRightClick = mouseRightClick
+                mouseRightClick = mouseRightClick,
+                mouseLeftHeld = mouseLeftHeld,
+                mouseRightHeld = mouseRightHeld
             )
         }
     }
