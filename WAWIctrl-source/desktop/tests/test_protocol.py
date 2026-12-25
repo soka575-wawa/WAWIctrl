@@ -83,6 +83,10 @@ class ProtocolTests(unittest.TestCase):
         decoded = decode_motion_packet(encoded)
         self.assertEqual(packet, decoded)
         self.assertEqual(44, len(encoded))
+        uncalibrated = bytearray(encoded)
+        uncalibrated[8:10] = (MOTION_FLAG_ACCEL_ENABLED | MOTION_FLAG_GYRO_ENABLED |
+                               MOTION_FLAG_GYRO_CALIBRATED).to_bytes(2, "big")
+        self.assertIsNone(decode_motion_packet(uncalibrated))
 
     def test_rejects_malformed_3dms_packets(self):
         packet = MotionPacket(
