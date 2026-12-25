@@ -152,8 +152,10 @@ data class ControllerPacket(
                 touchpadContact = (touchpadFlags and TOUCHPAD_CONTACT) != 0
                 mouseLeftClick = (touchpadFlags and TOUCHPAD_LEFT_CLICK) != 0
                 mouseRightClick = (touchpadFlags and TOUCHPAD_RIGHT_CLICK) != 0
-                mouseLeftHeld = (touchpadFlags and TOUCHPAD_LEFT_HELD) != 0
-                mouseRightHeld = (touchpadFlags and TOUCHPAD_RIGHT_HELD) != 0
+                if (version == 5) {
+                    mouseLeftHeld = (touchpadFlags and TOUCHPAD_LEFT_HELD) != 0
+                    mouseRightHeld = (touchpadFlags and TOUCHPAD_RIGHT_HELD) != 0
+                }
                 mouseDx = input.short.toInt()
                 mouseDy = input.short.toInt()
                 if (version == 5) {
