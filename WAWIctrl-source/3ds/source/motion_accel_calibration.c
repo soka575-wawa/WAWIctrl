@@ -1,6 +1,7 @@
 #include "motion_accel_calibration.h"
 
 #include <math.h>
+#include <stddef.h>
 
 #define ACCEL_CALIBRATION_MIN_RAW 32.0
 #define ACCEL_CALIBRATION_MAX_RAW 16000.0
