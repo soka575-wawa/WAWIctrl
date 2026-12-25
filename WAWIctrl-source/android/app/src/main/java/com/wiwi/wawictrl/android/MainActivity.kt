@@ -2041,19 +2041,22 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private fun updateMotionSensorInputDevice() {
         val devices = inputManager.inputDeviceIds
             .mapNotNull { InputDevice.getDevice(it) }
-        val summary = if (devices.isEmpty()) {
-            "ninguno"
-        } else {
-            devices.take(4).joinToString(";") { candidate ->
-                "${candidate.id}:${candidate.name.take(16)} ${candidate.vendorId.toString(16)}:${candidate.productId.toString(16)} src=${candidate.sources.toString(16)}"
-            }
-        }
-        MotionSensorInputBridge.setInputDeviceScanSummary(summary)
-
         val device = devices.firstOrNull { it.name == MotionUinputEncoder.DEVICE_NAME }
             ?: devices.firstOrNull {
                 it.vendorId == 0x054c && it.productId == 0x05c4
             }
+        val orderedDevices = if (device == null) devices else {
+            listOf(device) + devices.filter { it.id != device.id }
+        }
+        val summary = if (orderedDevices.isEmpty()) {
+            "ninguno"
+        } else {
+            orderedDevices.take(5).joinToString(";") { candidate ->
+                val sensorSource = candidate.supportsSource(InputDevice.SOURCE_SENSOR)
+                "${candidate.id}:${candidate.name.take(13)} ${candidate.vendorId.toString(16)}:${candidate.productId.toString(16)} sensor=$sensorSource"
+            }
+        }
+        MotionSensorInputBridge.setInputDeviceScanSummary(summary)
         if (device == null) {
             stopMotionSensorMonitoring()
             MotionSensorInputBridge.updateAndroidDevice(false, false, false)
