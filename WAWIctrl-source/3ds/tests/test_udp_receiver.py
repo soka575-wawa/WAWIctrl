@@ -74,7 +74,7 @@ class UdpReceiverTests(unittest.TestCase):
             b"3DCP", 2, 0x1F, 5, 0x1234, -20, 35, 100, 200, -50, 60, 123, 234
         )
         packet = (
-            base[:4] + bytes((4,)) + base[5:26] + bytes((0x1C, 0x07))
+            base[:4] + bytes((4,)) + base[5:26] + bytes((0x1C, 0x1F))
             + struct.pack(">hh", -11, 22)
         )
         decoded = udp_receiver.decode(packet)
