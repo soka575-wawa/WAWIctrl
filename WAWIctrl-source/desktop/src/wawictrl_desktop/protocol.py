@@ -163,8 +163,9 @@ def decode_packet(data: bytes | bytearray | memoryview) -> Optional[ControllerPa
         touchpad_contact = bool(touchpad_flags & TOUCHPAD_CONTACT)
         mouse_left_click = bool(touchpad_flags & TOUCHPAD_LEFT_CLICK)
         mouse_right_click = bool(touchpad_flags & TOUCHPAD_RIGHT_CLICK)
-        mouse_left_held = bool(touchpad_flags & TOUCHPAD_LEFT_HELD)
-        mouse_right_held = bool(touchpad_flags & TOUCHPAD_RIGHT_HELD)
+        if version == 5:
+            mouse_left_held = bool(touchpad_flags & TOUCHPAD_LEFT_HELD)
+            mouse_right_held = bool(touchpad_flags & TOUCHPAD_RIGHT_HELD)
         mouse_dx = int.from_bytes(view[28:30], "big", signed=True)
         mouse_dy = int.from_bytes(view[30:32], "big", signed=True)
         if version == 5:
