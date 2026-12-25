@@ -29,6 +29,7 @@ class UdpReceiver(
     private val port: Int,
     private val onListening: () -> Unit,
     private val onPacket: (String, ControllerPacket) -> Unit,
+    private val onMotionPacket: (String, MotionPacket) -> Unit = { _, _ -> },
     private val onInvalidPacket: (String, Int) -> Unit,
     private val onStalePacket: (String, Int) -> Unit,
     private val onError: (String) -> Unit
@@ -60,6 +61,7 @@ class UdpReceiver(
 
     private fun receiveLoop() {
         val sequenceTracker = UdpSequenceTracker()
+        val motionSequenceTracker = UdpSequenceTracker()
         var retryAttempt = 0
         try {
             while (running) {
@@ -99,6 +101,38 @@ class UdpReceiver(
                         }
 
                         ControllerDiagnostics.recordDatagramReceived()
+                        if (datagram.length >= 4 &&
+                            datagram.data[0] == '3'.code.toByte() &&
+                            datagram.data[1] == 'D'.code.toByte() &&
+                            datagram.data[2] == 'M'.code.toByte() &&
+                            datagram.data[3] == 'S'.code.toByte()
+                        ) {
+                            val motion = MotionPacket.decode(datagram.data, datagram.length)
+                            if (motion == null) {
+                                ControllerDiagnostics.recordInvalidPacket("invalid_3dms")
+                                onInvalidPacket(source, datagram.length)
+                                continue
+                            }
+                            val senderEndpoint = source + ":" + datagram.port
+                            if (!motionSequenceTracker.accept(
+                                    senderEndpoint, motion.sequence, SystemClock.elapsedRealtime()
+                                )
+                            ) {
+                                ControllerDiagnostics.recordEvent(
+                                    "IMU datagram duplicated/out of order (seq=" + motion.sequence + ")"
+                                )
+                                continue
+                            }
+                            try {
+                                onMotionPacket(source, motion)
+                            } catch (error: Exception) {
+                                ControllerDiagnostics.recordEvent(
+                                    "IMU processing failed: " + error.javaClass.simpleName + ": " + error.message
+                                )
+                            }
+                            continue
+                        }
+
                         val decoded = ControllerPacket.decode(datagram.data, datagram.length)
                         if (decoded == null) {
                             ControllerDiagnostics.recordInvalidPacket(

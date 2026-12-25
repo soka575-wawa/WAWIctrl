@@ -121,3 +121,22 @@ python3 scripts/verify_ime_manifest.py
 
 Physical testing has verified the Android receiver and HID operation with a Xiaomi device running Android 15 (API 35), and the Shizuku compatibility fallback with an Infinix X6855 running Shizuku 13.6.0. The local JVM tests do not replace device testing. Other Android versions, ROMs and games still require independent compatibility testing.
 
+
+
+## Experimental IMU receiver API
+
+The experimental receiver accepts separate \`3DMS v1\` UDP batches alongside the existing \`3DCP v5\` controller packets. It does not change the gamepad report or 3DCP ACK behavior.
+
+While the foreground receiver service is running, WAWIctrl sends validated motion batches to active companion applications using the broadcast action:
+
+\`com.wiwi.wawictrl.android.ACTION_MOTION_SAMPLE\`
+
+Register a dynamic receiver while the game/application is in the foreground. On Android 13 and newer, specify \`Context.RECEIVER_EXPORTED\` when registering so the broadcast from WAWIctrl can be received. The intent extras are arrays with matching indices: \`timestamps_us\`, \`sensor_types\`, \`x\`, \`y\` and \`z\`, plus packet sequence, flags and scale metadata. Sensor type 1 is accelerometer; type 2 is gyroscope. Timestamps are monotonic microseconds from the 3DS and should be used for sample deltas, not wall-clock time.
+
+Convert physical units using the packet scales:
+- Accelerometer in g: raw axis / \`accel_raw_per_g\`.
+- Gyroscope in degrees/second: raw axis * 1000 / \`gyro_raw_per_dps_x1000\`.
+
+The first 64 gyroscope samples are used to estimate zero-rate bias while the console is held still; those calibration samples are not forwarded. The accelerometer values remain raw and include gravity.
+
+**Android limitation:** this public app-to-app API is not a system \`SensorManager\` virtual sensor. Normal third-party applications cannot assume the privileged \`CREATE_VIRTUAL_DEVICE\` permission required by Android's VirtualDeviceManager sensor API. Games that want to use this stream must explicitly integrate the broadcast contract (or run in a system image where privileged sensor injection is available).
