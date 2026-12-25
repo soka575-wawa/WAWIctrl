@@ -356,6 +356,54 @@ class MotionBackendTests(unittest.TestCase):
                 backend.close()
 
 
+    def test_sensor_timestamp_reset_after_3ds_reboot_reanchors_ds4_clock(self):
+        from wawictrl_desktop.motion import (
+            MOTION_FLAG_GYRO_ENABLED, MOTION_SENSOR_GYRO,
+            MotionPacket, MotionSample,
+        )
+        button_names = (
+            "DS4_BUTTON_CROSS DS4_BUTTON_CIRCLE DS4_BUTTON_SQUARE DS4_BUTTON_TRIANGLE "
+            "DS4_BUTTON_SHOULDER_LEFT DS4_BUTTON_SHOULDER_RIGHT DS4_BUTTON_OPTIONS "
+            "DS4_BUTTON_SHARE DS4_BUTTON_THUMB_LEFT DS4_BUTTON_THUMB_RIGHT "
+            "DS4_BUTTON_TRIGGER_LEFT DS4_BUTTON_TRIGGER_RIGHT"
+        ).split()
+        buttons = types.SimpleNamespace(**{name: index for index, name in enumerate(button_names)})
+        special = types.SimpleNamespace(DS4_SPECIAL_BUTTON_PS=1)
+        dpad = types.SimpleNamespace(DS4_BUTTON_DPAD_NONE=8)
+        fake = types.SimpleNamespace(
+            DS4_BUTTONS=buttons, DS4_SPECIAL_BUTTONS=special,
+            DS4_DPAD_DIRECTIONS=dpad, VDS4Gamepad=FakeDS4MotionPad,
+        )
+
+        with patch.dict(sys.modules, {"vgamepad": fake}), patch(
+            "wawictrl_desktop.backends.time.monotonic",
+            side_effect=[1000.0, 1000.01],
+        ):
+            backend = WindowsGamepadBackend(gamepad_type="playstation")
+            try:
+                def motion(timestamp):
+                    return MotionPacket(
+                        sequence=1, flags=MOTION_FLAG_GYRO_ENABLED,
+                        accel_raw_per_g=512, gyro_raw_per_dps_x1000=14375,
+                        samples=(MotionSample(
+                            timestamp, MOTION_SENSOR_GYRO, 14375, 0, 0
+                        ),),
+                    )
+
+                backend.apply_motion(motion(8_000_000_000))
+                first_report_time = backend._last_motion_report_time_us
+                backend.apply_motion(motion(1_000))
+
+                self.assertEqual(1_000_010, backend._last_motion_report_time_us)
+                self.assertGreater(
+                    backend._last_motion_report_time_us,
+                    first_report_time,
+                )
+                self.assertEqual(1_000_010 - 1_000, backend._motion_clock_offset_us)
+            finally:
+                backend.close()
+
+
     def test_controller_reports_do_not_emit_fake_imu_samples(self):
         button_names = (
             "DS4_BUTTON_CROSS DS4_BUTTON_CIRCLE DS4_BUTTON_SQUARE DS4_BUTTON_TRIANGLE "
