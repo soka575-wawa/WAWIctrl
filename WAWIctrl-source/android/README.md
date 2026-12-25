@@ -140,3 +140,65 @@ Convert physical units using the packet scales:
 The first 64 gyroscope samples are used to estimate zero-rate bias while the console is held still; those calibration samples are not forwarded. The accelerometer values remain raw and include gravity.
 
 **Android limitation:** this public app-to-app API is not a system \`SensorManager\` virtual sensor. Normal third-party applications cannot assume the privileged \`CREATE_VIRTUAL_DEVICE\` permission required by Android's VirtualDeviceManager sensor API. Games that want to use this stream must explicitly integrate the broadcast contract (or run in a system image where privileged sensor injection is available).
+
+
+### Kotlin receiver example
+
+The following example can be placed in an Android game/app Activity or in a small integration service. It receives batches while the Activity is active, converts the raw values using the scales carried in every packet, and preserves the 3DS timestamps.
+
+\`\`\`kotlin
+private val wawiMotionReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != MotionSensorContract.ACTION_MOTION_SAMPLE) return
+
+        val timestamps = intent.getLongArrayExtra(MotionSensorContract.EXTRA_TIMESTAMPS_US) ?: return
+        val types = intent.getIntArrayExtra(MotionSensorContract.EXTRA_SENSOR_TYPES) ?: return
+        val x = intent.getIntArrayExtra(MotionSensorContract.EXTRA_X) ?: return
+        val y = intent.getIntArrayExtra(MotionSensorContract.EXTRA_Y) ?: return
+        val z = intent.getIntArrayExtra(MotionSensorContract.EXTRA_Z) ?: return
+        val accelScale = intent.getIntExtra(MotionSensorContract.EXTRA_ACCEL_RAW_PER_G, 0)
+        val gyroScaleX1000 = intent.getIntExtra(
+            MotionSensorContract.EXTRA_GYRO_RAW_PER_DPS_X1000, 0
+        )
+        if (accelScale <= 0 || gyroScaleX1000 <= 0) return
+        if (types.size != timestamps.size || x.size != timestamps.size ||
+            y.size != timestamps.size || z.size != timestamps.size) return
+
+        for (i in timestamps.indices) {
+            when (types[i]) {
+                MotionSensorContract.SENSOR_ACCELEROMETER -> {
+                    val axG = x[i].toFloat() / accelScale
+                    val ayG = y[i].toFloat() / accelScale
+                    val azG = z[i].toFloat() / accelScale
+                    onWawiAccelerometer(axG, ayG, azG, timestamps[i])
+                }
+                MotionSensorContract.SENSOR_GYROSCOPE -> {
+                    val scale = 1000f / gyroScaleX1000
+                    val gxDps = x[i] * scale
+                    val gyDps = y[i] * scale
+                    val gzDps = z[i] * scale
+                    onWawiGyroscope(gxDps, gyDps, gzDps, timestamps[i])
+                }
+            }
+        }
+    }
+}
+
+override fun onStart() {
+    super.onStart()
+    val filter = IntentFilter(MotionSensorContract.ACTION_MOTION_SAMPLE)
+    if (Build.VERSION.SDK_INT >= 33) {
+        registerReceiver(wawiMotionReceiver, filter, Context.RECEIVER_EXPORTED)
+    } else {
+        @Suppress("DEPRECATION")
+        registerReceiver(wawiMotionReceiver, filter)
+    }
+}
+
+override fun onStop() {
+    unregisterReceiver(wawiMotionReceiver)
+    super.onStop()
+}
+\`\`\`
+
+Implement \`onWawiAccelerometer\` and \`onWawiGyroscope\` in the game/app, and use the supplied monotonic timestamps to calculate deltas and filter motion. Do not integrate gyro values using wall-clock time. A game/app that does not register this receiver will not see the broadcast.
