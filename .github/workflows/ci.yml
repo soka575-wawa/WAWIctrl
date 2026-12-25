@@ -2,7 +2,7 @@ name: Platform CI
 
 on:
   push:
-    branches: [main, "release/2.0", "experiment/motion-sensors"]
+    branches: [main, "experiment/motion-sensors"]
   pull_request:
   workflow_dispatch:
 
