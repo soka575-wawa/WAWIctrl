@@ -72,12 +72,12 @@ static void test_fast_sweep_cannot_be_mistaken_for_a_click(void) {
     prepare(&layout);
 
     touch(&layout, true, 100, 100, 10, &out);
-    /* Only 3 px of travel, but 300 px/s: velocity alone starts pointer motion. */
-    touch(&layout, true, 103, 100, 20, &out);
-    assert(out.mouseDx == 3 && out.mouseDy == 0);
+    /* Only 2 px of travel, but 400 px/s: velocity alone starts pointer motion. */
+    touch(&layout, true, 102, 100, 15, &out);
+    assert(out.mouseDx == 2 && out.mouseDy == 0);
     assert(!out.mouseLeftClick && !out.mouseLeftHeld);
-    touch(&layout, false, 103, 100, 30, &out);
-    touch(&layout, false, 103, 100, 300, &out);
+    touch(&layout, false, 102, 100, 25, &out);
+    touch(&layout, false, 102, 100, 300, &out);
     assert(!out.mouseLeftClick && !out.mouseRightClick);
 }
 
@@ -153,13 +153,13 @@ static void test_right_click_zone_and_independent_disable(void) {
     prepare(&layout);
     touch(&layout, true, 100, 150, 100, &out);
     touch(&layout, false, 100, 150, 110, &out);
-    touch(&layout, false, 100, 150, 351, &out);
     assert(out.mouseRightClick && !out.mouseLeftClick);
+    touch(&layout, false, 100, 150, 351, &out);
+    assert(!out.mouseRightClick && !out.mouseLeftClick);
 
     layout.controls[TOUCH_CONTROL_TOUCHPAD].mode = 1; /* left click only */
     touch(&layout, true, 100, 150, 500, &out);
     touch(&layout, false, 100, 150, 510, &out);
-    touch(&layout, false, 100, 150, 751, &out);
     assert(!out.mouseRightClick && !out.mouseLeftClick);
     touch(&layout, true, 100, 100, 800, &out);
     touch(&layout, true, 106, 100, 820, &out);
