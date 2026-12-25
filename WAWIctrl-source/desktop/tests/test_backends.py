@@ -138,6 +138,10 @@ class LinuxMouseBackendTests(unittest.TestCase):
                 writes = FakeUInput.instance.writes
                 self.assertIn((ec.EV_REL, ec.REL_X, 5), writes)
                 self.assertIn((ec.EV_KEY, ec.BTN_LEFT, 1), writes)
+                self.assertLess(
+                    writes.index((ec.EV_KEY, ec.BTN_LEFT, 1)),
+                    writes.index((ec.EV_REL, ec.REL_X, 5)),
+                )
                 self.assertNotIn((ec.EV_KEY, ec.BTN_LEFT, 0), writes)
 
                 FakeUInput.instance.writes.clear()
