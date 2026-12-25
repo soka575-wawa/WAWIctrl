@@ -2163,8 +2163,8 @@ static void draw_gamepad_help(void) {
     print_ui_line(48, "%s", UI_TEXT("TOUCHPAD", "TOUCHPAD"));
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
     print_ui_wrapped(48, UI_TEXT(
-        "Mueve el puntero y permite clic izquierdo/derecho. Doble toque y mantén el segundo para arrastrar. Sensibilidad en el receptor (25-400%).",
-        "Moves the pointer and supports left/right clicks. Double-tap and hold the second tap to drag. Sensitivity is set on the receiver (25-400%)."));
+        "Mueve el puntero sin clic al arrastrar. Un toque rapido hace clic izquierdo; doble toque hace doble clic. Para arrastrar: toca, suelta y vuelve a tocar mientras mueves; el clic queda presionado hasta levantar el dedo. Clic derecho en la franja inferior. Sensibilidad en el receptor (25-400%).",
+        "Dragging moves the pointer without clicking. A quick tap clicks; a double tap double-clicks. To drag an item: tap, release, then tap again while moving; the click stays held until you lift your finger. Right-click is in the lower strip. Sensitivity is set on the receiver (25-400%)."));
     draw_battery_indicator(redrawTopBase);
 }
 
