@@ -288,6 +288,7 @@ class FakeExtendedReportContainer:
 class FakeDS4MotionPad(FakeDS4Pad):
     def __init__(self):
         super().__init__()
+        self.report = object()
         self.extended_report = FakeExtendedReportContainer()
     def _sync_extended_report(self):
         self.calls.append(("sync_extended_report",))
@@ -295,8 +296,6 @@ class FakeDS4MotionPad(FakeDS4Pad):
         self.calls.append(("gyroscope", (x_value, y_value, z_value)))
     def accelerometer(self, x_value, y_value, z_value):
         self.calls.append(("accelerometer", (x_value, y_value, z_value)))
-    def update_from_report(self, report):
-        self.calls.append(("update_from_report",))
     def update_from_report(self, report):
         self.calls.append(("update_from_report",))
     def update_from_extended_report(self, report):
@@ -385,6 +384,40 @@ class MotionBackendTests(unittest.TestCase):
                 backend.apply(packet(circle_x=32, circle_y=-16))
                 self.assertIn(("update_from_report",), backend.pad.calls)
                 self.assertFalse(any(call[0] == "update_from_extended_report" for call in backend.pad.calls))
+            finally:
+                backend.close()
+
+
+
+
+    def test_linux_ds4_profile_uses_extended_reports_for_motion(self):
+        from wawictrl_desktop.motion import (
+            MOTION_FLAG_GYRO_ENABLED, MOTION_SENSOR_GYRO,
+            MotionPacket, MotionSample,
+        )
+        button_names = (
+            "DS4_BUTTON_CROSS DS4_BUTTON_CIRCLE DS4_BUTTON_SQUARE DS4_BUTTON_TRIANGLE "
+            "DS4_BUTTON_SHOULDER_LEFT DS4_BUTTON_SHOULDER_RIGHT DS4_BUTTON_OPTIONS "
+            "DS4_BUTTON_SHARE DS4_BUTTON_THUMB_LEFT DS4_BUTTON_THUMB_RIGHT "
+            "DS4_BUTTON_TRIGGER_LEFT DS4_BUTTON_TRIGGER_RIGHT"
+        ).split()
+        buttons = types.SimpleNamespace(**{name: index for index, name in enumerate(button_names)})
+        special = types.SimpleNamespace(DS4_SPECIAL_BUTTON_PS=1)
+        dpad = types.SimpleNamespace(DS4_BUTTON_DPAD_NONE=8)
+        fake = types.SimpleNamespace(
+            DS4_BUTTONS=buttons, DS4_SPECIAL_BUTTONS=special,
+            DS4_DPAD_DIRECTIONS=dpad, VDS4Gamepad=FakeDS4MotionPad,
+        )
+        with patch.dict(sys.modules, {"vgamepad": fake}):
+            backend = LinuxGamepadBackend(gamepad_type="playstation")
+            try:
+                backend.apply_motion(MotionPacket(
+                    sequence=5, flags=MOTION_FLAG_GYRO_ENABLED,
+                    accel_raw_per_g=512, gyro_raw_per_dps_x1000=14375,
+                    samples=(MotionSample(2_000_000, MOTION_SENSOR_GYRO, 14375, 0, -14375),),
+                ))
+                self.assertTrue(any(call[0] == "update_from_extended_report" for call in backend.pad.calls))
+                self.assertIn(("gyroscope", (0, -16384, 16384)), backend.pad.calls)
             finally:
                 backend.close()
 

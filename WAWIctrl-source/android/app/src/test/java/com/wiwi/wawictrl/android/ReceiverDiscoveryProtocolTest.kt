@@ -11,6 +11,7 @@ import java.net.DatagramSocket
 import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Test
 
 class ReceiverDiscoveryProtocolTest {
@@ -94,5 +95,65 @@ class ReceiverDiscoveryProtocolTest {
             receiver.stop()
         }
     }
+
+
+    @Test
+    fun udpReceiverForwardsMotionDatagramsToTheMotionCallback() {
+        val reservation = DatagramSocket(0)
+        val port = reservation.localPort
+        reservation.close()
+
+        val listening = CountDownLatch(1)
+        val motionReceived = CountDownLatch(1)
+        val receivedPacket = AtomicReference<MotionPacket?>()
+        val errors = mutableListOf<String>()
+        val receiver = UdpReceiver(
+            port = port,
+            onListening = { listening.countDown() },
+            onPacket = { _, _ -> throw AssertionError("3DMS was routed as a controller packet") },
+            onInvalidPacket = { _, length -> synchronized(errors) { errors.add("invalid length=$length") } },
+            onStalePacket = { _, sequence -> synchronized(errors) { errors.add("stale sequence=$sequence") } },
+            onError = { error -> synchronized(errors) { errors.add(error) } },
+            onMotionPacket = { _, packet ->
+                receivedPacket.set(packet)
+                motionReceived.countDown()
+            }
+        )
+
+        try {
+            receiver.start()
+            assertTrue("Android UDP receiver did not bind", listening.await(2, TimeUnit.SECONDS))
+
+            val payload = ByteBuffer.allocate(29).order(ByteOrder.BIG_ENDIAN)
+                .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'M'.code.toByte(), 'S'.code.toByte()))
+                .put(1.toByte()) // version
+                .put(1.toByte()) // one sample
+                .putShort(0x1234.toShort())
+                .putShort(MOTION_FLAG_GYRO_ENABLED.toShort())
+                .putShort(512.toShort())
+                .putShort(14375.toShort())
+                .putLong(123456789L)
+                .put(MOTION_SENSOR_GYRO.toByte())
+                .putShort(14375.toShort()).putShort(0).putShort((-14375).toShort())
+                .array()
+
+            DatagramSocket().use { sender ->
+                sender.send(
+                    DatagramPacket(payload, payload.size, InetAddress.getByName("127.0.0.1"), port)
+                )
+            }
+
+            assertTrue("Android UDP receiver did not deliver 3DMS", motionReceived.await(2, TimeUnit.SECONDS))
+            val packet = requireNotNull(receivedPacket.get())
+            assertEquals(0x1234, packet.sequence)
+            assertEquals(MOTION_FLAG_GYRO_ENABLED, packet.flags)
+            assertEquals(1, packet.samples.size)
+            assertEquals(MotionSample(123456789L, MOTION_SENSOR_GYRO, 14375, 0, -14375), packet.samples[0])
+            assertTrue("Android receiver reported an error: $errors", errors.isEmpty())
+        } finally {
+            receiver.stop()
+        }
+    }
+
 
 }
