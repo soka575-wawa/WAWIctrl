@@ -2040,7 +2040,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
     private fun updateMotionSensorInputDevice() {
         val devices = inputManager.inputDeviceIds
+            .asSequence()
             .mapNotNull { InputDevice.getDevice(it) }
+            .toList()
         val device = devices.firstOrNull { it.name == MotionUinputEncoder.DEVICE_NAME }
             ?: devices.firstOrNull {
                 it.vendorId == 0x054c && it.productId == 0x05c4
