@@ -110,7 +110,7 @@ Enviar seis números al PC/teléfono no equivale a registrar un sensor del siste
 El receptor Desktop ya tiene perfiles virtuales DualShock 4 y Xbox 360 a través de ViGEm. El camino inicial más prometedor es DS4: el reporte extendido de DS4 incluye acelerómetro, giroscopio y timestamp, y vgamepad 0.2.0 documenta setters para esos campos.
 
 - El perfil Xbox 360 no ofrece IMU; usar DS4 para este experimento.
-- vgamepad documenta gyro en grados y aceleración en g, con rangos limitados. Convertir y saturar de forma explícita.
+- La API Python documentada por vgamepad recibe los campos de acelerómetro y giroscopio como enteros con signo de 16 bits (-32768 a 32767). No asumir que esos enteros son grados/s o g: hay que convertir desde unidades físicas a la escala del reporte DS4, con calibración y validación contra un mando real/lector DS4.
 - Mantener timestamp y cadencia coherentes; medir qué frecuencia acepta el camino virtual.
 - Verificar primero con un lector que consuma explícitamente los reportes de movimiento DS4. Después probar Steam Input y un juego objetivo por separado.
 - Un dispositivo DS4 visible no significa que cualquier juego ni la API genérica Windows Sensor API vean los sensores.
