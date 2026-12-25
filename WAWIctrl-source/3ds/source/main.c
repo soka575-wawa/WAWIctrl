@@ -28,14 +28,13 @@
 #include "stick_actions.h"
 #include "network_discovery.h"
 #include "motion_capture.h"
+#include "motion_protocol.h"
 
 #define SOC_ALIGN       0x1000
 #define SOC_BUFFER_SIZE 0x100000
 #define PACKET_SIZE     37
-#define MOTION_HEADER_SIZE 14u
-#define MOTION_SAMPLE_SIZE 15u
-#define MOTION_BATCH_MAX 12u
-#define MOTION_PACKET_MAX_SIZE (MOTION_HEADER_SIZE + MOTION_SAMPLE_SIZE * MOTION_BATCH_MAX)
+#define MOTION_BATCH_MAX WAWI_MOTION_BATCH_MAX
+#define MOTION_PACKET_MAX_SIZE WAWI_MOTION_PACKET_MAX_SIZE
 #define ACK_SIZE        8
 #define DISCOVERY_REQUEST_SIZE 14u
 #define DISCOVERY_RESPONSE_SIZE 48u
@@ -1035,42 +1034,29 @@ static bool controller_frame_state_equal(const ControllerFrameState *a, const Co
            a->new3dsCStickY == b->new3dsCStickY;
 }
 
-static void put_u64_be(uint8_t *output, uint64_t value) {
-    for (unsigned int i = 0; i < 8; ++i) {
-        output[i] = (uint8_t)(value >> (56u - 8u * i));
-    }
-}
-
 static size_t build_motion_packet(
     uint8_t packet[MOTION_PACKET_MAX_SIZE],
     uint16_t sequence,
     const WawiMotionSample *samples,
     size_t sampleCount
 ) {
-    if (samples == NULL || sampleCount == 0 || sampleCount > MOTION_BATCH_MAX) return 0;
-
-    packet[0] = '3'; packet[1] = 'D'; packet[2] = 'M'; packet[3] = 'S';
-    packet[4] = 1;
-    packet[5] = (uint8_t)sampleCount;
-    put_u16_be(&packet[6], sequence);
     uint16_t flags = 0;
-    if (wawi_motion_capture_accelerometer_enabled(&motionCapture)) flags |= 1u;
-    if (wawi_motion_capture_gyroscope_enabled(&motionCapture)) flags |= 2u;
-    if (wawi_motion_capture_gyro_calibrated(&motionCapture)) flags |= 4u;
-    put_u16_be(&packet[8], flags);
-    put_u16_be(&packet[10], wawi_motion_capture_accel_raw_per_g());
-    put_u16_be(&packet[12], wawi_motion_capture_gyro_raw_per_dps_x1000(&motionCapture));
-
-    size_t offset = MOTION_HEADER_SIZE;
-    for (size_t i = 0; i < sampleCount; ++i) {
-        put_u64_be(&packet[offset], samples[i].timestamp_us);
-        packet[offset + 8] = samples[i].sensor_type;
-        put_u16_be(&packet[offset + 9], (uint16_t)samples[i].x);
-        put_u16_be(&packet[offset + 11], (uint16_t)samples[i].y);
-        put_u16_be(&packet[offset + 13], (uint16_t)samples[i].z);
-        offset += MOTION_SAMPLE_SIZE;
+    if (wawi_motion_capture_accelerometer_enabled(&motionCapture)) {
+        flags |= WAWI_MOTION_FLAG_ACCEL_ENABLED;
     }
-    return offset;
+    if (wawi_motion_capture_gyroscope_enabled(&motionCapture)) {
+        flags |= WAWI_MOTION_FLAG_GYRO_ENABLED;
+    }
+    if (wawi_motion_capture_gyro_calibrated(&motionCapture)) {
+        flags |= WAWI_MOTION_FLAG_GYRO_CALIBRATED;
+    }
+
+    return wawi_motion_packet_encode(
+        packet, MOTION_PACKET_MAX_SIZE, sequence, flags,
+        wawi_motion_capture_accel_raw_per_g(),
+        wawi_motion_capture_gyro_raw_per_dps_x1000(&motionCapture),
+        samples, sampleCount
+    );
 }
 
 static void build_packet(uint8_t packet[PACKET_SIZE], uint16_t sequence, const ControllerFrameState *state) {
