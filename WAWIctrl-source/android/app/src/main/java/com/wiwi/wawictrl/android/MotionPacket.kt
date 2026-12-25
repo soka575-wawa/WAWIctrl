@@ -55,8 +55,8 @@ internal data class MotionPacket(
             if (version != 1 || count !in 1..MAX_SAMPLES) return null
             if (length != HEADER_SIZE + count * SAMPLE_SIZE) return null
             if (flags and 0xFFF0 != 0 || accelScale == 0 || gyroScale == 0) return null
-            if (flags and MOTION_FLAG_ACCEL_CALIBRATED != 0 && flags and MOTION_FLAG_ACCEL_ENABLED == 0) return null
-            if (flags and MOTION_FLAG_GYRO_CALIBRATED != 0 && flags and MOTION_FLAG_GYRO_ENABLED == 0) return null
+            if ((flags and MOTION_FLAG_ACCEL_CALIBRATED) != 0 && (flags and MOTION_FLAG_ACCEL_ENABLED) == 0) return null
+            if ((flags and MOTION_FLAG_GYRO_CALIBRATED) != 0 && (flags and MOTION_FLAG_GYRO_ENABLED) == 0) return null
 
             val samples = ArrayList<MotionSample>(count)
             repeat(count) {
@@ -66,8 +66,8 @@ internal data class MotionPacket(
                 val y = input.short.toInt()
                 val z = input.short.toInt()
                 when (type) {
-                    MOTION_SENSOR_ACCEL -> if (flags and MOTION_FLAG_ACCEL_ENABLED == 0 || flags and MOTION_FLAG_ACCEL_CALIBRATED == 0) return null
-                    MOTION_SENSOR_GYRO -> if (flags and MOTION_FLAG_GYRO_ENABLED == 0 || flags and MOTION_FLAG_GYRO_CALIBRATED == 0) return null
+                    MOTION_SENSOR_ACCEL -> if ((flags and MOTION_FLAG_ACCEL_ENABLED) == 0 || (flags and MOTION_FLAG_ACCEL_CALIBRATED) == 0) return null
+                    MOTION_SENSOR_GYRO -> if ((flags and MOTION_FLAG_GYRO_ENABLED) == 0 || (flags and MOTION_FLAG_GYRO_CALIBRATED) == 0) return null
                     else -> return null
                 }
                 samples += MotionSample(timestamp, type, x, y, z)
