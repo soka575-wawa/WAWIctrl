@@ -107,6 +107,7 @@ internal object MotionSensorBroadcaster {
     private var lastLogAtMs = 0L
 
     fun publish(context: Context, packet: MotionPacket) {
+        ControllerDiagnostics.recordMotionPacket(packet)
         val count = packet.samples.size
         val timestamps = LongArray(count) { packet.samples[it].timestampUs }
         val types = IntArray(count) { packet.samples[it].sensorType }
@@ -125,7 +126,17 @@ internal object MotionSensorBroadcaster {
             putExtra(MotionSensorContract.EXTRA_Y, y)
             putExtra(MotionSensorContract.EXTRA_Z, z)
         }
-        context.sendBroadcast(intent)
+        try {
+            context.sendBroadcast(intent)
+            // sendBroadcast returning means Android accepted the call; it does not
+            // prove that a third-party application had a matching receiver.
+            ControllerDiagnostics.recordMotionBroadcast(success = true)
+        } catch (error: Exception) {
+            ControllerDiagnostics.recordMotionBroadcast(success = false)
+            ControllerDiagnostics.recordEvent(
+                "IMU app broadcast failed: ${error.javaClass.simpleName}: ${error.message}"
+            )
+        }
 
         synchronized(this) {
             packetsSinceLog++
