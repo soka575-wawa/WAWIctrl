@@ -14,8 +14,17 @@
 #define GYRO_RAW_PER_DPS_FALLBACK 14.375f
 
 static uint64_t read_index0_tick(volatile u32 *shared, unsigned int word_offset) {
-    volatile uint64_t *tick = (volatile uint64_t *)&shared[word_offset];
-    return *tick;
+    /* A 64-bit shared-memory tick may be updated while ARM11 reads it.
+     * Verify the high word stayed stable around the low-word read. */
+    uint32_t high_before;
+    uint32_t high_after;
+    uint32_t low;
+    do {
+        high_before = shared[word_offset + 1u];
+        low = shared[word_offset];
+        high_after = shared[word_offset + 1u];
+    } while (high_before != high_after);
+    return ((uint64_t)high_after << 32) | low;
 }
 
 static uint64_t ticks_to_microseconds(uint64_t ticks) {
@@ -143,7 +152,7 @@ static void drain_accelerometer_ring(WawiMotionCapture *capture) {
     for (uint32_t i = 0; i < updates; ++i) {
         const uint32_t index = (first_index + i) & (ACCEL_RING_SIZE - 1u);
         const accelVector value = {
-            entries[index].dx, entries[index].dy, entries[index].dz
+            entries[index].x, entries[index].y, entries[index].z
         };
         const uint64_t tick = estimate_sample_tick(
             index0_tick, index, current_index, ACCEL_RING_SIZE,
@@ -207,7 +216,7 @@ static void drain_gyroscope_ring(WawiMotionCapture *capture) {
                         capture->gyro_bias_sum[axis] / GYRO_CALIBRATION_SAMPLES
                     );
                 }
-                capture->gyro_calibrated = true;
+                __atomic_store_n(&capture->gyro_calibrated, true, __ATOMIC_RELEASE);
             }
             continue;
         }
@@ -292,8 +301,13 @@ void wawi_motion_capture_stop(WawiMotionCapture *capture) {
 
     if (capture->worker_started && capture->worker != NULL) {
         __atomic_store_n(&capture->stop_requested, true, __ATOMIC_RELEASE);
-        (void)threadJoin(capture->worker, 100000000ULL);
-        threadFree(capture->worker);
+            Result joinResult = threadJoin(capture->worker, 100000000ULL);
+        if (R_FAILED(joinResult)) {
+            /* The worker normally wakes within SENSOR_WAIT_NS; retry once before
+             * freeing its handle so no thread can outlive this capture object. */
+            joinResult = threadJoin(capture->worker, 100000000ULL);
+        }
+        if (R_SUCCEEDED(joinResult)) threadFree(capture->worker);
         capture->worker = NULL;
         capture->worker_started = false;
     }
@@ -326,7 +340,7 @@ size_t wawi_motion_capture_drain(
 }
 
 bool wawi_motion_capture_gyro_calibrated(const WawiMotionCapture *capture) {
-    return capture != NULL && capture->gyro_calibrated;
+    return capture != NULL && __atomic_load_n(&capture->gyro_calibrated, __ATOMIC_ACQUIRE);
 }
 
 bool wawi_motion_capture_accelerometer_enabled(const WawiMotionCapture *capture) {

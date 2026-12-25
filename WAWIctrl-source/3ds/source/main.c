@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <malloc.h>
 #include <math.h>
+#include <limits.h>
 #include <netinet/in.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -4573,7 +4574,8 @@ int main(int argc, char **argv) {
                      UI_TEXT("Calibrando IMU: manten la 3DS quieta.",
                              "Calibrating IMU: keep the 3DS still."));
         } else if (wawi_motion_capture_gyro_calibrated(&motionCapture) &&
-                   strstr(statusMessage, "Calibrando") != NULL) {
+                   strcmp(statusMessage, UI_TEXT("Calibrando IMU: manten la 3DS quieta.",
+                                                "Calibrating IMU: keep the 3DS still.")) == 0) {
             statusMessage[0] = '\0';
         }
 
