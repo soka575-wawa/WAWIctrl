@@ -12,11 +12,6 @@
 #define SENSOR_WAIT_NS 5000000LL
 #define ACCEL_NOMINAL_HZ 104ULL
 #define GYRO_NOMINAL_HZ 101ULL
-#define ACCEL_CALIBRATION_SAMPLES 100u
-#define ACCEL_CALIBRATION_MIN_RAW 32.0
-#define ACCEL_CALIBRATION_MAX_RAW 16000.0
-#define ACCEL_CALIBRATION_MAX_COEFFICIENT_OF_VARIATION 0.10
-#define ACCEL_RAW_PER_G_FALLBACK 512u
 #define GYRO_CALIBRATION_SAMPLES 64u
 #define GYRO_RAW_PER_DPS_FALLBACK 14.375f
 
@@ -178,60 +173,6 @@ static void enqueue_sample(
     __atomic_store_n(&capture->queue_head, head + 1u, __ATOMIC_RELEASE);
 }
 
-static bool calibrate_accelerometer_sample(
-    WawiMotionCapture *capture,
-    int16_t x,
-    int16_t y,
-    int16_t z
-) {
-    const double dx = (double)x;
-    const double dy = (double)y;
-    const double dz = (double)z;
-    const double magnitude = sqrt(dx * dx + dy * dy + dz * dz);
-
-    if (!isfinite(magnitude) ||
-        magnitude < ACCEL_CALIBRATION_MIN_RAW ||
-        magnitude > ACCEL_CALIBRATION_MAX_RAW) {
-        capture->accel_magnitude_sum = 0.0;
-        capture->accel_magnitude_squared_sum = 0.0;
-        capture->accel_calibration_samples = 0;
-        return false;
-    }
-
-    capture->accel_magnitude_sum += magnitude;
-    capture->accel_magnitude_squared_sum += magnitude * magnitude;
-    capture->accel_calibration_samples++;
-    if (capture->accel_calibration_samples < ACCEL_CALIBRATION_SAMPLES) {
-        return false;
-    }
-
-    const double count = (double)capture->accel_calibration_samples;
-    const double mean = capture->accel_magnitude_sum / count;
-    double variance = capture->accel_magnitude_squared_sum / count - mean * mean;
-    if (variance < 0.0) variance = 0.0;
-    const double standard_deviation = sqrt(variance);
-    const double coefficient_of_variation =
-        mean > 0.0 ? standard_deviation / mean : 1.0;
-
-    capture->accel_magnitude_sum = 0.0;
-    capture->accel_magnitude_squared_sum = 0.0;
-    capture->accel_calibration_samples = 0;
-
-    if (!isfinite(mean) || !isfinite(coefficient_of_variation) ||
-        mean < ACCEL_CALIBRATION_MIN_RAW ||
-        mean > ACCEL_CALIBRATION_MAX_RAW ||
-        coefficient_of_variation > ACCEL_CALIBRATION_MAX_COEFFICIENT_OF_VARIATION) {
-        return false;
-    }
-
-    const long raw_per_g = lround(mean);
-    if (raw_per_g <= 0 || raw_per_g > UINT16_MAX) return false;
-
-    __atomic_store_n(&capture->accel_raw_per_g, (uint16_t)raw_per_g, __ATOMIC_RELAXED);
-    __atomic_store_n(&capture->accel_calibrated, true, __ATOMIC_RELEASE);
-    return true;
-}
-
 static void drain_accelerometer_ring(WawiMotionCapture *capture) {
     if (!capture->accelerometer_enabled || hidSharedMem == NULL) return;
 
@@ -280,12 +221,12 @@ static void drain_accelerometer_ring(WawiMotionCapture *capture) {
             index0_tick, index, current_index, ACCEL_RING_SIZE,
             capture->accel_sample_period_ticks
         );
-        if (!__atomic_load_n(&capture->accel_calibrated, __ATOMIC_ACQUIRE)) {
+        if (!wawi_accel_calibration_is_ready(&capture->accel_calibration)) {
             /* Estimate raw counts per g from the norm of the first 100
              * stationary samples. This avoids assuming one scale across all
              * 3DS hardware revisions. Do not forward samples until calibrated. */
-            (void)calibrate_accelerometer_sample(
-                capture, value.x, value.y, value.z
+            (void)wawi_accel_calibration_add_sample(
+                &capture->accel_calibration, value.x, value.y, value.z
             );
             continue;
         }
@@ -390,9 +331,7 @@ static void motion_capture_worker(void *argument) {
 bool wawi_motion_capture_start(WawiMotionCapture *capture) {
     if (capture == NULL) return false;
     memset(capture, 0, sizeof(*capture));
-    __atomic_store_n(
-        &capture->accel_raw_per_g, ACCEL_RAW_PER_G_FALLBACK, __ATOMIC_RELAXED
-    );
+    wawi_accel_calibration_init(&capture->accel_calibration, 512u);
 
     if (hidSharedMem == NULL) return false;
 
@@ -540,15 +479,13 @@ uint32_t wawi_motion_capture_overruns(const WawiMotionCapture *capture) {
 
 bool wawi_motion_capture_accel_calibrated(const WawiMotionCapture *capture) {
     return capture != NULL &&
-        __atomic_load_n(&capture->accel_calibrated, __ATOMIC_ACQUIRE);
+        wawi_accel_calibration_is_ready(&capture->accel_calibration);
 }
 
 uint16_t wawi_motion_capture_accel_raw_per_g(const WawiMotionCapture *capture) {
-    if (capture == NULL) return ACCEL_RAW_PER_G_FALLBACK;
-    const uint16_t scale = __atomic_load_n(
-        &capture->accel_raw_per_g, __ATOMIC_RELAXED
-    );
-    return scale > 0 ? scale : ACCEL_RAW_PER_G_FALLBACK;
+    return capture == NULL
+        ? 512u
+        : wawi_accel_calibration_raw_per_g(&capture->accel_calibration);
 }
 
 uint16_t wawi_motion_capture_gyro_raw_per_dps_x1000(const WawiMotionCapture *capture) {
