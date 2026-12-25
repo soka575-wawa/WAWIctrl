@@ -16,6 +16,7 @@ MOTION_MAX_SAMPLES = 12
 MOTION_FLAG_ACCEL_ENABLED = 1 << 0
 MOTION_FLAG_GYRO_ENABLED = 1 << 1
 MOTION_FLAG_GYRO_CALIBRATED = 1 << 2
+MOTION_FLAG_ACCEL_CALIBRATED = 1 << 3
 
 MOTION_SENSOR_ACCEL = 1
 MOTION_SENSOR_GYRO = 2
@@ -43,6 +44,10 @@ class MotionPacket:
         return bool(self.flags & MOTION_FLAG_GYRO_CALIBRATED)
 
     @property
+    def accelerometer_calibrated(self) -> bool:
+        return bool(self.flags & MOTION_FLAG_ACCEL_CALIBRATED)
+
+    @property
     def accelerometer_enabled(self) -> bool:
         return bool(self.flags & MOTION_FLAG_ACCEL_ENABLED)
 
@@ -67,7 +72,11 @@ def decode_motion_packet(data: bytes | bytearray | memoryview) -> MotionPacket |
         return None
     if len(view) != MOTION_HEADER_SIZE + count * MOTION_SAMPLE_SIZE:
         return None
-    if flags & ~0x0007 or accel_scale == 0 or gyro_scale == 0:
+    if flags & ~0x000F or accel_scale == 0 or gyro_scale == 0:
+        return None
+    if flags & MOTION_FLAG_ACCEL_CALIBRATED and not flags & MOTION_FLAG_ACCEL_ENABLED:
+        return None
+    if flags & MOTION_FLAG_GYRO_CALIBRATED and not flags & MOTION_FLAG_GYRO_ENABLED:
         return None
 
     samples: list[MotionSample] = []
@@ -78,10 +87,10 @@ def decode_motion_packet(data: bytes | bytearray | memoryview) -> MotionPacket |
         except struct.error:
             return None
         if sensor_type == MOTION_SENSOR_ACCEL:
-            if not flags & MOTION_FLAG_ACCEL_ENABLED:
+            if not flags & MOTION_FLAG_ACCEL_ENABLED or not flags & MOTION_FLAG_ACCEL_CALIBRATED:
                 return None
         elif sensor_type == MOTION_SENSOR_GYRO:
-            if not flags & MOTION_FLAG_GYRO_ENABLED:
+            if not flags & MOTION_FLAG_GYRO_ENABLED or not flags & MOTION_FLAG_GYRO_CALIBRATED:
                 return None
         else:
             return None
@@ -102,13 +111,21 @@ def encode_motion_packet(packet: MotionPacket) -> bytes:
     count = len(packet.samples)
     if not 1 <= count <= MOTION_MAX_SAMPLES:
         raise ValueError("3DMS packet must contain 1..12 samples")
-    if packet.flags & ~0x0007 or packet.accel_raw_per_g <= 0 or packet.gyro_raw_per_dps_x1000 <= 0:
+    if packet.flags & ~0x000F or packet.accel_raw_per_g <= 0 or packet.gyro_raw_per_dps_x1000 <= 0:
         raise ValueError("Invalid 3DMS header flags or scale")
+    if packet.accelerometer_calibrated and not packet.accelerometer_enabled:
+        raise ValueError("Accelerometer cannot be calibrated when disabled")
+    if packet.gyro_calibrated and not packet.gyroscope_enabled:
+        raise ValueError("Gyroscope cannot be calibrated when disabled")
     output = bytearray(MOTION_HEADER.pack(
         MOTION_MAGIC, MOTION_VERSION, count, packet.sequence & 0xFFFF,
         packet.flags, packet.accel_raw_per_g, packet.gyro_raw_per_dps_x1000,
     ))
     for sample in packet.samples:
+        if sample.sensor_type == MOTION_SENSOR_ACCEL and not packet.accelerometer_calibrated:
+            raise ValueError("Accelerometer samples require a calibrated scale")
+        if sample.sensor_type == MOTION_SENSOR_GYRO and not packet.gyro_calibrated:
+            raise ValueError("Gyroscope samples require zero-rate calibration")
         if sample.sensor_type not in (MOTION_SENSOR_ACCEL, MOTION_SENSOR_GYRO):
             raise ValueError("Unknown 3DMS sample type")
         output.extend(MOTION_SAMPLE.pack(
