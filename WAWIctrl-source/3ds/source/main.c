@@ -86,6 +86,7 @@ enum ControllerButton {
 static u32 *socBuffer = NULL;
 static int udpSocket = -1;
 static bool socReady = false;
+static bool hidReady = false;
 static WawiMotionCapture motionCapture;
 static bool lcdReady = false;
 static bool cfguReady = false;
@@ -1262,6 +1263,10 @@ static const char *stick_action_target_label(uint8_t target) {
 static void cleanup(void) {
     /* Stop the sensor worker before HID/SOC resources are released. */
     wawi_motion_capture_stop(&motionCapture);
+    if (hidReady) {
+        hidExit();
+        hidReady = false;
+    }
     /* Restaurar siempre las dos pantallas al cerrar el homebrew. */
     if (lcdReady) {
         (void)GSPLCD_PowerOnAllBacklights();
@@ -3921,6 +3926,20 @@ int main(int argc, char **argv) {
     (void)argv;
 
     gfxInitDefault();
+    /*
+     * HID must be explicitly initialized before hidScanInput(), New 3DS IRRST
+     * controls, and the sensor shared-memory capture worker can be used.
+     */
+    Result hidResult = hidInit();
+    if (R_FAILED(hidResult)) {
+        consoleInit(GFX_TOP, NULL);
+        printf("%s\n", UI_TEXT("No se pudo iniciar el servicio HID.", "Could not initialize the HID service."));
+        gfxFlushBuffers();
+        gfxSwapBuffers();
+        gfxExit();
+        return 1;
+    }
+    hidReady = true;
     /*
      * Evitamos la transicion interna JumpToHome de libctru, que en esta CIA
      * deja bloqueada la consola. HOME se convierte en una salida ordenada:
