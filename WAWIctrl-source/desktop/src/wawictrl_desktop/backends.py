@@ -109,6 +109,7 @@ class WindowsGamepadBackend:
         self._guide_pressed = False
         self._closed = False
         self._motion_clock_offset_us: int | None = None
+        self._last_motion_sensor_timestamp_us: int | None = None
         self._last_motion_report_time_us: int | None = None
         self.pad.reset()
         self.pad.update()
@@ -202,9 +203,20 @@ class WindowsGamepadBackend:
 
         now_us = int(time.monotonic() * 1_000_000)
         if sensor_timestamp_us is not None:
-            if self._motion_clock_offset_us is None:
-                self._motion_clock_offset_us = now_us - int(sensor_timestamp_us)
-            report_time_us = int(sensor_timestamp_us) + self._motion_clock_offset_us
+            sensor_timestamp_us = int(sensor_timestamp_us)
+            if (
+                self._last_motion_sensor_timestamp_us is not None
+                and sensor_timestamp_us < self._last_motion_sensor_timestamp_us
+            ):
+                # The 3DS system tick restarts at zero after a console reboot.
+                # Re-anchor to host monotonic time so DS4 reports do not crawl
+                # forward one microsecond at a time using the previous offset.
+                self._motion_clock_offset_us = now_us - sensor_timestamp_us
+                self._last_motion_report_time_us = None
+            elif self._motion_clock_offset_us is None:
+                self._motion_clock_offset_us = now_us - sensor_timestamp_us
+            self._last_motion_sensor_timestamp_us = sensor_timestamp_us
+            report_time_us = sensor_timestamp_us + self._motion_clock_offset_us
         elif self._motion_clock_offset_us is not None:
             report_time_us = now_us - self._motion_clock_offset_us
         else:
