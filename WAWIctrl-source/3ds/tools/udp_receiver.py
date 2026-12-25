@@ -372,7 +372,7 @@ class ReceiverDiagnostics:
                 f"New 3DS C-stick: {packet.new3ds_cstick_x},{packet.new3ds_cstick_y}",
                 f"New 3DS ZL/ZR: {packet.new3ds_zl_pressed}/{packet.new3ds_zr_pressed}",
                 f"Touch: {packet.touch_active} ({touch})",
-                f"Touchpad: contact={packet.touchpad_contact}, mouse_delta={packet.mouse_dx},{packet.mouse_dy}, clicks={packet.mouse_left_click}/{packet.mouse_right_click}",
+                f"Touchpad: contact={packet.touchpad_contact}, mouse_delta={packet.mouse_dx},{packet.mouse_dy}, clicks={packet.mouse_left_click}/{packet.mouse_right_click}, held={packet.mouse_left_held}/{packet.mouse_right_held}",
             ]
 
         rows = [
