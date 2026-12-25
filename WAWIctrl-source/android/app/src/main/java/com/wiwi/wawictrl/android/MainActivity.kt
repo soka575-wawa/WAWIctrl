@@ -374,10 +374,11 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private val inputUiRefreshGate = ControllerPacketUiRefreshGate()
     private var lastSentHidReport: ByteArray? = null
     private var lastSentMouseReport: ByteArray? = null
+    @Volatile private var heldMouseButtons = 0
     @Volatile private var lastMouseButtons = 0
     private val mouseReleaseTask = Runnable {
-        lastMouseButtons = 0
-        if (hidActive) sendHidReport(byteArrayOf(0, 0, 0), deduplicate = false)
+        lastMouseButtons = heldMouseButtons
+        if (hidActive) sendHidReport(byteArrayOf(heldMouseButtons.toByte(), 0, 0), deduplicate = false)
     }
     @Volatile private var packetCount = 0L
     private var invalidCount = 0L
@@ -1575,6 +1576,11 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private fun sendTouchpadMouse(packet: ControllerPacket) {
         if (!hidActive) return
 
+        val previousHeldButtons = heldMouseButtons
+        val heldButtons = (if (packet.mouseLeftHeld) 1 else 0) or
+            (if (packet.mouseRightHeld) 2 else 0)
+        heldMouseButtons = heldButtons
+
         val scaled = touchpadMotionScaler.scale(
             packet.mouseDx,
             packet.mouseDy,
@@ -1583,27 +1589,35 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         var dx = scaled.first
         var dy = scaled.second
         val moved = dx != 0 || dy != 0
+        if (moved) {
+            // Motion reports carry the held-button mask so the OS keeps dragging.
+            mainHandler.removeCallbacks(mouseReleaseTask)
+            lastMouseButtons = heldButtons
+        }
         while (dx != 0 || dy != 0) {
             val stepX = dx.coerceIn(-127, 127)
             val stepY = dy.coerceIn(-127, 127)
-            sendHidReport(byteArrayOf(0, stepX.toByte(), stepY.toByte()), deduplicate = false)
+            sendHidReport(byteArrayOf(heldButtons.toByte(), stepX.toByte(), stepY.toByte()), deduplicate = false)
             dx -= stepX
             dy -= stepY
         }
-        if (moved) {
-            lastMouseButtons = 0
+
+        if (!moved && heldButtons != previousHeldButtons) {
+            // Press/release reaches HID immediately even when the finger is stationary.
             mainHandler.removeCallbacks(mouseReleaseTask)
+            lastMouseButtons = heldButtons
+            sendHidReport(byteArrayOf(heldButtons.toByte(), 0, 0), deduplicate = false)
         }
 
-        val buttons = (if (packet.mouseLeftClick) 1 else 0) or
+        val clickPulse = (if (packet.mouseLeftClick) 1 else 0) or
             (if (packet.mouseRightClick) 2 else 0)
-        if (buttons != 0) {
+        if (clickPulse != 0) {
             mainHandler.removeCallbacks(mouseReleaseTask)
-            if (lastMouseButtons != 0) {
-                sendHidReport(byteArrayOf(0, 0, 0), deduplicate = false)
+            val pulseButtons = heldButtons or clickPulse
+            if (lastMouseButtons != pulseButtons || moved) {
+                sendHidReport(byteArrayOf(pulseButtons.toByte(), 0, 0), deduplicate = false)
             }
-            lastMouseButtons = buttons
-            sendHidReport(byteArrayOf(buttons.toByte(), 0, 0), deduplicate = false)
+            lastMouseButtons = pulseButtons
             mainHandler.postDelayed(mouseReleaseTask, 45L)
         }
     }
@@ -2222,6 +2236,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         // This can be called by UdpReceiver's worker thread: clear only thread-safe state here.
         VirtualControlsState.reset()
         mainHandler.removeCallbacks(mouseReleaseTask)
+        heldMouseButtons = 0
         lastMouseButtons = 0
         if (controlMode == ControlMode.GAMEPAD) {
             sendHidReport(HidReportEncoder.neutral())
