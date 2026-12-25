@@ -305,7 +305,7 @@ class FakeDS4MotionPad(FakeDS4Pad):
 class MotionBackendTests(unittest.TestCase):
     def test_ds4_motion_is_scaled_and_axes_are_reordered(self):
         from wawictrl_desktop.motion import (
-            MOTION_FLAG_ACCEL_ENABLED, MOTION_FLAG_GYRO_ENABLED,
+            MOTION_FLAG_ACCEL_ENABLED, MOTION_FLAG_ACCEL_CALIBRATED, MOTION_FLAG_GYRO_ENABLED,
             MOTION_FLAG_GYRO_CALIBRATED, MOTION_SENSOR_ACCEL,
             MOTION_SENSOR_GYRO, MotionPacket, MotionSample,
         )
@@ -324,7 +324,7 @@ class MotionBackendTests(unittest.TestCase):
         )
         packet_value = MotionPacket(
             sequence=4,
-            flags=MOTION_FLAG_ACCEL_ENABLED | MOTION_FLAG_GYRO_ENABLED | MOTION_FLAG_GYRO_CALIBRATED,
+            flags=MOTION_FLAG_ACCEL_ENABLED | MOTION_FLAG_ACCEL_CALIBRATED | MOTION_FLAG_GYRO_ENABLED | MOTION_FLAG_GYRO_CALIBRATED,
             accel_raw_per_g=512,
             gyro_raw_per_dps_x1000=14375,
             samples=(
@@ -358,7 +358,7 @@ class MotionBackendTests(unittest.TestCase):
 
     def test_sensor_timestamp_reset_after_3ds_reboot_reanchors_ds4_clock(self):
         from wawictrl_desktop.motion import (
-            MOTION_FLAG_GYRO_ENABLED, MOTION_SENSOR_GYRO,
+            MOTION_FLAG_GYRO_ENABLED, MOTION_FLAG_GYRO_CALIBRATED, MOTION_SENSOR_GYRO,
             MotionPacket, MotionSample,
         )
         button_names = (
@@ -383,7 +383,7 @@ class MotionBackendTests(unittest.TestCase):
             try:
                 def motion(timestamp):
                     return MotionPacket(
-                        sequence=1, flags=MOTION_FLAG_GYRO_ENABLED,
+                        sequence=1, flags=MOTION_FLAG_GYRO_ENABLED | MOTION_FLAG_GYRO_CALIBRATED,
                         accel_raw_per_g=512, gyro_raw_per_dps_x1000=14375,
                         samples=(MotionSample(
                             timestamp, MOTION_SENSOR_GYRO, 14375, 0, 0
