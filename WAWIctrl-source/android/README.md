@@ -137,7 +137,7 @@ Convert physical units using the packet scales:
 - Accelerometer in g: raw axis / \`accel_raw_per_g\`.
 - Gyroscope in degrees/second: raw axis * 1000 / \`gyro_raw_per_dps_x1000\`.
 
-The first 64 gyroscope samples are used to estimate zero-rate bias while the console is held still; those calibration samples are not forwarded. The accelerometer values remain raw and include gravity.
+The first 64 gyroscope samples estimate zero-rate bias while the console is held still; those samples are not forwarded. The accelerometer scale is estimated from the magnitude of the first 100 stable gravity samples, so WAWIctrl does not assume one raw-counts-per-g value across every 3DS revision. Keep the console still during startup calibration. Accelerometer samples are withheld until that scale passes the stability check; afterward the samples remain raw and include gravity, and the packet carries the measured `accel_raw_per_g` scale. The `flags` extra includes bit 3 when accelerometer scale calibration is ready and bit 2 when gyro bias calibration is ready.
 
 **Android limitation:** this public app-to-app API is not a system \`SensorManager\` virtual sensor. Normal third-party applications cannot assume the privileged \`CREATE_VIRTUAL_DEVICE\` permission required by Android's VirtualDeviceManager sensor API. Games that want to use this stream must explicitly integrate the broadcast contract (or run in a system image where privileged sensor injection is available).
 
@@ -159,6 +159,9 @@ private const val WAWI_MOTION_ACTION =
     "com.wiwi.wawictrl.android.ACTION_MOTION_SAMPLE"
 private const val WAWI_SENSOR_ACCELEROMETER = 1
 private const val WAWI_SENSOR_GYROSCOPE = 2
+private const val WAWI_EXTRA_FLAGS = "flags"
+private const val WAWI_FLAG_ACCELEROMETER_CALIBRATED = 8
+private const val WAWI_FLAG_GYROSCOPE_CALIBRATED = 4
 private const val WAWI_EXTRA_TIMESTAMPS_US = "timestamps_us"
 private const val WAWI_EXTRA_SENSOR_TYPES = "sensor_types"
 private const val WAWI_EXTRA_X = "x"
@@ -172,6 +175,7 @@ class GameActivity : Activity() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != WAWI_MOTION_ACTION) return
 
+            val flags = intent.getIntExtra(WAWI_EXTRA_FLAGS, 0)
             val timestamps = intent.getLongArrayExtra(WAWI_EXTRA_TIMESTAMPS_US) ?: return
             val types = intent.getIntArrayExtra(WAWI_EXTRA_SENSOR_TYPES) ?: return
             val x = intent.getIntArrayExtra(WAWI_EXTRA_X) ?: return
@@ -189,12 +193,14 @@ class GameActivity : Activity() {
             for (i in timestamps.indices) {
                 when (types[i]) {
                     WAWI_SENSOR_ACCELEROMETER -> {
+                        if (flags and WAWI_FLAG_ACCELEROMETER_CALIBRATED == 0) continue
                         val axG = x[i].toFloat() / accelScale
                         val ayG = y[i].toFloat() / accelScale
                         val azG = z[i].toFloat() / accelScale
                         onWawiAccelerometer(axG, ayG, azG, timestamps[i])
                     }
                     WAWI_SENSOR_GYROSCOPE -> {
+                        if (flags and WAWI_FLAG_GYROSCOPE_CALIBRATED == 0) continue
                         val scale = 1000f / gyroScaleX1000
                         val gxDps = x[i] * scale
                         val gyDps = y[i] * scale
