@@ -4018,7 +4018,7 @@ int main(int argc, char **argv) {
         log_network_event(
             "Sensores de movimiento HID activados",
             0,
-            "accelerometer/gyroscope capture worker started; keep the console still during gyro calibration"
+            "accelerometer/gyroscope capture worker started; keep the console still during accel scale and gyro bias calibration"
         );
         if (lcdReady && motionCapture.gyroscope_enabled) {
             snprintf(statusMessage, sizeof(statusMessage),
