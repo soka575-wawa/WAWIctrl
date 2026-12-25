@@ -1,7 +1,7 @@
 import unittest
 
 from wawictrl_desktop.motion import (
-    MOTION_FLAG_ACCEL_ENABLED, MOTION_FLAG_GYRO_ENABLED, MOTION_FLAG_GYRO_CALIBRATED,
+    MOTION_FLAG_ACCEL_ENABLED, MOTION_FLAG_ACCEL_CALIBRATED, MOTION_FLAG_GYRO_ENABLED, MOTION_FLAG_GYRO_CALIBRATED,
     MOTION_SENSOR_ACCEL, MOTION_SENSOR_GYRO, MotionPacket, MotionSample,
     decode_motion_packet, encode_motion_packet,
 )
@@ -71,7 +71,7 @@ class ProtocolTests(unittest.TestCase):
     def test_decodes_3dms_batch_and_preserves_sample_timestamps(self):
         packet = MotionPacket(
             sequence=0x1234,
-            flags=MOTION_FLAG_ACCEL_ENABLED | MOTION_FLAG_GYRO_ENABLED | MOTION_FLAG_GYRO_CALIBRATED,
+            flags=MOTION_FLAG_ACCEL_ENABLED | MOTION_FLAG_ACCEL_CALIBRATED | MOTION_FLAG_GYRO_ENABLED | MOTION_FLAG_GYRO_CALIBRATED,
             accel_raw_per_g=512,
             gyro_raw_per_dps_x1000=14375,
             samples=(
@@ -87,7 +87,7 @@ class ProtocolTests(unittest.TestCase):
     def test_rejects_malformed_3dms_packets(self):
         packet = MotionPacket(
             sequence=1,
-            flags=MOTION_FLAG_ACCEL_ENABLED,
+            flags=MOTION_FLAG_ACCEL_ENABLED | MOTION_FLAG_ACCEL_CALIBRATED,
             accel_raw_per_g=512,
             gyro_raw_per_dps_x1000=14375,
             samples=(MotionSample(1, MOTION_SENSOR_ACCEL, 1, 2, 3),),
@@ -100,8 +100,18 @@ class ProtocolTests(unittest.TestCase):
         bad_type[22] = 9
         self.assertIsNone(decode_motion_packet(bad_type))
         bad_flags = bytearray(encoded)
-        bad_flags[9] = 0x80
+        bad_flags[9] = 0x10
         self.assertIsNone(decode_motion_packet(bad_flags))
+        uncalibrated_accel = MotionPacket(
+            sequence=2,
+            flags=MOTION_FLAG_ACCEL_ENABLED,
+            accel_raw_per_g=512,
+            gyro_raw_per_dps_x1000=14375,
+            samples=(MotionSample(2, MOTION_SENSOR_ACCEL, 512, 0, 0),),
+        )
+        with self.assertRaises(ValueError):
+            encode_motion_packet(uncalibrated_accel)
+
 
     def test_decodes_v1_and_keeps_new_controls_neutral(self):
         packet = decode_packet(make_v1(sequence=19, buttons=(1 << 0) | (1 << 11), x=-120, y=90))
