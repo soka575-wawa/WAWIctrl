@@ -61,8 +61,6 @@ class DecodedPacket(NamedTuple):
     new3ds_zr_pressed: bool = False
     mouse_left_held: bool = False
     mouse_right_held: bool = False
-    mouse_left_held: bool = False
-    mouse_right_held: bool = False
 
 
 def encode_ack(sequence: int) -> bytes:
@@ -150,9 +148,7 @@ def decode(data: bytes) -> DecodedPacket | None:
         new3ds_inputs_enabled = False
         physical_enabled = touchscreen_enabled = True
         touchpad_contact = mouse_left_click = mouse_right_click = False
-    mouse_left_held = mouse_right_held = False
         mouse_left_held = mouse_right_held = False
-    mouse_left_held = mouse_right_held = False
         mouse_dx = mouse_dy = 0
 
     pressed = [name for bit, name in BUTTONS if buttons & (1 << bit)]
