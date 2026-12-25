@@ -17,7 +17,8 @@
 #define WAWI_MOTION_FLAG_ACCEL_ENABLED (1u << 0)
 #define WAWI_MOTION_FLAG_GYRO_ENABLED (1u << 1)
 #define WAWI_MOTION_FLAG_GYRO_CALIBRATED (1u << 2)
-#define WAWI_MOTION_FLAGS_MASK 0x0007u
+#define WAWI_MOTION_FLAG_ACCEL_CALIBRATED (1u << 3)
+#define WAWI_MOTION_FLAGS_MASK 0x000Fu
 
 typedef struct {
     uint64_t timestamp_us;
