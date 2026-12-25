@@ -65,10 +65,7 @@ typedef struct {
     uint64_t touchpadLastSampleMs;
     uint8_t touchpadPendingClick;
     uint8_t touchpadPendingRight;
-    uint8_t touchpadDoubleClickRemaining;
-    uint8_t touchpadDoubleClickRight;
     uint64_t touchpadPendingClickDeadlineMs;
-    uint64_t touchpadNextClickPulseMs;
 } TouchLayout;
 
 typedef struct {

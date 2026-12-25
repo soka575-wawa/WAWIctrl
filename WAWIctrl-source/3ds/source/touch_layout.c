@@ -120,7 +120,6 @@ void touch_layout_init_defaults(TouchLayout *layout) {
     layout->touchpadDragCandidate = 0;
     layout->touchpadDragButton = 0;
     layout->touchpadPendingClick = 0;
-    layout->touchpadDoubleClickRemaining = 0;
 }
 
 static bool read_control(
@@ -158,7 +157,6 @@ static bool read_control(
 static void copy_template_to_controls(TouchLayout *layout, unsigned int slot) {
     memcpy(layout->controls, layout->templates[slot], sizeof(layout->controls));
     layout->activeTemplate = (uint8_t)slot;
-    layout->holdMask = 0;
     layout->holdMask = 0;
     touch_layout_cancel_touchpad(layout);
 }
@@ -509,10 +507,7 @@ void touch_layout_cancel_touchpad(TouchLayout *layout) {
     layout->touchpadLastSampleMs = 0;
     layout->touchpadPendingClick = 0;
     layout->touchpadPendingRight = 0;
-    layout->touchpadDoubleClickRemaining = 0;
-    layout->touchpadDoubleClickRight = 0;
     layout->touchpadPendingClickDeadlineMs = 0;
-    layout->touchpadNextClickPulseMs = 0;
     layout->previousTouchControl = -1;
 }
 
@@ -563,9 +558,8 @@ void touch_layout_apply(
                 layout->touchpadPendingRight == rightZone &&
                 nowMs <= layout->touchpadPendingClickDeadlineMs;
 
-            /* A different/late touch ends the previous single-click candidate. */
+            /* The previous tap already clicked; this only decides double-tap/drag. */
             if (layout->touchpadPendingClick && !isSecondTap) {
-                touchpad_emit_click(output, layout->touchpadPendingRight != 0);
                 layout->touchpadPendingClick = 0;
             }
 
@@ -599,8 +593,8 @@ void touch_layout_apply(
             if (!layout->touchpadMoved && (distanceThresholdReached || fastMovement)) {
                 /*
                  * A normal touch-drag only moves the pointer. It never clicks.
-                 * If this was the second tap of tap-and-drag, convert it into
-                 * a held mouse button before sending the first movement delta.
+                 * A second tap becomes a held drag, with button-down before
+                 * the first pointer delta is delivered to the receiver.
                  */
                 layout->touchpadMoved = 1;
                 output->mouseDx = (int16_t)fromStartX;
@@ -611,7 +605,6 @@ void touch_layout_apply(
                         ? (touchpad->mode & 2u) != 0
                         : (touchpad->mode & 1u) != 0;
                     layout->touchpadPendingClick = 0;
-                    layout->touchpadDoubleClickRemaining = 0;
                     if (clickEnabled) {
                         layout->touchpadDragButton =
                             layout->touchpadRightZone ? 2u : 1u;
@@ -641,24 +634,23 @@ void touch_layout_apply(
             : (touchpad->mode & 1u) != 0;
 
         if (wasDragging) {
-            /* The held flag goes low in this release packet. */
+            /* The held flag goes low in this release packet; no click pulse. */
             layout->touchpadPendingClick = 0;
-            layout->touchpadDoubleClickRemaining = 0;
         } else if (!layout->touchpadMoved && clickEnabled &&
                    duration <= TOUCHPAD_CLICK_MAX_DURATION_MS) {
-            if (wasSecondTap && layout->touchpadPendingClick &&
-                layout->touchpadPendingRight == (uint8_t)right) {
-                /* Two quick taps become two distinct left/right click pulses. */
+            /* The first tap clicks immediately; a second tap may click or drag. */
+            touchpad_emit_click(output, right);
+            if (wasSecondTap) {
                 layout->touchpadPendingClick = 0;
-                layout->touchpadDoubleClickRemaining = 2;
-                layout->touchpadDoubleClickRight = (uint8_t)right;
-                layout->touchpadNextClickPulseMs = nowMs;
-            } else if (!wasSecondTap) {
+            } else {
                 layout->touchpadPendingClick = 1;
                 layout->touchpadPendingRight = (uint8_t)right;
                 layout->touchpadPendingClickDeadlineMs =
                     nowMs + TOUCHPAD_DOUBLE_TAP_WINDOW_MS;
             }
+        } else if (wasSecondTap || layout->touchpadMoved) {
+            /* Long second press or movement must not become a click. */
+            layout->touchpadPendingClick = 0;
         }
 
         layout->touchpadCapturing = 0;
@@ -669,15 +661,9 @@ void touch_layout_apply(
         layout->touchpadLastSampleMs = 0;
     }
 
-    if (layout->touchpadDoubleClickRemaining &&
-        nowMs >= layout->touchpadNextClickPulseMs) {
-        touchpad_emit_click(output, layout->touchpadDoubleClickRight != 0);
-        --layout->touchpadDoubleClickRemaining;
-        layout->touchpadNextClickPulseMs = nowMs + 50u;
-    }
+    /* This is only an arming window for tap-and-drag, not a delayed click. */
     if (layout->touchpadPendingClick && !layout->touchpadDragCandidate &&
-        nowMs >= layout->touchpadPendingClickDeadlineMs) {
-        touchpad_emit_click(output, layout->touchpadPendingRight != 0);
+        nowMs > layout->touchpadPendingClickDeadlineMs) {
         layout->touchpadPendingClick = 0;
     }
 

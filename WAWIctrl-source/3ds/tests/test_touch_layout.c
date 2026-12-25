@@ -33,19 +33,21 @@ static void test_relative_drag(void) {
 static void test_single_and_double_left_click(void) {
     TouchLayout layout; TouchLayoutInput out;
     prepare(&layout);
+
+    /* A quick tap emits exactly one click on finger-up, without a delay. */
     touch(&layout, true, 100, 100, 100, &out);
     touch(&layout, false, 100, 100, 110, &out);
-    assert(!out.mouseLeftClick);
-    touch(&layout, false, 100, 100, 351, &out);
-    assert(out.mouseLeftClick);
+    assert(out.mouseLeftClick && !out.mouseRightClick);
+    touch(&layout, false, 100, 100, 400, &out);
+    assert(!out.mouseLeftClick && !out.mouseRightClick);
 
+    /* A second quick tap emits the second click; the host recognizes double-click. */
     touch(&layout, true, 100, 100, 500, &out);
     touch(&layout, false, 100, 100, 510, &out);
+    assert(out.mouseLeftClick);
     touch(&layout, true, 100, 100, 600, &out);
     touch(&layout, false, 100, 100, 610, &out);
-    assert(out.mouseLeftClick);
-    touch(&layout, false, 100, 100, 660, &out);
-    assert(out.mouseLeftClick);
+    assert(out.mouseLeftClick && !out.mouseRightClick);
 }
 
 static void test_touch_drag_moves_cursor_without_click(void) {
@@ -88,9 +90,8 @@ static void test_slow_subthreshold_contact_remains_a_tap(void) {
     touch(&layout, true, 103, 100, 110, &out);
     assert(out.mouseDx == 0 && out.mouseDy == 0);
     touch(&layout, false, 103, 100, 120, &out);
-    touch(&layout, false, 103, 100, 361, &out);
     assert(out.mouseLeftClick && !out.mouseRightClick);
-    touch(&layout, false, 103, 100, 362, &out);
+    touch(&layout, false, 103, 100, 361, &out);
     assert(!out.mouseLeftClick && !out.mouseRightClick);
 }
 
@@ -101,6 +102,7 @@ static void test_tap_and_drag_holds_left_button_until_release(void) {
     /* First tap arms tap-and-drag; the second touch becomes a drag only on movement. */
     touch(&layout, true, 100, 100, 10, &out);
     touch(&layout, false, 100, 100, 20, &out);
+    assert(out.mouseLeftClick);
     touch(&layout, true, 100, 100, 100, &out);
     assert(!out.mouseLeftHeld);
     touch(&layout, true, 106, 100, 116, &out);
@@ -120,6 +122,7 @@ static void test_tap_and_drag_holds_right_button_until_release(void) {
     /* Existing lower strip remains the right-click zone, including right-button drag. */
     touch(&layout, true, 100, 150, 10, &out);
     touch(&layout, false, 100, 150, 20, &out);
+    assert(out.mouseRightClick);
     touch(&layout, true, 100, 150, 100, &out);
     touch(&layout, true, 106, 150, 116, &out);
     assert(out.mouseDx == 6 && out.mouseRightHeld && !out.mouseLeftHeld);
@@ -135,6 +138,7 @@ static void test_second_tap_does_not_hold_button_until_drag_starts(void) {
 
     touch(&layout, true, 100, 100, 10, &out);
     touch(&layout, false, 100, 100, 20, &out);
+    assert(out.mouseLeftClick);
     touch(&layout, true, 100, 100, 100, &out);
     touch(&layout, true, 100, 100, 281, &out);
     assert(!out.mouseLeftHeld);
