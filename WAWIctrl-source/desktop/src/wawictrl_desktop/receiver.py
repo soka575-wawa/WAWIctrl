@@ -44,6 +44,7 @@ class UdpReceiver:
         self._lock = threading.RLock()
         self.port = 4950
         self.bind_address = "0.0.0.0"
+        self._last_slow_callback_log_at = 0.0
 
     @property
     def running(self) -> bool:
@@ -139,10 +140,22 @@ class UdpReceiver:
                     except OSError as error:
                         self.diagnostics.ack_error(f"{type(error).__name__}: {error}")
 
+                    callback_started = time.monotonic()
                     try:
                         self.on_packet(packet)
                     except Exception as error:  # backend/UI faults must not kill UDP reception
                         self.diagnostics.backend_error(f"{type(error).__name__}: {error}")
+                    finally:
+                        callback_duration = time.monotonic() - callback_started
+                        now_after_callback = time.monotonic()
+                        if (
+                            callback_duration >= 0.016
+                            and now_after_callback - self._last_slow_callback_log_at >= 1.0
+                        ):
+                            self._last_slow_callback_log_at = now_after_callback
+                            self.diagnostics.event(
+                                f"Procesamiento de entrada/backend lento: {callback_duration * 1000.0:.1f} ms"
+                            )
 
             except OSError as error:
                 if not self._stop.is_set():
