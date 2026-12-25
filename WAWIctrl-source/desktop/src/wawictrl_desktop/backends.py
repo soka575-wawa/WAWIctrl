@@ -204,6 +204,8 @@ class DesktopMouseBackend:
         self.sensitivity = max(25, min(400, int(sensitivity)))
         self._motion_remainder_x = 0
         self._motion_remainder_y = 0
+        self._left_held = False
+        self._right_held = False
         if sys.platform == "win32":
             self._user32 = ctypes.WinDLL("user32", use_last_error=True)
             self._user32.mouse_event.argtypes = (ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_uint, ctypes.c_size_t)
@@ -233,8 +235,39 @@ class DesktopMouseBackend:
             self._motion_remainder_x = 0
             self._motion_remainder_y = 0
 
+    def _set_button(self, *, left: bool, pressed: bool) -> None:
+        attribute = "_left_held" if left else "_right_held"
+        previous = bool(getattr(self, attribute))
+        if previous == pressed:
+            return
+        setattr(self, attribute, pressed)
+        if sys.platform == "win32":
+            down_flag, up_flag = (0x0002, 0x0004) if left else (0x0008, 0x0010)
+            self._user32.mouse_event(down_flag if pressed else up_flag, 0, 0, 0, 0)
+        else:
+            code = self.ec.BTN_LEFT if left else self.ec.BTN_RIGHT
+            self.device.write(self.ec.EV_KEY, code, 1 if pressed else 0)
+            self.device.syn()
+
+    def _click_button(self, *, left: bool) -> None:
+        # A click pulse must not release a button already held for tap-drag.
+        held = self._left_held if left else self._right_held
+        if held:
+            return
+        if sys.platform == "win32":
+            down_flag, up_flag = (0x0002, 0x0004) if left else (0x0008, 0x0010)
+            self._user32.mouse_event(down_flag, 0, 0, 0, 0)
+            self._user32.mouse_event(up_flag, 0, 0, 0, 0)
+        else:
+            code = self.ec.BTN_LEFT if left else self.ec.BTN_RIGHT
+            self.device.write(self.ec.EV_KEY, code, 1)
+            self.device.syn()
+            self.device.write(self.ec.EV_KEY, code, 0)
+            self.device.syn()
+
     def apply(self, packet: ControllerPacket) -> None:
-        if self._closed: return
+        if self._closed:
+            return
         dx, self._motion_remainder_x = _scale_relative_axis(
             packet.mouse_dx, self.sensitivity, self._motion_remainder_x
         )
@@ -242,29 +275,28 @@ class DesktopMouseBackend:
             packet.mouse_dy, self.sensitivity, self._motion_remainder_y
         )
         if sys.platform == "win32":
-            if dx or dy: self._user32.mouse_event(0x0001, dx, dy, 0, 0)
-            if packet.mouse_left_click:
-                self._user32.mouse_event(0x0002, 0, 0, 0, 0)
-                self._user32.mouse_event(0x0004, 0, 0, 0, 0)
-            if packet.mouse_right_click:
-                self._user32.mouse_event(0x0008, 0, 0, 0, 0)
-                self._user32.mouse_event(0x0010, 0, 0, 0, 0)
+            if dx or dy:
+                self._user32.mouse_event(0x0001, dx, dy, 0, 0)
         else:
-            if dx: self.device.write(self.ec.EV_REL, self.ec.REL_X, dx)
-            if dy: self.device.write(self.ec.EV_REL, self.ec.REL_Y, dy)
-            if dx or dy: self.device.syn()
-            if packet.mouse_left_click:
-                self.device.write(self.ec.EV_KEY, self.ec.BTN_LEFT, 1); self.device.syn()
-                self.device.write(self.ec.EV_KEY, self.ec.BTN_LEFT, 0); self.device.syn()
-            if packet.mouse_right_click:
-                self.device.write(self.ec.EV_KEY, self.ec.BTN_RIGHT, 1); self.device.syn()
-                self.device.write(self.ec.EV_KEY, self.ec.BTN_RIGHT, 0); self.device.syn()
+            if dx:
+                self.device.write(self.ec.EV_REL, self.ec.REL_X, dx)
+            if dy:
+                self.device.write(self.ec.EV_REL, self.ec.REL_Y, dy)
+            if dx or dy:
+                self.device.syn()
+
+        self._set_button(left=True, pressed=packet.mouse_left_held)
+        self._set_button(left=False, pressed=packet.mouse_right_held)
+        if packet.mouse_left_click:
+            self._click_button(left=True)
+        if packet.mouse_right_click:
+            self._click_button(left=False)
 
     def release_all(self) -> None:
-        if self._closed or sys.platform != "linux": return
-        self.device.write(self.ec.EV_KEY, self.ec.BTN_LEFT, 0)
-        self.device.write(self.ec.EV_KEY, self.ec.BTN_RIGHT, 0)
-        self.device.syn()
+        if self._closed:
+            return
+        self._set_button(left=True, pressed=False)
+        self._set_button(left=False, pressed=False)
 
     def close(self) -> None:
         if not self._closed:
