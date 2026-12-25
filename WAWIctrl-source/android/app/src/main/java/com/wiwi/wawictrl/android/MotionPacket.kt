@@ -135,7 +135,8 @@ internal object MotionSensorBroadcaster {
             if (now - lastLogAtMs >= 5_000L) {
                 ControllerDiagnostics.recordEvent(
                     "IMU stream: " + samplesSinceLog + " samples in " + packetsSinceLog +
-                        " datagrams; gyro calibrated=" + packet.gyroCalibrated
+                        " datagrams; accel calibrated=" + packet.accelerometerCalibrated +
+                        "; gyro calibrated=" + packet.gyroCalibrated
                 )
                 packetsSinceLog = 0L
                 samplesSinceLog = 0L
