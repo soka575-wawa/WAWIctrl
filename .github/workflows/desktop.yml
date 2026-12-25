@@ -2,7 +2,7 @@ name: Desktop CI
 
 on:
   push:
-    branches: [main, "release/2.0", "experiment/motion-sensors"]
+    branches: [main, "experiment/motion-sensors"]
     paths:
       - "WAWIctrl-source/desktop/**"
       - ".github/workflows/desktop.yml"
