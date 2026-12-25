@@ -1,13 +1,17 @@
-# WAWIctrl Desktop 1.3
+# WAWIctrl Desktop 2.0 (development build)
 
 WAWIctrl Desktop is the Windows/Linux receiver companion for **WAWIctrl for 3DS**. It receives 3DCP packets over local UDP (default port **4950**) and exposes controller input as a virtual gamepad or global keyboard events.
 
-This desktop receiver is included in the **published [WAWIctrl 1.3 release](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3)**. The Windows and Linux packages passed unit tests, GUI smoke tests, packaged startup checks and the Linux Ubuntu 22.04-to-24.04 compatibility check. The GitHub Release assets and source builds use the same executable names: `WAWIctrlDesktop.exe` (Windows) and `WAWIctrlDesktop` (Linux).
+This branch prepares the upcoming **WAWIctrl 2.0** release; the published stable version remains 1.3. Desktop package metadata and the in-app footer report version 2.0. The baseline Windows and Linux builds for the current feature set passed Desktop CI #299; the 2.0 metadata changes must pass CI again before release. The executable names remain `WAWIctrlDesktop.exe` (Windows) and `WAWIctrlDesktop` (Linux).
 
 ## Features
 
-- Decodes 3DCP v1 (20 bytes) and v2 (26 bytes), and sends 3DCA v1 acknowledgements.
+- Decodes 3DCP v1 (20 bytes), v2 (26 bytes), v4 (32 bytes) and v5 (37 bytes), and sends 3DCA v1 acknowledgements.
 - Supports analog and digital L2/R2; the input screen displays trigger mode and live pressure/state.
+- Provides a persistent virtual controller profile selector for PlayStation DualShock 4 and Xbox 360. Switch Pro emulation is not included.
+- Handles relative touchpad mouse movement, left/right clicks and held-button dragging from the 3DS.
+- Displays New 3DS C-stick and physical ZL/ZR inputs when available in 3DCP v5.
+- Responds to 3DS automatic receiver-discovery probes (3DCD v1) on the active UDP listener.
 - Linux virtual gamepad and keyboard output use `/dev/uinput`.
 - Windows virtual gamepad output uses `vgamepad` and ViGEmBus 1.22.0. The app can download the official installer, verify its SHA-256 against Microsoft's WinGet manifest and launch it through Windows UAC. This is a one-time system-driver installation; restart WAWIctrl afterward.
 - Windows keyboard output uses Win32 `SendInput` and does not need a virtual gamepad driver.

@@ -1,12 +1,12 @@
-# WAWIctrl for Nintendo 3DS 1.3
+# WAWIctrl for Nintendo 3DS 2.0 (development build)
 
-Nintendo 3DS homebrew that samples the console's physical controls and sends them over UDP to the WAWIctrl Android or Desktop receiver.
+Nintendo 3DS homebrew for the upcoming WAWIctrl 2.0 release. This branch builds CIA metadata 2.0.0; the currently published stable release remains 1.3.
 
 ## Features
 
-- Sends `3DCP` v2 packets immediately when controller state changes (up to about 60 packets per second during analog movement) and a 250 ms keepalive while unchanged.
-- Receives `3DCA` v1 acknowledgements from Android or Desktop receivers and displays receiver connectivity. Android remains backward-compatible with v1 input packets.
-- Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, analog/digital L2/R2, L3/R3, virtual HOME/Guide, macro buttons and touchscreen coordinates.
+- Sends current `3DCP` v5 packets immediately when controller state changes (up to about 60 packets per second during analog movement) and a 250 ms keepalive while unchanged.
+- Receives `3DCA` v1 acknowledgements and displays receiver connectivity. Android and Desktop receivers accept `3DCP` v1, v2, v4 and v5.
+- Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, analog/digital L2/R2, L3/R3, virtual HOME/Guide, macro buttons and touchscreen mouse events. New 3DS also sends C-stick and physical ZL/ZR state.
 - Saves receiver IP, UDP port, language, brightness preference and shortcut combinations on the SD card.
 - Shows the battery percentage in the upper-screen status header and lets the user adjust both LCD brightness levels together (1–5) from Settings.
 - Migrates old settings from `sdmc:/3ds/3DSController` to `sdmc:/3ds/WAWIctrl`.
@@ -21,9 +21,11 @@ The lower-screen controller supplements the physical 3DS controls with:
 - L2 and R2 triggers, each independently configurable for analog pressure or digital on/off operation.
 - L3 and R3 stick-click buttons, plus virtual L and R buttons.
 - Four macro buttons (M1–M4), each configurable to emit a combination of standard controller buttons.
+- Laptop-style touchpad gestures: tap for click, double tap for double-click, ordinary drag for pointer movement without clicking, and tap-and-drag to hold a mouse button until finger-up.
 - A layout editor to move, resize, hide, restore and save virtual controls, including per-button Hold mode.
 - Four layout slots stored together in `layout.txt`: Default, Compact and two user templates; user templates can be saved, selected and renamed.
 - Physical 3DS button remapping to standard buttons, D-pad, L3/R3, M1–M4, HOME/Guide and digital L2/R2.
+- Independent left/right stick threshold actions that can hold a mapped button or emit a one-shot pulse.
 - A tap-to-edit / drag-to-move interaction toggle in the layout editor.
 - First-run tutorial, available again from Settings.
 
@@ -71,7 +73,7 @@ This generates `WAWIctrl.cia`. Copy it to the SD card and install it with FBI.
 
 **Before distributing a CIA:** the configured `UniqueId` is `0xF0A01` (full Title ID `000400000F0A0100`). It did not appear in the public TID-DB homebrew or NUS title lists checked on 11 December 2026, but this is not a global uniqueness guarantee. Check the current homebrew Title ID database and the target console's installed titles before distribution. Keep the ID stable for future updates of the same installation.
 
-See [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md) for the current v2 packet layout and legacy v1 compatibility.
+See [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md) for the current v5 packet layout and v1/v2/v4 receiver compatibility.
 
 ## Banner and audio assets
 
@@ -112,4 +114,4 @@ A desktop can be used to verify the 3DS network packet stream:
 python3 tools/udp_receiver.py --port 4950
 ```
 
-The diagnostic receiver accepts both legacy `3DCP` v1 and current v2 packets, displays the extra right-stick and trigger fields in v2, and sends the same `3DCA` acknowledgements as the Android receiver.
+The diagnostic receiver accepts `3DCP` v1, v2, v4 and v5 packets, displays the available stick, trigger, touchpad and New 3DS input fields, and sends the same `3DCA` acknowledgements as the Android receiver.

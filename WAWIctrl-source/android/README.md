@@ -4,6 +4,18 @@ Published release: **[WAWIctrl 1.3](https://github.com/soka575-wawa/WAWIctrl/rel
 
 Android receiver for WAWIctrl on Nintendo 3DS. It listens for UDP packets, displays the received controls and can forward them through one of two input modes.
 
+## Version in this branch
+
+This branch prepares the upcoming **WAWIctrl 2.0** release. The Android Gradle metadata is versionName **2.0** / versionCode **22**. The currently published stable version remains 1.3; 2.0 is not published yet.
+
+## Features prepared for 2.0
+
+- Decodes 3DCP v1, v2, v4 and v5, including New 3DS C-stick axes and physical ZL/ZR state in v5.
+- Shows New 3DS inputs in the input monitor when the sender provides them.
+- Answers 3DS automatic receiver-discovery probes (3DCD v1) on the existing UDP listener.
+- Handles touchpad relative pointer motion, left/right click events and held-button drag events through Android HID output.
+- Keeps the existing generic Android HID gamepad identity; selectable PlayStation/Xbox/Switch identity is not part of this release branch.
+
 ## Modes
 
 ### Virtual gamepad (HID)
