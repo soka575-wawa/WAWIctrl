@@ -128,6 +128,32 @@ class LinuxMouseBackendTests(unittest.TestCase):
             finally:
                 backend.close()
 
+    def test_tap_drag_keeps_left_and_right_buttons_down_until_release(self):
+        ec = fake_ecodes()
+        fake_evdev = types.SimpleNamespace(UInput=FakeUInput, ecodes=ec)
+        with patch.dict(sys.modules, {"evdev": fake_evdev}), patch("wawictrl_desktop.backends.sys.platform", "linux"):
+            backend = DesktopMouseBackend()
+            try:
+                backend.apply(packet(protocol_version=4, mouse_dx=5, mouse_left_held=True))
+                writes = FakeUInput.instance.writes
+                self.assertIn((ec.EV_REL, ec.REL_X, 5), writes)
+                self.assertIn((ec.EV_KEY, ec.BTN_LEFT, 1), writes)
+                self.assertNotIn((ec.EV_KEY, ec.BTN_LEFT, 0), writes)
+
+                FakeUInput.instance.writes.clear()
+                backend.apply(packet(protocol_version=4, mouse_dx=2, mouse_left_held=True))
+                self.assertIn((ec.EV_REL, ec.REL_X, 2), FakeUInput.instance.writes)
+                self.assertNotIn((ec.EV_KEY, ec.BTN_LEFT, 1), FakeUInput.instance.writes)
+
+                backend.apply(packet(protocol_version=4, mouse_right_held=True))
+                self.assertIn((ec.EV_KEY, ec.BTN_LEFT, 0), FakeUInput.instance.writes)
+                self.assertIn((ec.EV_KEY, ec.BTN_RIGHT, 1), FakeUInput.instance.writes)
+
+                backend.apply(packet(protocol_version=4))
+                self.assertEqual((ec.EV_KEY, ec.BTN_RIGHT, 0), FakeUInput.instance.writes[-2])
+            finally:
+                backend.close()
+
     def test_relative_motion_and_left_right_clicks(self):
         ec = fake_ecodes()
         fake_evdev = types.SimpleNamespace(UInput=FakeUInput, ecodes=ec)
