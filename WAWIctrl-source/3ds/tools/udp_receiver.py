@@ -94,6 +94,7 @@ def decode(data: bytes) -> DecodedPacket | None:
     """Decode 3DCP v1/v2/v4/v5 datagrams."""
     new3ds_cstick_x = new3ds_cstick_y = 0
     new3ds_zl_pressed = new3ds_zr_pressed = False
+    mouse_left_held = mouse_right_held = False
     if len(data) == PACKET_V1.size:
         magic, version, flags, sequence, buttons, cx, cy, tx, ty = PACKET_V1.unpack(data)
         if magic != b"3DCP" or version != 1:
