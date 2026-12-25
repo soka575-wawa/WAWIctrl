@@ -185,3 +185,26 @@ Orden recomendado:
 - The encoder, Python receiver and Android receiver reject samples whose sensor-specific calibration flag is absent. The fallback value in the packet header is metadata only until bit 3 is set.
 - The calibration math is isolated in the portable C module `motion_accel_calibration.c` and exercised by native tests for orientation-independent magnitude, unstable-window rejection/retry and invalid samples.
 - Keep the 3DS still during startup calibration. Physical raw scale, sensor axes, rate/jitter and game-level motion behavior still require validation on the target Old 3DS XL and receiving hosts.
+
+
+## Implementación experimental Android InputDevice (2026-12-25)
+
+La rama añade un segundo dispositivo virtual mediante `/system/bin/uinput`,
+independiente del gamepad y del ratón existentes. Usa `INPUT_PROP_ACCELEROMETER`,
+ABS_X/Y/Z para aceleración, ABS_RX/RY/RZ para velocidad angular y
+`MSC_TIMESTAMP` para conservar los intervalos entre muestras. Se selecciona
+el mapeo de sensores DualShock 4 que AOSP proporciona por VID/PID; la escala
+Linux se fija en 8192 cuentas/g para acelerómetro y 1024 cuentas/(grado/s) para
+giroscopio, y Android convierte después a m/s² y rad/s.
+
+El receptor solo reenvía muestras cuando ambas fuentes están activas y
+calibradas. La cola entre el receptor UDP y Shizuku es acotada y descarta las
+muestras más antiguas si se satura; no bloquea la ruta de botones/sticks.
+También se intenta esta ruta desde el backend Shizuku RemoteProcess alternativo.
+
+**Compatibilidad aún pendiente de hardware:** confirmar en el Redmi Note 13 /
+HyperOS que existe `/system/bin/uinput`, que la identidad shell puede abrir
+`/dev/uinput`, que Android enumera ambos sensores en
+`InputDevice.getSensorManager()`, y que una aplicación real recibe los eventos.
+No equivale a sensores del `SensorManager` global; los juegos deben consultar
+los sensores asociados al dispositivo de entrada (Android 12+).

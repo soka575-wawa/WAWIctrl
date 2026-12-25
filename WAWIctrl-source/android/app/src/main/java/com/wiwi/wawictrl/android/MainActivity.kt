@@ -21,6 +21,7 @@ import android.view.WindowInsets
 import android.text.InputType
 import android.view.InputDevice
 import android.hardware.input.InputManager
+import android.hardware.Sensor
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -439,6 +440,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         }
 
         override fun onInputDeviceRemoved(deviceId: Int) {
+            handleHidInputDeviceUpdate()
             if (hidDeviceId == deviceId && hidActive) {
                 hidDeviceId = null
                 stopHidController("ERROR HID: Android dejó de detectar el mando.")
@@ -453,7 +455,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private val hidUserServiceArgs by lazy {
         Shizuku.UserServiceArgs(
             ComponentName(packageName, HidUserService::class.java.name)
-        ).daemon(false).tag("3ds-controller-hid").processNameSuffix("hid").debuggable(false).version(3)
+        ).daemon(false).tag("3ds-controller-hid").processNameSuffix("hid").debuggable(false).version(4)
     }
 
     private val hidServiceConnection = object : ServiceConnection {
@@ -483,6 +485,14 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             Thread({
                 try {
                     val result = remote.startDevice()
+                    try {
+                        val motionResult = remote.startMotionDevice()
+                        MotionSensorInputBridge.attachUserService(remote, motionResult)
+                    } catch (motionError: Exception) {
+                        MotionSensorInputBridge.setError(
+                            "uinput: ${motionError.message ?: motionError.javaClass.simpleName}"
+                        )
+                    }
                     runOnUiThread {
                         if (!hidActive && hidRemoteProcessController == null) {
                             setHidStatus("HID: $result", muted = true)
@@ -1642,10 +1652,11 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             if (english) "GYRO · NO SAMPLES" else "GYRO · SIN MUESTRAS"
         }
 
+        val sensorInputStatus = MotionSensorInputBridge.status(english)
         motionOutputView.text = if (english) {
-            "RX ${snapshot.packets} packets / ${snapshot.samples} samples · ${snapshot.broadcastPackets} app broadcasts OK / ${snapshot.broadcastErrors} errors\nApp broadcast only; not global Android SensorManager sensors."
+            "RX ${snapshot.packets} packets / ${snapshot.samples} samples · ${snapshot.broadcastPackets} app broadcasts OK / ${snapshot.broadcastErrors} errors\nInputDevice sensors: $sensorInputStatus"
         } else {
-            "RX ${snapshot.packets} paquetes / ${snapshot.samples} muestras · ${snapshot.broadcastPackets} broadcasts app OK / ${snapshot.broadcastErrors} errores\nSolo broadcast entre apps; no son sensores globales de Android."
+            "RX ${snapshot.packets} paquetes / ${snapshot.samples} muestras · ${snapshot.broadcastPackets} broadcasts app OK / ${snapshot.broadcastErrors} errores\nSensores InputDevice: $sensorInputStatus"
         }
     }
 
@@ -1786,6 +1797,14 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         Thread({
             try {
                 val result = controller.startDevice()
+                try {
+                    val motionResult = controller.startMotionDevice()
+                    MotionSensorInputBridge.attachRemoteProcess(controller, motionResult)
+                } catch (motionError: Exception) {
+                    MotionSensorInputBridge.setError(
+                        "uinput remoto: ${motionError.message ?: motionError.javaClass.simpleName}"
+                    )
+                }
                 runOnUiThread {
                     if (hidRemoteProcessController !== controller) {
                         controller.stopDevice()
@@ -1891,6 +1910,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     }
 
     private fun stopHidController(finalStatus: String = "MANDO VIRTUAL DETENIDO") {
+        MotionSensorInputBridge.detach()
         resetHidReportDeduplication()
         ControllerDiagnostics.setHidBackend("No activo")
         ControllerDiagnostics.setHidRecognized(false)
@@ -1912,8 +1932,10 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
         Thread({
             try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
+            try { remote?.stopMotionDevice() } catch (_: Exception) {}
             try { remote?.stopDevice() } catch (_: Exception) {}
             try { remoteProcess?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
+            try { remoteProcess?.stopMotionDevice() } catch (_: Exception) {}
             try { remoteProcess?.stopDevice() } catch (_: Exception) {}
             try {
                 if (Shizuku.pingBinder() && hadUserServiceBinding) {
@@ -1926,6 +1948,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     }
 
     private fun cleanupHidController() {
+        MotionSensorInputBridge.detach()
         resetHidReportDeduplication()
         ControllerDiagnostics.setHidBackend("No activo")
         ControllerDiagnostics.setHidRecognized(false)
@@ -1944,8 +1967,10 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         hidBound = false
 
         try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
+        try { remote?.stopMotionDevice() } catch (_: Exception) {}
         try { remote?.stopDevice() } catch (_: Exception) {}
         try { remoteProcess?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
+        try { remoteProcess?.stopMotionDevice() } catch (_: Exception) {}
         try { remoteProcess?.stopDevice() } catch (_: Exception) {}
         try {
             if (Shizuku.pingBinder() && hadUserServiceBinding) {
@@ -1959,6 +1984,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         if (hidInputListenerRegistered) return
         inputManager.registerInputDeviceListener(hidInputDeviceListener, mainHandler)
         hidInputListenerRegistered = true
+        handleHidInputDeviceUpdate()
     }
 
     private fun unregisterHidInputListener() {
@@ -1973,6 +1999,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     }
 
     private fun handleHidInputDeviceUpdate() {
+        updateMotionSensorInputDevice()
         if (!hidWaitingForDevice || hidActive) return
         val device = inputManager.inputDeviceIds
             .asSequence()
@@ -1989,6 +2016,31 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         mainHandler.removeCallbacks(hidRegistrationTimeout)
         if (::hidButton.isInitialized) hidButton.text = tr("DETENER MANDO VIRTUAL")
         setHidStatus("ANDROID DETECTA EL MANDO · ${device.name} (ID ${device.id})", muted = false)
+    }
+
+    private fun updateMotionSensorInputDevice() {
+        val device = inputManager.inputDeviceIds
+            .asSequence()
+            .mapNotNull { InputDevice.getDevice(it) }
+            .firstOrNull { it.name == MotionUinputEncoder.DEVICE_NAME }
+        if (device == null) {
+            MotionSensorInputBridge.updateAndroidDevice(false, false, false)
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            MotionSensorInputBridge.updateAndroidDevice(false, false, false, supported = false)
+            return
+        }
+        try {
+            val sensors = device.sensorManager.getSensorList(Sensor.TYPE_ALL)
+            val hasAccelerometer = sensors.any { it.type == Sensor.TYPE_ACCELEROMETER }
+            val hasGyroscope = sensors.any { it.type == Sensor.TYPE_GYROSCOPE }
+            MotionSensorInputBridge.updateAndroidDevice(true, hasAccelerometer, hasGyroscope)
+        } catch (error: Exception) {
+            MotionSensorInputBridge.setError(
+                "No se pudo consultar SensorManager del dispositivo: ${error.message ?: error.javaClass.simpleName}"
+            )
+        }
     }
 
     private fun setHidStatus(message: String, muted: Boolean) {

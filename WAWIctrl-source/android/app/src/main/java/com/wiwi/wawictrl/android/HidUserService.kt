@@ -15,6 +15,7 @@ class HidUserService : IHidUserService.Stub() {
     @Volatile private var hidProcess: Process? = null
     @Volatile private var hidWriter: BufferedWriter? = null
     @Volatile private var lastOutput: String = ""
+    @Volatile private var motionUinputDevice: MotionUinputDevice? = null
 
     @Synchronized
     override fun startDevice(): String {
@@ -71,6 +72,47 @@ class HidUserService : IHidUserService.Stub() {
     }
 
     @Synchronized
+    override fun startMotionDevice(): String {
+        val existing = motionUinputDevice
+        if (existing != null) return existing.startDevice()
+        val device = MotionUinputDevice(
+            processFactory = {
+                ProcessBuilder("/system/bin/uinput", "-").redirectErrorStream(true).start()
+            },
+            processIsAlive = { it.isAlive },
+            processWaitFor = { process, timeout, unit -> process.waitFor(timeout, unit) },
+            processDestroy = { it.destroyForcibly() }
+        )
+        motionUinputDevice = device
+        return try {
+            device.startDevice()
+        } catch (error: Exception) {
+            motionUinputDevice = null
+            throw error
+        }
+    }
+
+    @Synchronized
+    override fun sendMotionSamples(
+        sequence: Int, flags: Int, accelRawPerG: Int, gyroRawPerDpsX1000: Int,
+        timestampsUs: LongArray, sensorTypes: IntArray, x: IntArray, y: IntArray, z: IntArray
+    ) {
+        val device = motionUinputDevice
+            ?: throw IllegalStateException("El dispositivo de sensores uinput no está iniciado.")
+        device.sendSamples(
+            sequence, flags, accelRawPerG, gyroRawPerDpsX1000,
+            timestampsUs, sensorTypes, x, y, z
+        )
+    }
+
+    @Synchronized
+    override fun stopMotionDevice() {
+        val device = motionUinputDevice
+        motionUinputDevice = null
+        device?.stopDevice()
+    }
+
+    @Synchronized
     override fun sendReport(report: ByteArray) {
         require(report.size == HidDeviceProtocol.REPORT_SIZE ||
             report.size == HidDeviceProtocol.MOUSE_REPORT_SIZE) {
@@ -90,6 +132,7 @@ class HidUserService : IHidUserService.Stub() {
 
     @Synchronized
     override fun stopDevice() {
+        stopMotionDevice()
         val writer = hidWriter
         val process = hidProcess
         hidWriter = null

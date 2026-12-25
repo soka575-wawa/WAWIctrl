@@ -24,6 +24,7 @@ internal class ShizukuRemoteProcessHidController {
     @Volatile private var hidProcess: Process? = null
     @Volatile private var hidWriter: BufferedWriter? = null
     private val lastOutput = AtomicReference("")
+    @Volatile private var motionUinputDevice: MotionUinputDevice? = null
 
     @Synchronized
     fun startDevice(): String {
@@ -61,7 +62,7 @@ internal class ShizukuRemoteProcessHidController {
     }
 
     @Suppress("DEPRECATION")
-    private fun createRemoteProcess(): Process {
+    private fun createRemoteProcess(command: Array<String> = arrayOf("/system/bin/hid", "-")): Process {
         try {
             // newProcess is deprecated and may be non-public in newer API builds.
             // Reflection keeps the app compilable while limiting this legacy path
@@ -75,7 +76,7 @@ internal class ShizukuRemoteProcessHidController {
             method.isAccessible = true
             val result = method.invoke(
                 null,
-                arrayOf("/system/bin/hid", "-"),
+                command,
                 null,
                 null
             )
@@ -131,6 +132,45 @@ internal class ShizukuRemoteProcessHidController {
             writer.newLine()
             writer.flush()
         }
+    }
+
+    @Synchronized
+    fun startMotionDevice(): String {
+        val existing = motionUinputDevice
+        if (existing != null) return existing.startDevice()
+        val device = MotionUinputDevice(
+            processFactory = { createRemoteProcess(arrayOf("/system/bin/uinput", "-")) },
+            processIsAlive = { isRemoteProcessAlive(it) },
+            processWaitFor = { process, timeout, unit -> waitForRemoteProcess(process, timeout, unit) },
+            processDestroy = { it.destroy() }
+        )
+        motionUinputDevice = device
+        return try {
+            device.startDevice()
+        } catch (error: Exception) {
+            motionUinputDevice = null
+            throw error
+        }
+    }
+
+    @Synchronized
+    fun sendMotionSamples(
+        sequence: Int, flags: Int, accelRawPerG: Int, gyroRawPerDpsX1000: Int,
+        timestampsUs: LongArray, sensorTypes: IntArray, x: IntArray, y: IntArray, z: IntArray
+    ) {
+        val device = motionUinputDevice
+            ?: throw IllegalStateException("El dispositivo de sensores uinput remoto no está iniciado.")
+        device.sendSamples(
+            sequence, flags, accelRawPerG, gyroRawPerDpsX1000,
+            timestampsUs, sensorTypes, x, y, z
+        )
+    }
+
+    @Synchronized
+    fun stopMotionDevice() {
+        val device = motionUinputDevice
+        motionUinputDevice = null
+        device?.stopDevice()
     }
 
     /**
@@ -194,6 +234,7 @@ internal class ShizukuRemoteProcessHidController {
 
     @Synchronized
     fun stopDevice() {
+        stopMotionDevice()
         val writer = hidWriter
         val process = hidProcess
         hidWriter = null

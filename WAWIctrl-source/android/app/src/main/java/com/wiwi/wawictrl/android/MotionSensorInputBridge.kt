@@ -1,0 +1,159 @@
+package com.wiwi.wawictrl.android
+
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.atomic.AtomicLong
+
+/** Non-blocking bridge from the UDP worker to the Android per-InputDevice sensor stream. */
+internal object MotionSensorInputBridge {
+    private val queue = ArrayBlockingQueue<MotionPacket>(64)
+    private val sentPackets = AtomicLong(0)
+    private val droppedPackets = AtomicLong(0)
+
+    @Volatile private var active = false
+    @Volatile private var androidDeviceReady = false
+    @Volatile private var sender: ((MotionPacket) -> Unit)? = null
+    @Volatile private var worker: Thread? = null
+    @Volatile private var spanishStatus = "Sensores virtuales desconectados"
+    @Volatile private var englishStatus = "Virtual sensors disconnected"
+
+    @Synchronized
+    fun attachUserService(remote: IHidUserService, result: String) {
+        attach("Shizuku UserService: $result") { packet ->
+            remote.sendMotionSamples(
+                packet.sequence, packet.flags, packet.accelRawPerG, packet.gyroRawPerDpsX1000,
+                LongArray(packet.samples.size) { packet.samples[it].timestampUs },
+                IntArray(packet.samples.size) { packet.samples[it].sensorType },
+                IntArray(packet.samples.size) { packet.samples[it].x },
+                IntArray(packet.samples.size) { packet.samples[it].y },
+                IntArray(packet.samples.size) { packet.samples[it].z }
+            )
+        }
+    }
+
+    @Synchronized
+    fun attachRemoteProcess(remote: ShizukuRemoteProcessHidController, result: String) {
+        attach("Shizuku RemoteProcess: $result") { packet ->
+            remote.sendMotionSamples(
+                packet.sequence, packet.flags, packet.accelRawPerG, packet.gyroRawPerDpsX1000,
+                LongArray(packet.samples.size) { packet.samples[it].timestampUs },
+                IntArray(packet.samples.size) { packet.samples[it].sensorType },
+                IntArray(packet.samples.size) { packet.samples[it].x },
+                IntArray(packet.samples.size) { packet.samples[it].y },
+                IntArray(packet.samples.size) { packet.samples[it].z }
+            )
+        }
+    }
+
+    @Synchronized
+    private fun attach(backend: String, send: (MotionPacket) -> Unit) {
+        detachWorker()
+        queue.clear()
+        sentPackets.set(0)
+        droppedPackets.set(0)
+        sender = send
+        active = true
+        androidDeviceReady = false
+        spanishStatus = "uinput registrado; esperando detección de Android"
+        englishStatus = "uinput registered; waiting for Android enumeration"
+        worker = Thread({
+            while (active) {
+                try {
+                    val packet = queue.take()
+                    if (!active || !androidDeviceReady) continue
+                    val currentSender = sender ?: continue
+                    try {
+                        currentSender(packet)
+                        sentPackets.incrementAndGet()
+                    } catch (error: Exception) {
+                        setError("No se pudieron enviar muestras al dispositivo Android: ${error.message ?: error.javaClass.simpleName}")
+                        active = false
+                    }
+                } catch (_: InterruptedException) {
+                    if (!active) break
+                }
+            }
+        }, "WAWIctrl-Motion-Input").apply {
+            isDaemon = true
+            start()
+        }
+        spanishStatus = "Backend activo ($backend); esperando el dispositivo de sensores"
+        englishStatus = "Backend active ($backend); waiting for sensor device"
+    }
+
+    @Synchronized
+    fun updateAndroidDevice(
+        present: Boolean, hasAccelerometer: Boolean, hasGyroscope: Boolean, supported: Boolean = true
+    ) {
+        androidDeviceReady = present && (hasAccelerometer || hasGyroscope)
+        when {
+            !supported -> {
+                spanishStatus = "Sensores por InputDevice requieren Android 12+"
+                englishStatus = "InputDevice sensors require Android 12+"
+            }
+            !present && active -> {
+                spanishStatus = "Esperando dispositivo uinput en Android"
+                englishStatus = "Waiting for Android uinput device"
+            }
+            !present -> {
+                spanishStatus = "Dispositivo de sensores no detectado"
+                englishStatus = "Sensor device not detected"
+            }
+            !hasAccelerometer && !hasGyroscope -> {
+                spanishStatus = "Android detecta uinput, pero no mapea sensores"
+                englishStatus = "Android sees uinput, but exposes no mapped sensors"
+            }
+            hasAccelerometer && hasGyroscope -> {
+                spanishStatus = "Android expone acelerometro + giroscopio"
+                englishStatus = "Android exposes accelerometer + gyroscope"
+            }
+            hasAccelerometer -> {
+                spanishStatus = "Android expone solo acelerometro"
+                englishStatus = "Android exposes accelerometer only"
+            }
+            else -> {
+                spanishStatus = "Android expone solo giroscopio"
+                englishStatus = "Android exposes gyroscope only"
+            }
+        }
+    }
+
+    fun publish(packet: MotionPacket) {
+        if (!active || !androidDeviceReady) return
+        val needed = MOTION_FLAG_ACCEL_ENABLED or MOTION_FLAG_GYRO_ENABLED or
+            MOTION_FLAG_ACCEL_CALIBRATED or MOTION_FLAG_GYRO_CALIBRATED
+        if ((packet.flags and needed) != needed) return
+        if (!queue.offer(packet)) {
+            queue.poll()
+            if (queue.offer(packet)) droppedPackets.incrementAndGet()
+        }
+    }
+
+    @Synchronized
+    fun setError(message: String) {
+        androidDeviceReady = false
+        spanishStatus = "Error de sensores virtuales: $message"
+        englishStatus = "Virtual sensor error: $message"
+    }
+
+    @Synchronized
+    fun detach() {
+        active = false
+        androidDeviceReady = false
+        sender = null
+        queue.clear()
+        detachWorker()
+        spanishStatus = "Sensores virtuales desconectados"
+        englishStatus = "Virtual sensors disconnected"
+    }
+
+    fun status(english: Boolean): String {
+        val base = if (english) englishStatus else spanishStatus
+        return "$base · TX ${sentPackets.get()} / drops ${droppedPackets.get()}"
+    }
+
+    private fun detachWorker() {
+        active = false
+        worker?.interrupt()
+        worker = null
+    }
+}

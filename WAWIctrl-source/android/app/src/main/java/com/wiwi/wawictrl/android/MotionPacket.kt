@@ -107,6 +107,7 @@ internal object MotionSensorBroadcaster {
     private var lastLogAtMs = 0L
 
     fun publish(context: Context, packet: MotionPacket) {
+        MotionSensorInputBridge.publish(packet)
         ControllerDiagnostics.recordMotionPacket(packet)
         val count = packet.samples.size
         val timestamps = LongArray(count) { packet.samples[it].timestampUs }
