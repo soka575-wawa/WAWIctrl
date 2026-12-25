@@ -80,6 +80,8 @@ TEXT = {
         "new3ds_inputs": "ENTRADAS NEW 3DS", "new3ds_cstick": "C-STICK",
         "new3ds_zl": "ZL", "new3ds_zr": "ZR", "new3ds_not_enabled": "NEW 3DS: NO ACTIVADO",
         "new3ds_data_not_available": "DATOS NEW 3DS NO DISPONIBLES CON ESTE PROTOCOLO",
+        "motion_sensors": "SENSORES DE MOVIMIENTO · 3DMS",
+        "motion_waiting": "3DMS: ESPERANDO DATOS DE SENSORES",
         "recent_events": "Eventos recientes", "open_folder": "Carpeta de ajustes",
         "copy": "Copiar", "system": "Sistema", "auto_start": "Iniciar recepción al abrir",
         "app_title": "WAWIctrl for PC",
@@ -176,6 +178,8 @@ TEXT = {
         "new3ds_inputs": "NEW 3DS INPUTS", "new3ds_cstick": "C-STICK",
         "new3ds_zl": "ZL", "new3ds_zr": "ZR", "new3ds_not_enabled": "NEW 3DS: NOT ENABLED",
         "new3ds_data_not_available": "NEW 3DS DATA NOT AVAILABLE WITH THIS PROTOCOL",
+        "motion_sensors": "MOTION SENSORS · 3DMS",
+        "motion_waiting": "3DMS: WAITING FOR SENSOR DATA",
         "recent_events": "Recent events", "open_folder": "Settings folder",
         "copy": "Copy", "system": "System", "auto_start": "Start receiving on launch",
         "app_title": "WAWIctrl for PC",
@@ -518,6 +522,37 @@ class MainWindow(QMainWindow):
         self.touch_value.setObjectName("AxisValue")
         self.touch_card = card(tr(self.data["language"], "touch"), self.touch_value)
         layout.addWidget(self.touch_card)
+
+        motion_card = card(tr(self.data["language"], "motion_sensors"))
+        self.motion_status_label = QLabel(tr(self.data["language"], "motion_waiting"))
+        self.motion_status_label.setObjectName("ConnectionStatus")
+        motion_card.layout().addWidget(self.motion_status_label)
+        self.motion_accel_label = QLabel("ACC RAW · X: —  Y: —  Z: —")
+        self.motion_accel_label.setObjectName("AxisValue")
+        self.motion_accel_label.setWordWrap(True)
+        motion_card.layout().addWidget(self.motion_accel_label)
+        self.motion_gyro_label = QLabel("GYRO RAW · X: —  Y: —  Z: —")
+        self.motion_gyro_label.setObjectName("AxisValue")
+        self.motion_gyro_label.setWordWrap(True)
+        motion_card.layout().addWidget(self.motion_gyro_label)
+        self.motion_output_label = QLabel(
+            "RX: 0 packets · 0 samples · output pending"
+            if self.data["language"] == "en"
+            else "RX: 0 paquetes · 0 muestras · salida pendiente"
+        )
+        self.motion_output_label.setObjectName("Muted")
+        self.motion_output_label.setWordWrap(True)
+        motion_card.layout().addWidget(self.motion_output_label)
+        motion_note = QLabel(
+            "Virtual output status indicates backend submission, not that a game consumed the sensors."
+            if self.data["language"] == "en"
+            else "El estado de salida confirma el envio al backend, no que un juego haya consumido los sensores."
+        )
+        motion_note.setObjectName("Muted")
+        motion_note.setWordWrap(True)
+        motion_card.layout().addWidget(motion_note)
+        layout.addWidget(motion_card)
+
         foot = QLabel(tr(self.data["language"], "about"))
         foot.setObjectName("Muted")
         foot.setWordWrap(True)
@@ -1285,13 +1320,43 @@ class MainWindow(QMainWindow):
         # standard motion-report fields, so it is intentionally left unchanged.
         with self._backend_lock:
             backend = self._backend
-            if backend is None or self.data["mode"] != "gamepad":
+            if self.data["mode"] != "gamepad":
+                self.diagnostics.motion_output(
+                    0, "Modo teclado: no existe salida IMU de gamepad"
+                )
+                return
+            if backend is None:
+                self.diagnostics.motion_output(0, "Backend de mando no iniciado")
                 return
             if self.data["gamepad_type"] != "playstation":
+                self.diagnostics.motion_output(
+                    0, "Perfil Xbox 360: no dispone de campos IMU estándar"
+                )
+                return
+            supports_motion = getattr(backend, "supports_motion_output", None)
+            if callable(supports_motion) and not supports_motion():
+                self.diagnostics.motion_output(
+                    0, "Backend DS4 sin API de informes extendidos IMU"
+                )
                 return
             apply_motion = getattr(backend, "apply_motion", None)
-            if callable(apply_motion):
-                apply_motion(motion)
+            if not callable(apply_motion):
+                self.diagnostics.motion_output(0, "Backend DS4 sin método apply_motion")
+                return
+            try:
+                sent = int(apply_motion(motion) or 0)
+                total = len(motion.samples)
+                status = (
+                    f"Backend DS4 recibió {sent}/{total} muestras"
+                    if sent == total
+                    else f"Backend DS4 envió {sent}/{total} muestras"
+                )
+                self.diagnostics.motion_output(sent, status)
+            except Exception as error:
+                self.diagnostics.motion_output(
+                    0, f"Error al enviar IMU: {type(error).__name__}: {error}", error=True
+                )
+                self.diagnostics.backend_error(f"Error de salida IMU: {error}")
 
     def _neutralize_backend(self) -> None:
         with self._backend_lock:
@@ -1569,6 +1634,59 @@ class MainWindow(QMainWindow):
             status = tr(language, "recovering")
         else:
             status = tr(language, "stopped")
+
+        if hasattr(self, "motion_status_label"):
+            motion_age = snap["motion_last_packet_age_ms"]
+            motion_recent = motion_age is not None and motion_age <= 1_800
+            if snap["motion_packets"] == 0:
+                motion_status = tr(language, "motion_waiting")
+            elif motion_recent:
+                motion_status = (
+                    f"3DMS RX · {snap['motion_packets_per_second']} pkt/s · seq {snap['motion_sequence']}"
+                )
+            else:
+                motion_status = (
+                    f"3DMS SIN DATOS RECIENTES · {motion_age} ms"
+                    if language == "es"
+                    else f"3DMS STALE · {motion_age} ms since last packet"
+                )
+            self.motion_status_label.setText(motion_status)
+
+            accel = snap["motion_latest_accel"]
+            if accel is None:
+                accel_text = "ACC · SIN MUESTRAS" if language == "es" else "ACC · NO SAMPLES"
+            else:
+                calibration = "CAL OK" if snap["motion_accel_calibrated"] else "CAL..."
+                accel_text = (
+                    f"ACC RAW X:{accel.x} Y:{accel.y} Z:{accel.z} · {calibration}"
+                )
+            self.motion_accel_label.setText(accel_text)
+
+            gyro = snap["motion_latest_gyro"]
+            if gyro is None:
+                gyro_text = "GYRO · SIN MUESTRAS" if language == "es" else "GYRO · NO SAMPLES"
+            else:
+                calibration = "CAL OK" if snap["motion_gyro_calibrated"] else "CAL..."
+                gyro_text = (
+                    f"GYRO RAW X:{gyro.x} Y:{gyro.y} Z:{gyro.z} · {calibration}"
+                )
+            self.motion_gyro_label.setText(gyro_text)
+
+            if language == "es":
+                output_text = (
+                    f"RX: {snap['motion_packets']} paquetes / {snap['motion_samples']} muestras "
+                    f"({snap['motion_packets_per_second']} pkt/s) · "
+                    f"TX backend: {snap['motion_output_samples']} muestras · "
+                    f"errores: {snap['motion_output_errors']}\n{snap['motion_output_status']}"
+                )
+            else:
+                output_text = (
+                    f"RX: {snap['motion_packets']} packets / {snap['motion_samples']} samples "
+                    f"({snap['motion_packets_per_second']} pkt/s) · "
+                    f"backend TX: {snap['motion_output_samples']} samples · "
+                    f"errors: {snap['motion_output_errors']}\n{snap['motion_output_status']}"
+                )
+            self.motion_output_label.setText(output_text)
 
         if hasattr(self, "header_status"):
             self.header_status.setText(status)
