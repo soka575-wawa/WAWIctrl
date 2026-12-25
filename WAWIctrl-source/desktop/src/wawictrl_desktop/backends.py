@@ -274,6 +274,12 @@ class DesktopMouseBackend:
         dy, self._motion_remainder_y = _scale_relative_axis(
             packet.mouse_dy, self.sensitivity, self._motion_remainder_y
         )
+
+        # Apply held-button transitions before movement so the first drag delta
+        # is already interpreted as a drag by the operating system.
+        self._set_button(left=True, pressed=packet.mouse_left_held)
+        self._set_button(left=False, pressed=packet.mouse_right_held)
+
         if sys.platform == "win32":
             if dx or dy:
                 self._user32.mouse_event(0x0001, dx, dy, 0, 0)
@@ -285,8 +291,6 @@ class DesktopMouseBackend:
             if dx or dy:
                 self.device.syn()
 
-        self._set_button(left=True, pressed=packet.mouse_left_held)
-        self._set_button(left=False, pressed=packet.mouse_right_held)
         if packet.mouse_left_click:
             self._click_button(left=True)
         if packet.mouse_right_click:
