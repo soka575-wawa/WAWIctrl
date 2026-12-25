@@ -144,21 +144,33 @@ The first 64 gyroscope samples are used to estimate zero-rate bias while the con
 
 ### Kotlin receiver example
 
-The following example can be placed in an Android game/app Activity or in a small integration service. It receives batches while the Activity is active, converts the raw values using the scales carried in every packet, and preserves the 3DS timestamps.
+The following example is self-contained for a third-party Android app: copy the local constants and receiver into an Activity or small integration service. It receives batches while the Activity is active, converts raw values using the scales carried in every packet, and preserves the 3DS timestamps.
 
-\`\`\`kotlin
+\`\`\`kotlinprivate const val WAWI_MOTION_ACTION =
+    "com.wiwi.wawictrl.android.ACTION_MOTION_SAMPLE"
+private const val WAWI_SENSOR_ACCELEROMETER = 1
+private const val WAWI_SENSOR_GYROSCOPE = 2
+private const val WAWI_EXTRA_TIMESTAMPS_US = "timestamps_us"
+private const val WAWI_EXTRA_SENSOR_TYPES = "sensor_types"
+private const val WAWI_EXTRA_X = "x"
+private const val WAWI_EXTRA_Y = "y"
+private const val WAWI_EXTRA_Z = "z"
+private const val WAWI_EXTRA_ACCEL_RAW_PER_G = "accel_raw_per_g"
+private const val WAWI_EXTRA_GYRO_RAW_PER_DPS_X1000 = "gyro_raw_per_dps_x1000"
+
+
 private val wawiMotionReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != MotionSensorContract.ACTION_MOTION_SAMPLE) return
+        if (intent.action != WAWI_MOTION_ACTION) return
 
-        val timestamps = intent.getLongArrayExtra(MotionSensorContract.EXTRA_TIMESTAMPS_US) ?: return
-        val types = intent.getIntArrayExtra(MotionSensorContract.EXTRA_SENSOR_TYPES) ?: return
-        val x = intent.getIntArrayExtra(MotionSensorContract.EXTRA_X) ?: return
-        val y = intent.getIntArrayExtra(MotionSensorContract.EXTRA_Y) ?: return
-        val z = intent.getIntArrayExtra(MotionSensorContract.EXTRA_Z) ?: return
-        val accelScale = intent.getIntExtra(MotionSensorContract.EXTRA_ACCEL_RAW_PER_G, 0)
+        val timestamps = intent.getLongArrayExtra(WAWI_EXTRA_TIMESTAMPS_US) ?: return
+        val types = intent.getIntArrayExtra(WAWI_EXTRA_SENSOR_TYPES) ?: return
+        val x = intent.getIntArrayExtra(WAWI_EXTRA_X) ?: return
+        val y = intent.getIntArrayExtra(WAWI_EXTRA_Y) ?: return
+        val z = intent.getIntArrayExtra(WAWI_EXTRA_Z) ?: return
+        val accelScale = intent.getIntExtra(WAWI_EXTRA_ACCEL_RAW_PER_G, 0)
         val gyroScaleX1000 = intent.getIntExtra(
-            MotionSensorContract.EXTRA_GYRO_RAW_PER_DPS_X1000, 0
+            WAWI_EXTRA_GYRO_RAW_PER_DPS_X1000, 0
         )
         if (accelScale <= 0 || gyroScaleX1000 <= 0) return
         if (types.size != timestamps.size || x.size != timestamps.size ||
@@ -166,13 +178,13 @@ private val wawiMotionReceiver = object : BroadcastReceiver() {
 
         for (i in timestamps.indices) {
             when (types[i]) {
-                MotionSensorContract.SENSOR_ACCELEROMETER -> {
+                WAWI_SENSOR_ACCELEROMETER -> {
                     val axG = x[i].toFloat() / accelScale
                     val ayG = y[i].toFloat() / accelScale
                     val azG = z[i].toFloat() / accelScale
                     onWawiAccelerometer(axG, ayG, azG, timestamps[i])
                 }
-                MotionSensorContract.SENSOR_GYROSCOPE -> {
+                WAWI_SENSOR_GYROSCOPE -> {
                     val scale = 1000f / gyroScaleX1000
                     val gxDps = x[i] * scale
                     val gyDps = y[i] * scale
@@ -201,4 +213,4 @@ override fun onStop() {
 }
 \`\`\`
 
-Implement \`onWawiAccelerometer\` and \`onWawiGyroscope\` in the game/app, and use the supplied monotonic timestamps to calculate deltas and filter motion. Do not integrate gyro values using wall-clock time. A game/app that does not register this receiver will not see the broadcast.
+Implement \`onWawiAccelerometer\` and \`onWawiGyroscope\` in the game/app, and use the supplied monotonic timestamps to calculate deltas and filter motion. Do not integrate gyro values using wall-clock time. A game/app that does not register this receiver will not see the broadcast. This broadcast is an app-to-app data contract, not a protected system sensor channel; treat the extras as external input and validate them.
