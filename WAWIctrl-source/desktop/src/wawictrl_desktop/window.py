@@ -263,6 +263,7 @@ class MainWindow(QMainWindow):
             self.diagnostics,
             self._process_packet,
             self.bridge.status.emit,
+            on_motion=self._process_motion,
         )
         self._backend: Any = None
         self._mouse_backend: Any = None
@@ -1279,6 +1280,19 @@ class MainWindow(QMainWindow):
             if self._mouse_backend is not None:
                 try: self._mouse_backend.apply(packet)
                 except Exception as error: self.diagnostics.backend_error(f"Error de ratón virtual: {error}")
+    def _process_motion(self, packet_source: str, motion) -> None:
+        # IMU output is part of the DS4 extended report. Xbox 360 has no
+        # standard motion-report fields, so it is intentionally left unchanged.
+        with self._backend_lock:
+            backend = self._backend
+            if backend is None or self.data["mode"] != "gamepad":
+                return
+            if self.data["gamepad_type"] != "playstation":
+                return
+            apply_motion = getattr(backend, "apply_motion", None)
+            if callable(apply_motion):
+                apply_motion(motion)
+
     def _neutralize_backend(self) -> None:
         with self._backend_lock:
             for backend in (self._backend, self._mouse_backend):

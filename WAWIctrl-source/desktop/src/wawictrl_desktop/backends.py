@@ -5,9 +5,13 @@ from __future__ import annotations
 import ctypes
 import sys
 import threading
+import time
 from typing import Any
 
 from .protocol import ControllerPacket
+from .motion import (
+    MOTION_SENSOR_ACCEL, MOTION_SENSOR_GYRO, MotionPacket,
+)
 
 
 def normalize_axis(raw: int, deadzone_percent: int = 8, sensitivity_percent: int = 100) -> float:
@@ -104,6 +108,7 @@ class WindowsGamepadBackend:
         self._trigger_pressed = {"left": False, "right": False}
         self._guide_pressed = False
         self._closed = False
+        self._motion_clock_offset_us: int | None = None
         self.pad.reset()
         self.pad.update()
 
@@ -171,7 +176,70 @@ class WindowsGamepadBackend:
         )
         self.pad.left_trigger(value=left_trigger)
         self.pad.right_trigger(value=right_trigger)
-        self.pad.update()
+        self._update_extended_report()
+    
+    def _update_extended_report(self, sensor_timestamp_us: int | None = None) -> None:
+        """Send a DS4 extended report while keeping sensor and controller clocks aligned."""
+        if self.gamepad_type != "playstation":
+            self.pad.update()
+            return
+
+        sync = getattr(self.pad, "_sync_extended_report", None)
+        send_extended = getattr(self.pad, "update_from_extended_report", None)
+        extended = getattr(self.pad, "extended_report", None)
+        if not callable(sync) or not callable(send_extended) or extended is None:
+            self.pad.update()
+            return
+
+        now_us = int(time.monotonic() * 1_000_000)
+        if sensor_timestamp_us is not None:
+            if self._motion_clock_offset_us is None:
+                # Translate the sender's boot-relative monotonic clock to the host
+                # monotonic clock. This prevents timestamp jumps between 3DCP
+                # controller reports and 3DMS sensor reports.
+                self._motion_clock_offset_us = now_us - int(sensor_timestamp_us)
+            report_time_us = int(sensor_timestamp_us) + self._motion_clock_offset_us
+        elif self._motion_clock_offset_us is not None:
+            report_time_us = now_us - self._motion_clock_offset_us
+        else:
+            report_time_us = now_us
+
+        sync()
+        # DS4 timestamps are in 5.33 us units (187500 ticks/second).
+        extended.Report.wTimestamp = ((report_time_us * 3) // 16) & 0xFFFF
+        send_extended(extended)
+
+    def apply_motion(self, packet: MotionPacket) -> None:
+        """Map 3DS IMU samples into the extended DualShock 4 sensor report."""
+        if self._closed or self.gamepad_type != "playstation":
+            return
+
+        gyro_raw_per_dps = packet.gyro_raw_per_dps_x1000 / 1000.0
+        if gyro_raw_per_dps <= 0:
+            return
+        accel_raw_per_g = float(packet.accel_raw_per_g)
+        if accel_raw_per_g <= 0:
+            return
+
+        for sample in packet.samples:
+            if sample.sensor_type == MOTION_SENSOR_ACCEL:
+                # DS4 reports use approximately 8192 raw counts per g.
+                axes = tuple(
+                    max(-32768, min(32767, round(value * 8192.0 / accel_raw_per_g)))
+                    for value in (sample.x, sample.y, sample.z)
+                )
+                self.pad.accelerometer(*axes)
+            elif sample.sensor_type == MOTION_SENSOR_GYRO:
+                # 3DS packet axes are roll, pitch, yaw. DS4 report order is
+                # pitch, yaw, roll, with 16 raw counts per degree/second.
+                scale = 16.0 / gyro_raw_per_dps
+                pitch = max(-32768, min(32767, round(sample.y * scale)))
+                yaw = max(-32768, min(32767, round(sample.z * scale)))
+                roll = max(-32768, min(32767, round(sample.x * scale)))
+                self.pad.gyroscope(pitch, yaw, roll)
+            else:
+                continue
+            self._update_extended_report(sample.timestamp_us)
 
     def release_all(self) -> None:
         if self._closed:

@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 
 from .diagnostics import Diagnostics
+from .motion import decode_motion_packet
 from .protocol import (
     V1_SIZE, V2_SIZE, V4_SIZE, V5_SIZE, SequenceTracker,
     decode_packet, encode_ack, decode_discovery_request, encode_discovery_response,
@@ -34,10 +35,12 @@ class UdpReceiver:
         diagnostics: Diagnostics,
         on_packet: Callable,
         on_status: Callable[[str], None] | None = None,
+        on_motion: Callable | None = None,
     ) -> None:
         self.diagnostics = diagnostics
         self.on_packet = on_packet
         self.on_status = on_status or (lambda _message: None)
+        self.on_motion = on_motion or (lambda _source, _packet: None)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._socket: socket.socket | None = None
@@ -84,6 +87,7 @@ class UdpReceiver:
 
     def _run(self) -> None:
         sequence = SequenceTracker()
+        motion_sequence = SequenceTracker()
         retry = 0
         while not self._stop.is_set():
             active: socket.socket | None = None
@@ -117,6 +121,28 @@ class UdpReceiver:
                         continue
 
                     self.diagnostics.datagram_received()
+                    if data[:4] == b"3DMS":
+                        motion = decode_motion_packet(data)
+                        if motion is None:
+                            self.diagnostics.invalid_packet("invalid_3dms")
+                            continue
+                        now = time.monotonic()
+                        accepted, gap, reset = motion_sequence.accept(
+                            (address[0], address[1]), motion.sequence, now
+                        )
+                        if not accepted:
+                            self.diagnostics.stale_packet(motion.sequence)
+                            continue
+                        if reset:
+                            self.diagnostics.event("Nueva sesión de sensores IMU")
+                        try:
+                            self.on_motion(address[0], motion)
+                        except Exception as error:
+                            self.diagnostics.backend_error(
+                                f"Error procesando IMU: {type(error).__name__}: {error}"
+                            )
+                        continue
+
                     packet = decode_packet(data)
                     if packet is None:
                         self.diagnostics.invalid_packet(invalid_datagram_reason(data))
