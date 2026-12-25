@@ -10,12 +10,12 @@
 #define GYRO_RING_WORD 94u
 #define GYRO_RING_SIZE 32u
 #define SENSOR_WAIT_NS 5000000LL
+#define ACCEL_NOMINAL_HZ 104ULL
+#define GYRO_NOMINAL_HZ 101ULL
 #define GYRO_CALIBRATION_SAMPLES 64u
 #define GYRO_RAW_PER_DPS_FALLBACK 14.375f
 
-static uint64_t read_index0_tick(volatile u32 *shared, unsigned int word_offset) {
-    /* A 64-bit shared-memory tick may be updated while ARM11 reads it.
-     * Verify the high word stayed stable around the low-word read. */
+static uint64_t read_shared_tick(volatile u32 *shared, unsigned int word_offset) {
     uint32_t high_before;
     uint32_t high_after;
     uint32_t low;
@@ -25,6 +25,48 @@ static uint64_t read_index0_tick(volatile u32 *shared, unsigned int word_offset)
         high_after = shared[word_offset + 1u];
     } while (high_before != high_after);
     return ((uint64_t)high_after << 32) | low;
+}
+
+/* Read a coherent index + current/previous index-zero timestamp snapshot.
+ * HID writes the previous timestamp before replacing the current one. */
+static void read_ring_snapshot(
+    volatile u32 *shared,
+    unsigned int index_word,
+    unsigned int timestamp_word,
+    uint32_t ring_size,
+    uint32_t *current_index,
+    uint64_t *current_index0_tick,
+    uint64_t *previous_index0_tick
+) {
+    uint32_t index_before;
+    uint32_t index_after;
+    uint64_t current_before;
+    uint64_t current_after;
+    uint64_t previous;
+    do {
+        index_before = shared[index_word] & (ring_size - 1u);
+        current_before = read_shared_tick(shared, timestamp_word);
+        previous = read_shared_tick(shared, timestamp_word + 2u);
+        current_after = read_shared_tick(shared, timestamp_word);
+        index_after = shared[index_word] & (ring_size - 1u);
+    } while (index_before != index_after || current_before != current_after);
+
+    *current_index = index_after;
+    *current_index0_tick = current_after;
+    *previous_index0_tick = previous;
+}
+
+static void update_sample_period(
+    uint64_t current_index0_tick,
+    uint64_t previous_index0_tick,
+    uint32_t ring_size,
+    uint64_t *sample_period_ticks
+) {
+    if (current_index0_tick <= previous_index0_tick || sample_period_ticks == NULL) return;
+
+    const uint64_t measured_period =
+        (current_index0_tick - previous_index0_tick) / ring_size;
+    if (measured_period > 0) *sample_period_ticks = measured_period;
 }
 
 static uint64_t ticks_to_microseconds(uint64_t ticks) {
@@ -123,8 +165,17 @@ static void enqueue_sample(
 static void drain_accelerometer_ring(WawiMotionCapture *capture) {
     if (!capture->accelerometer_enabled || hidSharedMem == NULL) return;
 
-    const uint32_t current_index = hidSharedMem[ACCEL_INDEX_WORD] & (ACCEL_RING_SIZE - 1u);
-    const uint64_t index0_tick = read_index0_tick(hidSharedMem, ACCEL_INDEX_WORD - 4u);
+    uint32_t current_index;
+    uint64_t index0_tick;
+    uint64_t previous_index0_tick;
+    read_ring_snapshot(
+        hidSharedMem, ACCEL_INDEX_WORD, ACCEL_INDEX_WORD - 4u, ACCEL_RING_SIZE,
+        &current_index, &index0_tick, &previous_index0_tick
+    );
+    update_sample_period(
+        index0_tick, previous_index0_tick, ACCEL_RING_SIZE,
+        &capture->accel_sample_period_ticks
+    );
     uint32_t updates = estimate_ring_updates(
         capture->accel_last_index,
         current_index,
@@ -169,8 +220,17 @@ static void drain_accelerometer_ring(WawiMotionCapture *capture) {
 static void drain_gyroscope_ring(WawiMotionCapture *capture) {
     if (!capture->gyroscope_enabled || hidSharedMem == NULL) return;
 
-    const uint32_t current_index = hidSharedMem[GYRO_INDEX_WORD] & (GYRO_RING_SIZE - 1u);
-    const uint64_t index0_tick = read_index0_tick(hidSharedMem, GYRO_INDEX_WORD - 4u);
+    uint32_t current_index;
+    uint64_t index0_tick;
+    uint64_t previous_index0_tick;
+    read_ring_snapshot(
+        hidSharedMem, GYRO_INDEX_WORD, GYRO_INDEX_WORD - 4u, GYRO_RING_SIZE,
+        &current_index, &index0_tick, &previous_index0_tick
+    );
+    update_sample_period(
+        index0_tick, previous_index0_tick, GYRO_RING_SIZE,
+        &capture->gyro_sample_period_ticks
+    );
     uint32_t updates = estimate_ring_updates(
         capture->gyro_last_index,
         current_index,
@@ -271,14 +331,30 @@ bool wawi_motion_capture_start(WawiMotionCapture *capture) {
     }
 
     if (capture->accelerometer_enabled) {
-        capture->accel_last_index = hidSharedMem[ACCEL_INDEX_WORD] & (ACCEL_RING_SIZE - 1u);
-        capture->accel_last_index0_tick = read_index0_tick(hidSharedMem, ACCEL_INDEX_WORD - 4u);
-        capture->accel_sample_period_ticks = (uint64_t)SYSCLOCK_ARM11 / 512ULL;
+        uint64_t previous_index0_tick;
+        read_ring_snapshot(
+            hidSharedMem, ACCEL_INDEX_WORD, ACCEL_INDEX_WORD - 4u, ACCEL_RING_SIZE,
+            &capture->accel_last_index, &capture->accel_last_index0_tick,
+            &previous_index0_tick
+        );
+        capture->accel_sample_period_ticks = (uint64_t)SYSCLOCK_ARM11 / ACCEL_NOMINAL_HZ;
+        update_sample_period(
+            capture->accel_last_index0_tick, previous_index0_tick, ACCEL_RING_SIZE,
+            &capture->accel_sample_period_ticks
+        );
     }
     if (capture->gyroscope_enabled) {
-        capture->gyro_last_index = hidSharedMem[GYRO_INDEX_WORD] & (GYRO_RING_SIZE - 1u);
-        capture->gyro_last_index0_tick = read_index0_tick(hidSharedMem, GYRO_INDEX_WORD - 4u);
-        capture->gyro_sample_period_ticks = (uint64_t)SYSCLOCK_ARM11 / 101ULL;
+        uint64_t previous_index0_tick;
+        read_ring_snapshot(
+            hidSharedMem, GYRO_INDEX_WORD, GYRO_INDEX_WORD - 4u, GYRO_RING_SIZE,
+            &capture->gyro_last_index, &capture->gyro_last_index0_tick,
+            &previous_index0_tick
+        );
+        capture->gyro_sample_period_ticks = (uint64_t)SYSCLOCK_ARM11 / GYRO_NOMINAL_HZ;
+        update_sample_period(
+            capture->gyro_last_index0_tick, previous_index0_tick, GYRO_RING_SIZE,
+            &capture->gyro_sample_period_ticks
+        );
         capture->gyro_calibrated = false;
     }
 
@@ -378,4 +454,17 @@ uint16_t wawi_motion_capture_gyro_raw_per_dps_x1000(const WawiMotionCapture *cap
         ? capture->gyro_raw_per_dps : GYRO_RAW_PER_DPS_FALLBACK;
     const unsigned int value = (unsigned int)lroundf(coefficient * 1000.0f);
     return value > 65535u ? 65535u : (uint16_t)value;
+}
+
+
+float wawi_motion_capture_accel_hz(const WawiMotionCapture *capture) {
+    if (capture == NULL || !capture->accelerometer_enabled ||
+        capture->accel_sample_period_ticks == 0) return 0.0f;
+    return (float)SYSCLOCK_ARM11 / (float)capture->accel_sample_period_ticks;
+}
+
+float wawi_motion_capture_gyro_hz(const WawiMotionCapture *capture) {
+    if (capture == NULL || !capture->gyroscope_enabled ||
+        capture->gyro_sample_period_ticks == 0) return 0.0f;
+    return (float)SYSCLOCK_ARM11 / (float)capture->gyro_sample_period_ticks;
 }

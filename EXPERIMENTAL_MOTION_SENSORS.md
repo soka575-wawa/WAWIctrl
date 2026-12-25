@@ -168,3 +168,10 @@ Orden recomendado:
 - No modificar el paquete 3DCP v5 para transportar sensores.
 - No cambiar el procesamiento actual de controles de 60 Hz, refresco UI de 10 Hz, comportamiento de pantallas ni perfiles de salida existentes.
 - No fusionar soporte de sensores hasta medir la tasa en hardware y validar receptores y aplicaciones reales.
+
+
+### Implementation review update (2026-12-25)
+
+- Accelerometer and gyroscope sample periods are now estimated from the HID shared-memory index-zero timestamps (current and previous values), with 104 Hz and 101 Hz used only as startup fallbacks. The firmware records measured rates and overrun counts in `network.log`.
+- The Linux/Windows DS4 receiver now emits ordinary controller reports for 3DCP updates and extended DS4 reports only when a new 3DMS sample arrives. This avoids manufacturing repeated sensor events at the controller's 60 Hz update rate.
+- DS4 gyro values are scaled to the virtual controller's 1024 units/(degree/second) sensor convention using the vgamepad Linux DS4 calibration scale. This still requires hardware/game validation of axis orientation and Windows driver behavior.

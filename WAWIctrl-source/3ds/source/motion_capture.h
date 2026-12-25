@@ -56,5 +56,7 @@ uint32_t wawi_motion_capture_dropped(const WawiMotionCapture *capture);
 uint32_t wawi_motion_capture_overruns(const WawiMotionCapture *capture);
 uint16_t wawi_motion_capture_accel_raw_per_g(void);
 uint16_t wawi_motion_capture_gyro_raw_per_dps_x1000(const WawiMotionCapture *capture);
+float wawi_motion_capture_accel_hz(const WawiMotionCapture *capture);
+float wawi_motion_capture_gyro_hz(const WawiMotionCapture *capture);
 
 #endif

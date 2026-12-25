@@ -295,6 +295,8 @@ class FakeDS4MotionPad(FakeDS4Pad):
         self.calls.append(("gyroscope", (x_value, y_value, z_value)))
     def accelerometer(self, x_value, y_value, z_value):
         self.calls.append(("accelerometer", (x_value, y_value, z_value)))
+    def update_from_report(self, report):
+        self.calls.append(("update_from_report",))
     def update_from_extended_report(self, report):
         self.calls.append(("update_from_extended_report", report.Report.wTimestamp))
 
@@ -338,7 +340,7 @@ class MotionBackendTests(unittest.TestCase):
                 backend.apply_motion(packet_value)
                 calls = backend.pad.calls
                 self.assertIn(("accelerometer", (8192, -4096, 16384)), calls)
-                self.assertIn(("gyroscope", (-7999, 0, 16000)), calls)
+                self.assertIn(("gyroscope", (-8192, 0, 16384)), calls)
                 timestamps = [
                     item[1] for item in calls if item[0] == "update_from_extended_report"
                 ]
@@ -351,6 +353,39 @@ class MotionBackendTests(unittest.TestCase):
                 self.assertLess(delta, 2500)
             finally:
                 backend.close()
+
+
+    def test_controller_reports_do_not_emit_fake_imu_samples(self):
+        button_names = (
+            "DS4_BUTTON_CROSS DS4_BUTTON_CIRCLE DS4_BUTTON_SQUARE DS4_BUTTON_TRIANGLE "
+            "DS4_BUTTON_SHOULDER_LEFT DS4_BUTTON_SHOULDER_RIGHT DS4_BUTTON_OPTIONS "
+            "DS4_BUTTON_SHARE DS4_BUTTON_THUMB_LEFT DS4_BUTTON_THUMB_RIGHT "
+            "DS4_BUTTON_TRIGGER_LEFT DS4_BUTTON_TRIGGER_RIGHT"
+        ).split()
+        buttons = types.SimpleNamespace(**{name: index for index, name in enumerate(button_names)})
+        special = types.SimpleNamespace(DS4_SPECIAL_BUTTON_PS=1)
+        dpad = types.SimpleNamespace(
+            DS4_BUTTON_DPAD_NONE=8, DS4_BUTTON_DPAD_NORTH=0, DS4_BUTTON_DPAD_NORTHEAST=1,
+            DS4_BUTTON_DPAD_EAST=2, DS4_BUTTON_DPAD_SOUTHEAST=3, DS4_BUTTON_DPAD_SOUTH=4,
+            DS4_BUTTON_DPAD_SOUTHWEST=5, DS4_BUTTON_DPAD_WEST=6, DS4_BUTTON_DPAD_NORTHWEST=7,
+        )
+        fake = types.SimpleNamespace(
+            DS4_BUTTONS=buttons, DS4_SPECIAL_BUTTONS=special,
+            DS4_DPAD_DIRECTIONS=dpad, VDS4Gamepad=FakeDS4MotionPad,
+        )
+        with patch.dict(sys.modules, {"vgamepad": fake}):
+            backend = WindowsGamepadBackend(
+                deadzone=0, sensitivity=100, right_deadzone=0,
+                right_sensitivity=100, gamepad_type="playstation",
+            )
+            try:
+                backend.pad.calls.clear()
+                backend.apply(packet(circle_x=32, circle_y=-16))
+                self.assertIn(("update_from_report",), backend.pad.calls)
+                self.assertFalse(any(call[0] == "update_from_extended_report" for call in backend.pad.calls))
+            finally:
+                backend.close()
+
 
 
 

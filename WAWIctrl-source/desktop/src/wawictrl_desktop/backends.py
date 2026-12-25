@@ -109,6 +109,7 @@ class WindowsGamepadBackend:
         self._guide_pressed = False
         self._closed = False
         self._motion_clock_offset_us: int | None = None
+        self._last_motion_report_time_us: int | None = None
         self.pad.reset()
         self.pad.update()
 
@@ -176,27 +177,32 @@ class WindowsGamepadBackend:
         )
         self.pad.left_trigger(value=left_trigger)
         self.pad.right_trigger(value=right_trigger)
-        self._update_extended_report()
+        self._send_controller_report()
     
-    def _update_extended_report(self, sensor_timestamp_us: int | None = None) -> None:
-        """Send a DS4 extended report while keeping sensor and controller clocks aligned."""
+    def _send_controller_report(self) -> None:
+        """Update buttons/sticks without fabricating a new IMU sample."""
+        if self.gamepad_type == "playstation":
+            send_controller = getattr(self.pad, "update_from_report", None)
+            if callable(send_controller):
+                send_controller(self.pad.report)
+                return
+        self.pad.update()
+
+    def _send_motion_report(self, sensor_timestamp_us: int | None) -> None:
+        """Send one real sensor sample in a DS4 extended report."""
         if self.gamepad_type != "playstation":
-            self.pad.update()
             return
 
         sync = getattr(self.pad, "_sync_extended_report", None)
         send_extended = getattr(self.pad, "update_from_extended_report", None)
         extended = getattr(self.pad, "extended_report", None)
         if not callable(sync) or not callable(send_extended) or extended is None:
-            self.pad.update()
+            # Older third-party vgamepad builds cannot transport IMU data.
             return
 
         now_us = int(time.monotonic() * 1_000_000)
         if sensor_timestamp_us is not None:
             if self._motion_clock_offset_us is None:
-                # Translate the sender's boot-relative monotonic clock to the host
-                # monotonic clock. This prevents timestamp jumps between 3DCP
-                # controller reports and 3DMS sensor reports.
                 self._motion_clock_offset_us = now_us - int(sensor_timestamp_us)
             report_time_us = int(sensor_timestamp_us) + self._motion_clock_offset_us
         elif self._motion_clock_offset_us is not None:
@@ -204,8 +210,14 @@ class WindowsGamepadBackend:
         else:
             report_time_us = now_us
 
+        # Network jitter can make an older sample arrive after a newer controller
+        # report. DS4 timestamps must never move backwards.
+        if self._last_motion_report_time_us is not None:
+            report_time_us = max(report_time_us, self._last_motion_report_time_us + 1)
+        self._last_motion_report_time_us = report_time_us
+
         sync()
-        # DS4 timestamps are in 5.33 us units (187500 ticks/second).
+        # DS4 timestamps are unsigned 16-bit units of 16/3 microseconds.
         extended.Report.wTimestamp = ((report_time_us * 3) // 16) & 0xFFFF
         send_extended(extended)
 
@@ -232,20 +244,27 @@ class WindowsGamepadBackend:
             elif sample.sensor_type == MOTION_SENSOR_GYRO:
                 # 3DS packet axes are roll, pitch, yaw. DS4 report order is
                 # pitch, yaw, roll, with 16 raw counts per degree/second.
-                scale = 16.0 / gyro_raw_per_dps
+                # vgamepad's Linux DS4 sensor device normalizes the virtual
+                # report with 62.5x to 1024 units/(degree/second). Feed 16.384
+                # DS4 raw counts per degree/second to match that standard scale.
+                scale = 1024.0 / (62.5 * gyro_raw_per_dps)
                 pitch = max(-32768, min(32767, round(sample.y * scale)))
                 yaw = max(-32768, min(32767, round(sample.z * scale)))
                 roll = max(-32768, min(32767, round(sample.x * scale)))
                 self.pad.gyroscope(pitch, yaw, roll)
             else:
                 continue
-            self._update_extended_report(sample.timestamp_us)
+            self._send_motion_report(sample.timestamp_us)
 
     def release_all(self) -> None:
         if self._closed:
             return
         self.pad.reset()
-        self.pad.update()
+        if self.gamepad_type == "playstation":
+            self._send_motion_report(None)
+            self._send_controller_report()
+        else:
+            self.pad.update()
         self._pressed.clear()
         self._guide_pressed = False
         self._trigger_pressed = {"left": False, "right": False}

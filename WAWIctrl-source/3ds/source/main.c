@@ -4056,6 +4056,7 @@ int main(int argc, char **argv) {
     uint16_t sequence = 0;
     uint16_t motionSequence = 0;
     uint32_t lastMotionDropLog = 0;
+    uint64_t lastMotionStatsMs = 0;
     int lastError = 0;
     unsigned int frame = 0;
     bool ipComboWasActive = false;
@@ -4595,6 +4596,20 @@ int main(int argc, char **argv) {
                 (int)(motionDrops > INT_MAX ? INT_MAX : motionDrops),
                 "sensor ring overrun or capture queue full"
             );
+        }
+
+        if (nowMs - lastMotionStatsMs >= 5000u) {
+            char motionStats[96];
+            snprintf(
+                motionStats, sizeof(motionStats),
+                "accel=%.1f Hz; gyro=%.1f Hz; calibration=%s; dropped=%u",
+                wawi_motion_capture_accel_hz(&motionCapture),
+                wawi_motion_capture_gyro_hz(&motionCapture),
+                wawi_motion_capture_gyro_calibrated(&motionCapture) ? "ready" : "pending",
+                (unsigned int)motionDrops
+            );
+            log_network_event("Estado del flujo IMU", 0, motionStats);
+            lastMotionStatsMs = nowMs;
         }
         if (motionCapture.gyroscope_enabled &&
             !wawi_motion_capture_gyro_calibrated(&motionCapture)) {
