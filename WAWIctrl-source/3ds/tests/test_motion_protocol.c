@@ -39,6 +39,7 @@ int main(void) {
     const size_t length = wawi_motion_packet_encode(
         packet, sizeof(packet), 0x1234,
         WAWI_MOTION_FLAG_ACCEL_ENABLED |
+            WAWI_MOTION_FLAG_ACCEL_CALIBRATED |
             WAWI_MOTION_FLAG_GYRO_ENABLED |
             WAWI_MOTION_FLAG_GYRO_CALIBRATED,
         512, 14375, samples, 2
@@ -49,7 +50,7 @@ int main(void) {
     assert(packet[4] == WAWI_MOTION_PACKET_VERSION);
     assert(packet[5] == 2);
     assert(read_u16_be(&packet[6]) == 0x1234);
-    assert(read_u16_be(&packet[8]) == 7);
+    assert(read_u16_be(&packet[8]) == 15);
     assert(read_u16_be(&packet[10]) == 512);
     assert(read_u16_be(&packet[12]) == 14375);
 
@@ -82,7 +83,7 @@ int main(void) {
         packet, 43, 0, 7, 512, 14375, samples, 2
     ) == 0);
     assert(wawi_motion_packet_encode(
-        packet, sizeof(packet), 0, 0x0008, 512, 14375, samples, 2
+        packet, sizeof(packet), 0, 0x0010, 512, 14375, samples, 2
     ) == 0);
     assert(wawi_motion_packet_encode(
         packet, sizeof(packet), 0, 7, 0, 14375, samples, 2
@@ -93,6 +94,14 @@ int main(void) {
     assert(wawi_motion_packet_encode(
         packet, sizeof(packet), 0,
         WAWI_MOTION_FLAG_GYRO_ENABLED, 512, 14375, samples, 2
+    ) == 0);
+    assert(wawi_motion_packet_encode(
+        packet, sizeof(packet), 0,
+        WAWI_MOTION_FLAG_ACCEL_ENABLED, 512, 14375, &samples[0], 1
+    ) == 0);
+    assert(wawi_motion_packet_encode(
+        packet, sizeof(packet), 0,
+        WAWI_MOTION_FLAG_GYRO_ENABLED, 512, 14375, &samples[1], 1
     ) == 0);
 
     WawiMotionSample invalid_sample = samples[0];
