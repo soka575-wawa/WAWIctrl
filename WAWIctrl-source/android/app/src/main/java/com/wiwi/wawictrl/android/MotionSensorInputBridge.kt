@@ -2,12 +2,17 @@ package com.wiwi.wawictrl.android
 
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.atomic.AtomicLong
+import java.util.Locale
 
 /** Non-blocking bridge from the UDP worker to the Android per-InputDevice sensor stream. */
 internal object MotionSensorInputBridge {
     private val queue = ArrayBlockingQueue<MotionPacket>(64)
     private val sentPackets = AtomicLong(0)
     private val droppedPackets = AtomicLong(0)
+    private val androidAccelEvents = AtomicLong(0)
+    private val androidGyroEvents = AtomicLong(0)
+    @Volatile private var lastAndroidAccel = "—"
+    @Volatile private var lastAndroidGyro = "—"
 
     @Volatile private var active = false
     @Volatile private var androidDeviceReady = false
@@ -84,7 +89,7 @@ internal object MotionSensorInputBridge {
     fun updateAndroidDevice(
         present: Boolean, hasAccelerometer: Boolean, hasGyroscope: Boolean, supported: Boolean = true
     ) {
-        androidDeviceReady = present && (hasAccelerometer || hasGyroscope)
+        androidDeviceReady = present && hasAccelerometer && hasGyroscope
         when {
             !supported -> {
                 spanishStatus = "Sensores por InputDevice requieren Android 12+"
@@ -117,11 +122,22 @@ internal object MotionSensorInputBridge {
         }
     }
 
+    fun recordAndroidSensorEvent(sensorType: Int, values: FloatArray, timestampNs: Long) {
+        val formatted = values.take(3).joinToString(prefix = "[", postfix = "]") { "%.2f".format(Locale.US, it) }
+        when (sensorType) {
+            android.hardware.Sensor.TYPE_ACCELEROMETER -> {
+                lastAndroidAccel = formatted
+                androidAccelEvents.incrementAndGet()
+            }
+            android.hardware.Sensor.TYPE_GYROSCOPE -> {
+                lastAndroidGyro = formatted
+                androidGyroEvents.incrementAndGet()
+            }
+        }
+    }
+
     fun publish(packet: MotionPacket) {
         if (!active || !androidDeviceReady) return
-        val needed = MOTION_FLAG_ACCEL_ENABLED or MOTION_FLAG_GYRO_ENABLED or
-            MOTION_FLAG_ACCEL_CALIBRATED or MOTION_FLAG_GYRO_CALIBRATED
-        if ((packet.flags and needed) != needed) return
         if (!queue.offer(packet)) {
             queue.poll()
             if (queue.offer(packet)) droppedPackets.incrementAndGet()
@@ -148,7 +164,12 @@ internal object MotionSensorInputBridge {
 
     fun status(english: Boolean): String {
         val base = if (english) englishStatus else spanishStatus
-        return "$base · TX ${sentPackets.get()} / drops ${droppedPackets.get()}"
+        val androidValues = if (english) {
+            "Android callbacks A:${androidAccelEvents.get()} G:${androidGyroEvents.get()} · last A:$lastAndroidAccel G:$lastAndroidGyro"
+        } else {
+            "Callbacks Android A:${androidAccelEvents.get()} G:${androidGyroEvents.get()} · ult A:$lastAndroidAccel G:$lastAndroidGyro"
+        }
+        return "$base · TX ${sentPackets.get()} / drops ${droppedPackets.get()} · $androidValues"
     }
 
     private fun detachWorker() {

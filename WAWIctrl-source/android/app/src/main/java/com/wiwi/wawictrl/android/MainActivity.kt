@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.IBinder
 import android.os.RemoteException
@@ -22,6 +23,9 @@ import android.text.InputType
 import android.view.InputDevice
 import android.hardware.input.InputManager
 import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
@@ -374,6 +378,20 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private lateinit var motionAccelView: TextView
     private lateinit var motionGyroView: TextView
     private lateinit var motionOutputView: TextView
+    private var motionSensorManager: SensorManager? = null
+    private var motionSensorDeviceId = -1
+    private var motionSensorHandlerThread: HandlerThread? = null
+    private var motionSensorHandler: Handler? = null
+    private var motionInputSensors: List<Sensor> = emptyList()
+    private val motionSensorEventListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            MotionSensorInputBridge.recordAndroidSensorEvent(
+                event.sensor.type, event.values, event.timestamp
+            )
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
     private lateinit var touchPanelView: TouchPanelView
 
     private val indicators = linkedMapOf<String, TextView>()
@@ -1910,6 +1928,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     }
 
     private fun stopHidController(finalStatus: String = "MANDO VIRTUAL DETENIDO") {
+        stopMotionSensorMonitoring()
         MotionSensorInputBridge.detach()
         resetHidReportDeduplication()
         ControllerDiagnostics.setHidBackend("No activo")
@@ -1948,6 +1967,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     }
 
     private fun cleanupHidController() {
+        stopMotionSensorMonitoring()
         MotionSensorInputBridge.detach()
         resetHidReportDeduplication()
         ControllerDiagnostics.setHidBackend("No activo")
@@ -2024,23 +2044,63 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             .mapNotNull { InputDevice.getDevice(it) }
             .firstOrNull { it.name == MotionUinputEncoder.DEVICE_NAME }
         if (device == null) {
+            stopMotionSensorMonitoring()
             MotionSensorInputBridge.updateAndroidDevice(false, false, false)
             return
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            stopMotionSensorMonitoring()
             MotionSensorInputBridge.updateAndroidDevice(false, false, false, supported = false)
             return
         }
         try {
-            val sensors = device.sensorManager.getSensorList(Sensor.TYPE_ALL)
-            val hasAccelerometer = sensors.any { it.type == Sensor.TYPE_ACCELEROMETER }
-            val hasGyroscope = sensors.any { it.type == Sensor.TYPE_GYROSCOPE }
+            if (motionSensorDeviceId != device.id || motionSensorManager == null) {
+                stopMotionSensorMonitoring()
+                val manager = device.sensorManager
+                val available = manager.getSensorList(Sensor.TYPE_ALL).filter {
+                    it.type == Sensor.TYPE_ACCELEROMETER || it.type == Sensor.TYPE_GYROSCOPE
+                }
+                val thread = HandlerThread("WAWIctrl-InputDevice-Sensors").apply { start() }
+                val handler = Handler(thread.looper)
+                val registered = available.filter { sensor ->
+                    manager.registerListener(
+                        motionSensorEventListener, sensor,
+                        SensorManager.SENSOR_DELAY_FASTEST, handler
+                    )
+                }
+                motionSensorManager = manager
+                motionSensorDeviceId = device.id
+                motionSensorHandlerThread = thread
+                motionSensorHandler = handler
+                motionInputSensors = registered
+                if (registered.isEmpty()) {
+                    stopMotionSensorMonitoring()
+                    MotionSensorInputBridge.updateAndroidDevice(true, false, false)
+                    return
+                }
+            }
+            val hasAccelerometer = motionInputSensors.any { it.type == Sensor.TYPE_ACCELEROMETER }
+            val hasGyroscope = motionInputSensors.any { it.type == Sensor.TYPE_GYROSCOPE }
             MotionSensorInputBridge.updateAndroidDevice(true, hasAccelerometer, hasGyroscope)
         } catch (error: Exception) {
+            stopMotionSensorMonitoring()
             MotionSensorInputBridge.setError(
-                "No se pudo consultar SensorManager del dispositivo: ${error.message ?: error.javaClass.simpleName}"
+                "No se pudieron registrar los sensores del dispositivo: ${error.message ?: error.javaClass.simpleName}"
             )
         }
+    }
+
+    private fun stopMotionSensorMonitoring() {
+        val manager = motionSensorManager
+        if (manager != null) {
+            try { manager.unregisterListener(motionSensorEventListener) } catch (_: Exception) { }
+        }
+        motionSensorManager = null
+        motionSensorDeviceId = -1
+        motionInputSensors = emptyList()
+        motionSensorHandler = null
+        motionSensorHandlerThread?.quitSafely()
+        motionSensorHandlerThread = null
     }
 
     private fun setHidStatus(message: String, muted: Boolean) {
