@@ -338,7 +338,8 @@ class MotionBackendTests(unittest.TestCase):
                 right_sensitivity=100, gamepad_type="playstation",
             )
             try:
-                backend.apply_motion(packet_value)
+                self.assertTrue(backend.supports_motion_output())
+                self.assertEqual(2, backend.apply_motion(packet_value))
                 calls = backend.pad.calls
                 self.assertIn(("accelerometer", (8192, -4096, 16384)), calls)
                 self.assertIn(("gyroscope", (-8191, 0, 16384)), calls)
