@@ -236,9 +236,8 @@ internal class MotionUinputDevice(
     private fun startOutputReader(stream: InputStream, threadName: String) {
         Thread({
             try {
-                InputStreamReader(stream, StandardCharsets.UTF_8).use { reader ->
-                    while (true) {
-                        val line = reader.readLine() ?: break
+                InputStreamReader(stream, StandardCharsets.UTF_8).buffered().use { reader ->
+                    reader.lineSequence().forEach { line ->
                         if (line.isNotBlank()) lastOutput.set(line.take(300))
                     }
                 }
