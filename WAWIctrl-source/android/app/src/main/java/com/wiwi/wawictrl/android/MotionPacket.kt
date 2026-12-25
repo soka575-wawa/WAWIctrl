@@ -79,6 +79,11 @@ internal data class MotionPacket(
  */
 object MotionSensorContract {
     const val ACTION_MOTION_SAMPLE = "com.wiwi.wawictrl.android.ACTION_MOTION_SAMPLE"
+    const val SENSOR_ACCELEROMETER = 1
+    const val SENSOR_GYROSCOPE = 2
+    const val FLAG_ACCELEROMETER_ENABLED = 1
+    const val FLAG_GYROSCOPE_ENABLED = 2
+    const val FLAG_GYROSCOPE_CALIBRATED = 4
     const val EXTRA_SEQUENCE = "sequence"
     const val EXTRA_FLAGS = "flags"
     const val EXTRA_ACCEL_RAW_PER_G = "accel_raw_per_g"

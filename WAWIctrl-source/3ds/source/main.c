@@ -3999,17 +3999,24 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    char statusMessage[96] = "";
+    if (!lcdReady) {
+        snprintf(statusMessage, sizeof(statusMessage),
+                 UI_TEXT("Aviso: control de LCD no disponible.",
+                         "Warning: LCD backlight control unavailable."));
+    }
+
     if (wawi_motion_capture_start(&motionCapture)) {
         log_network_event(
             "Sensores de movimiento HID activados",
             0,
             "accelerometer/gyroscope capture worker started; keep the console still during gyro calibration"
         );
-        if (motionCapture.gyroscope_enabled) {
+        if (lcdReady && motionCapture.gyroscope_enabled) {
             snprintf(statusMessage, sizeof(statusMessage),
                      UI_TEXT("Calibrando IMU: manten la 3DS quieta.",
                              "Calibrating IMU: keep the 3DS still."));
-        } else {
+        } else if (lcdReady && motionCapture.accelerometer_enabled) {
             snprintf(statusMessage, sizeof(statusMessage),
                      UI_TEXT("Acelerometro activo; giroscopio no disponible.",
                              "Accelerometer active; gyroscope unavailable."));
@@ -4020,14 +4027,11 @@ int main(int argc, char **argv) {
             -1,
             "HID sensor activation or capture-thread startup failed; controller input remains active"
         );
-        snprintf(statusMessage, sizeof(statusMessage),
-                 UI_TEXT("IMU no disponible; mando normal activo.",
-                         "IMU unavailable; standard controls remain active."));
-    }
-
-    char statusMessage[96] = "";
-    if (!lcdReady) {
-        snprintf(statusMessage, sizeof(statusMessage), UI_TEXT("Aviso: control de LCD no disponible.", "Warning: LCD backlight control unavailable."));
+        if (lcdReady) {
+            snprintf(statusMessage, sizeof(statusMessage),
+                     UI_TEXT("IMU no disponible; mando normal activo.",
+                             "IMU unavailable; standard controls remain active."));
+        }
     }
 
     uint16_t sequence = 0;
@@ -4574,8 +4578,7 @@ int main(int argc, char **argv) {
             );
         }
         if (motionCapture.gyroscope_enabled &&
-            !wawi_motion_capture_gyro_calibrated(&motionCapture) &&
-            motionCapture.gyro_calibration_samples >= 16u) {
+            !wawi_motion_capture_gyro_calibrated(&motionCapture))
             snprintf(statusMessage, sizeof(statusMessage),
                      UI_TEXT("Calibrando IMU: manten la 3DS quieta.",
                              "Calibrating IMU: keep the 3DS still."));

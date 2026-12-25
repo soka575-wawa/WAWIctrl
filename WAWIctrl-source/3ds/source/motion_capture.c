@@ -301,13 +301,10 @@ void wawi_motion_capture_stop(WawiMotionCapture *capture) {
 
     if (capture->worker_started && capture->worker != NULL) {
         __atomic_store_n(&capture->stop_requested, true, __ATOMIC_RELEASE);
-            Result joinResult = threadJoin(capture->worker, 100000000ULL);
-        if (R_FAILED(joinResult)) {
-            /* The worker normally wakes within SENSOR_WAIT_NS; retry once before
-             * freeing its handle so no thread can outlive this capture object. */
-            joinResult = threadJoin(capture->worker, 100000000ULL);
-        }
-        if (R_SUCCEEDED(joinResult)) threadFree(capture->worker);
+        /* The worker's HID wait has a 5 ms timeout, so this join is bounded
+         * in practice and guarantees no read after HID shared memory is freed. */
+        (void)threadJoin(capture->worker, U64_MAX);
+        threadFree(capture->worker);
         capture->worker = NULL;
         capture->worker_started = false;
     }
@@ -336,6 +333,18 @@ size_t wawi_motion_capture_drain(
         tail++;
     }
     __atomic_store_n(&capture->queue_tail, tail, __ATOMIC_RELEASE);
+
+    /* The worker drains accelerometer and gyro rings separately. Merge by the
+     * sensor timestamps so the unified DS4 IMU report stream remains monotonic. */
+    for (size_t i = 1; i < count; ++i) {
+        const WawiMotionSample value = output[i];
+        size_t j = i;
+        while (j > 0 && output[j - 1].timestamp_us > value.timestamp_us) {
+            output[j] = output[j - 1];
+            --j;
+        }
+        output[j] = value;
+    }
     return count;
 }
 

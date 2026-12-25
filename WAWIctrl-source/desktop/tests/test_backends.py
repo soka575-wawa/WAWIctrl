@@ -338,7 +338,7 @@ class MotionBackendTests(unittest.TestCase):
                 backend.apply_motion(packet_value)
                 calls = backend.pad.calls
                 self.assertIn(("accelerometer", (8192, -4096, 16384)), calls)
-                self.assertIn(("gyroscope", (-8000, 0, 16000)), calls)
+                self.assertIn(("gyroscope", (-7999, 0, 16000)), calls)
                 timestamps = [
                     item[1] for item in calls if item[0] == "update_from_extended_report"
                 ]

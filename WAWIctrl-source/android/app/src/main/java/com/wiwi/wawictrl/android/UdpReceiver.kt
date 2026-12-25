@@ -25,7 +25,7 @@ private fun invalidDatagramReason(data: ByteArray, length: Int): String {
 }
 
 /** UDP worker owned by ControllerStatusService; it retries socket failures while running. */
-class UdpReceiver(
+internal class UdpReceiver(
     private val port: Int,
     private val onListening: () -> Unit,
     private val onPacket: (String, ControllerPacket) -> Unit,
