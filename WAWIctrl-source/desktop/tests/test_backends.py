@@ -150,7 +150,7 @@ class LinuxMouseBackendTests(unittest.TestCase):
                 self.assertIn((ec.EV_KEY, ec.BTN_RIGHT, 1), FakeUInput.instance.writes)
 
                 backend.apply(packet(protocol_version=4))
-                self.assertEqual((ec.EV_KEY, ec.BTN_RIGHT, 0), FakeUInput.instance.writes[-2])
+                self.assertEqual((ec.EV_KEY, ec.BTN_RIGHT, 0), FakeUInput.instance.writes[-1])
             finally:
                 backend.close()
 
