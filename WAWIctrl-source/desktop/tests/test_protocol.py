@@ -40,7 +40,7 @@ def make_v2(sequence=1, buttons=0, x=0, y=0, rx=0, ry=0, lt=0, rt=0, flags=0):
     )
 
 
-def make_v4(sequence=7, *, source_flags=0x1C, touchpad_flags=0x07,
+def make_v4(sequence=7, *, source_flags=0x1C, touchpad_flags=0x1F,
             dx=-120, dy=90):
     base = make_v2(sequence=sequence, buttons=0x1234, x=12, y=-34,
                    rx=56, ry=-78, lt=99, rt=201, flags=0x1F)
@@ -102,6 +102,8 @@ class ProtocolTests(unittest.TestCase):
         self.assertTrue(packet.touchpad_contact)
         self.assertTrue(packet.mouse_left_click)
         self.assertTrue(packet.mouse_right_click)
+        self.assertTrue(packet.mouse_left_held)
+        self.assertTrue(packet.mouse_right_held)
         self.assertEqual((packet.mouse_dx, packet.mouse_dy), (-120, 90))
 
     def test_decodes_v5_raw_new3ds_controls(self):
