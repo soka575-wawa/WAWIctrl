@@ -135,6 +135,8 @@ static bool renderedRightStickActive = false;
 static bool rightStickNeedsRedraw = false;
 static int16_t renderedRightStickX = 0;
 static int16_t renderedRightStickY = 0;
+static bool touchControlFeedbackCacheValid = false;
+static uint8_t touchControlFeedbackCache[TOUCH_LAYOUT_CONTROL_COUNT];
 static char layoutEditorStatus[64] = "";
 static bool layoutEditorDragActive = false;
 static bool layoutEditorDragMoved = false;
@@ -2853,6 +2855,56 @@ static UiColor touch_control_color(const TouchLayoutControl *control) {
     }
 }
 
+static UiColor touch_control_pressed_color(UiColor base, uint8_t intensity) {
+    const unsigned int darkening = ((unsigned int)intensity * 48u + 127u) / 255u;
+    return ui_blend_color(base, UI_BACKGROUND, darkening);
+}
+
+static uint8_t touch_control_feedback_level(const TouchLayoutControl *control,
+                                            const ControllerFrameState *state) {
+    if (!control || !state) return 0;
+    switch (control->id) {
+        case TOUCH_CONTROL_L2:
+            if (state->flags & (1u << 1))
+                return (state->flags & (1u << 3)) ? 255u : 0u;
+            return state->leftTrigger;
+        case TOUCH_CONTROL_R2:
+            if (state->flags & (1u << 2))
+                return (state->flags & (1u << 4)) ? 255u : 0u;
+            return state->rightTrigger;
+        case TOUCH_CONTROL_L3:
+            return (state->buttons & (1u << 12)) ? 255u : 0u;
+        case TOUCH_CONTROL_R3:
+            return (state->buttons & (1u << 13)) ? 255u : 0u;
+        case TOUCH_CONTROL_L:
+            return (state->buttons & (1u << 4)) ? 255u : 0u;
+        case TOUCH_CONTROL_R:
+            return (state->buttons & (1u << 5)) ? 255u : 0u;
+        case TOUCH_CONTROL_MACRO1:
+        case TOUCH_CONTROL_MACRO2:
+        case TOUCH_CONTROL_MACRO3:
+        case TOUCH_CONTROL_MACRO4: {
+            const unsigned int bit = 14u + (unsigned int)(control->id - TOUCH_CONTROL_MACRO1);
+            return (state->buttons & (1u << bit)) ? 255u : 0u;
+        }
+        case TOUCH_CONTROL_HOME:
+            return (state->buttons & (1u << 18)) ? 255u : 0u;
+        default:
+            return 0;
+    }
+}
+
+static uint8_t touch_control_feedback_key(const TouchLayoutControl *control,
+                                          const ControllerFrameState *state) {
+    if (!control || !state) return 0;
+    if (control->id == TOUCH_CONTROL_TOUCHPAD) {
+        const bool left = (state->touchpadFlags & ((1u << 1) | (1u << 3))) != 0;
+        const bool right = (state->touchpadFlags & ((1u << 2) | (1u << 4))) != 0;
+        return (uint8_t)((left ? 1u : 0u) | (right ? 2u : 0u));
+    }
+    return touch_control_feedback_level(control, state);
+}
+
 static bool editor_control_contains(const TouchLayoutControl *control,
                                     const touchPosition *touch) {
     if (!control || !touch || !control->visible) return false;
@@ -2878,7 +2930,8 @@ static int editor_pick_control(const touchPosition *touch) {
     return -1;
 }
 
-static void draw_layout_control(const TouchLayoutControl *control, bool selected) {
+static void draw_layout_control(const TouchLayoutControl *control, bool selected,
+                                const ControllerFrameState *state) {
     if (!control || !control->visible || control->w < 2 || control->h < 2) return;
 
     int x = (int)control->x * UI_CELL_SIZE;
@@ -2886,6 +2939,10 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
     int width = (int)control->w * UI_CELL_SIZE;
     int height = (int)control->h * UI_CELL_SIZE;
     UiColor fill = touch_control_color(control);
+    if (control->id != TOUCH_CONTROL_RIGHT_STICK &&
+        control->id != TOUCH_CONTROL_TOUCHPAD && state) {
+        fill = touch_control_pressed_color(fill, touch_control_feedback_level(control, state));
+    }
     UiColor border = selected ? UI_ACCENT : UI_BORDER;
 
     if (control->id == TOUCH_CONTROL_RIGHT_STICK) {
@@ -2923,7 +2980,9 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
         int stripHeight = height / 5;
         if (stripHeight < 12) stripHeight = 12;
         if (stripHeight > height / 2) stripHeight = height / 2;
-        const UiColor mainArea = (control->mode & 1u) ? UI_PANEL_ALT : UI_PANEL;
+        UiColor mainArea = (control->mode & 1u) ? UI_PANEL_ALT : UI_PANEL;
+        if (state && (state->touchpadFlags & ((1u << 1) | (1u << 3))))
+            mainArea = touch_control_pressed_color(mainArea, 255u);
         const UiColor mainText = (control->mode & 1u) ? UI_TEXT_COLOR : UI_MUTED;
         ui_draw_panel(&bottomConsole, x + 1, y + 1, width - 2, height - stripHeight, mainArea, border);
         const char *mainLabel = UI_TEXT("RATON", "MOUSE");
@@ -2931,7 +2990,9 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
         const int mainLabelX = x + 3 + ((width - 6) - mainLabelWidth) / 2;
         ui_print_label(&bottomConsole, mainLabelX, y + (height - stripHeight) / 2 - 4,
                        width - 6 - (mainLabelX - (x + 3)), mainLabel, mainText, mainArea);
-        const UiColor strip = (control->mode & 2u) ? UI_ACCENT : UI_PANEL;
+        UiColor strip = (control->mode & 2u) ? UI_ACCENT : UI_PANEL;
+        if (state && (state->touchpadFlags & ((1u << 2) | (1u << 4))))
+            strip = touch_control_pressed_color(strip, 255u);
         const UiColor stripText = (control->mode & 2u) ? UI_TEXT_COLOR : UI_MUTED;
         ui_draw_panel(&bottomConsole, x + 1, y + height - stripHeight, width - 2, stripHeight - 1, strip, border);
         const char *stripLabel = UI_TEXT("DER.", "RIGHT");
@@ -2955,7 +3016,7 @@ static void draw_right_stick_region(void) {
     int width = (int)control->w * UI_CELL_SIZE;
     int height = (int)control->h * UI_CELL_SIZE;
     ui_fill_rect(&bottomConsole, x, y, width, height, UI_BACKGROUND);
-    draw_layout_control(control, false);
+    draw_layout_control(control, false, NULL);
 }
 
 static void draw_screen_power_icon(void) {
@@ -3430,7 +3491,7 @@ static void draw_layout_editor_list(void) {
     draw_editor_mode_icon();
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         draw_layout_control(&touchLayout.controls[i],
-                            layoutEditorDragActive && i == selectedLayoutControl);
+                            layoutEditorDragActive && i == selectedLayoutControl, NULL);
     }
 }
 
