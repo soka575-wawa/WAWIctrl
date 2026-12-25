@@ -19,8 +19,11 @@ typedef struct {
     bool worker_started;
     bool accelerometer_enabled;
     bool gyroscope_enabled;
+    volatile bool accel_calibrated;
+    volatile uint16_t accel_raw_per_g;
     bool gyro_calibrated;
     float gyro_raw_per_dps;
+
     uint32_t accel_last_index;
     uint32_t gyro_last_index;
     uint64_t accel_last_index0_tick;
@@ -29,6 +32,9 @@ typedef struct {
     uint64_t gyro_sample_period_ticks;
     volatile uint32_t accel_rate_millihz;
     volatile uint32_t gyro_rate_millihz;
+    double accel_magnitude_sum;
+    double accel_magnitude_squared_sum;
+    uint32_t accel_calibration_samples;
     int64_t gyro_bias_sum[3];
     int16_t gyro_bias[3];
     uint32_t gyro_calibration_samples;
@@ -42,11 +48,12 @@ size_t wawi_motion_capture_drain(
     size_t maximum
 );
 bool wawi_motion_capture_gyro_calibrated(const WawiMotionCapture *capture);
+bool wawi_motion_capture_accel_calibrated(const WawiMotionCapture *capture);
 bool wawi_motion_capture_accelerometer_enabled(const WawiMotionCapture *capture);
 bool wawi_motion_capture_gyroscope_enabled(const WawiMotionCapture *capture);
 uint32_t wawi_motion_capture_dropped(const WawiMotionCapture *capture);
 uint32_t wawi_motion_capture_overruns(const WawiMotionCapture *capture);
-uint16_t wawi_motion_capture_accel_raw_per_g(void);
+uint16_t wawi_motion_capture_accel_raw_per_g(const WawiMotionCapture *capture);
 uint16_t wawi_motion_capture_gyro_raw_per_dps_x1000(const WawiMotionCapture *capture);
 float wawi_motion_capture_accel_hz(const WawiMotionCapture *capture);
 float wawi_motion_capture_gyro_hz(const WawiMotionCapture *capture);
