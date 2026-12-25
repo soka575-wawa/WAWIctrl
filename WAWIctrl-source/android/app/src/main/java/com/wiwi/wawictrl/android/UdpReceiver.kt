@@ -59,6 +59,13 @@ internal class UdpReceiver(
         }
     }
 
+    private fun monotonicNowMs(): Long = try {
+        SystemClock.elapsedRealtime()
+    } catch (_: RuntimeException) {
+        // Android framework clock methods are stubs in local JVM unit tests.
+        System.nanoTime() / 1_000_000L
+    }
+
     private fun receiveLoop() {
         val sequenceTracker = UdpSequenceTracker()
         val motionSequenceTracker = UdpSequenceTracker()
@@ -115,7 +122,7 @@ internal class UdpReceiver(
                             }
                             val senderEndpoint = source + ":" + datagram.port
                             if (!motionSequenceTracker.accept(
-                                    senderEndpoint, motion.sequence, SystemClock.elapsedRealtime()
+                                    senderEndpoint, motion.sequence, monotonicNowMs()
                                 )
                             ) {
                                 ControllerDiagnostics.recordEvent(
@@ -142,7 +149,7 @@ internal class UdpReceiver(
                             continue
                         }
 
-                        val now = SystemClock.elapsedRealtime()
+                        val now = monotonicNowMs()
                         val senderEndpoint = "${source}:${datagram.port}"
                         if (!sequenceTracker.accept(senderEndpoint, decoded.sequence, now)) {
                             ControllerDiagnostics.recordStalePacket(senderEndpoint, decoded.sequence)

@@ -137,13 +137,18 @@ class ReceiverDiscoveryProtocolTest {
                 .putShort(14375.toShort()).putShort(0).putShort((-14375).toShort())
                 .array()
 
+            assertTrue("Generated 3DMS test datagram is malformed",
+                MotionPacket.decode(payload, payload.size) != null)
             DatagramSocket().use { sender ->
                 sender.send(
                     DatagramPacket(payload, payload.size, InetAddress.getByName("127.0.0.1"), port)
                 )
             }
 
-            assertTrue("Android UDP receiver did not deliver 3DMS", motionReceived.await(2, TimeUnit.SECONDS))
+            assertTrue(
+                "Android UDP receiver did not deliver 3DMS; errors=$errors",
+                motionReceived.await(2, TimeUnit.SECONDS)
+            )
             val packet = requireNotNull(receivedPacket.get())
             assertEquals(0x1234, packet.sequence)
             assertEquals(MOTION_FLAG_GYRO_ENABLED, packet.flags)
