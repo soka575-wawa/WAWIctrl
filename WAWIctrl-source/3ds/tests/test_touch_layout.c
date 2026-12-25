@@ -178,8 +178,9 @@ static void test_left_click_can_be_disabled_without_disabling_right_click_or_mot
 
     touch(&layout, true, 100, 150, 500, &out);
     touch(&layout, false, 100, 150, 510, &out);
-    touch(&layout, false, 100, 150, 751, &out);
     assert(out.mouseRightClick && !out.mouseLeftClick);
+    touch(&layout, false, 100, 150, 751, &out);
+    assert(!out.mouseRightClick && !out.mouseLeftClick);
 
     touch(&layout, true, 100, 100, 800, &out);
     touch(&layout, true, 106, 100, 820, &out);
