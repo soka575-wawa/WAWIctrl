@@ -137,8 +137,9 @@ def decode(data: bytes) -> DecodedPacket | None:
         touchpad_contact = bool(touchpad_flags & 1)
         mouse_left_click = bool(touchpad_flags & 2)
         mouse_right_click = bool(touchpad_flags & 4)
-        mouse_left_held = bool(touchpad_flags & 8)
-        mouse_right_held = bool(touchpad_flags & 16)
+        if version == 5:
+            mouse_left_held = bool(touchpad_flags & 8)
+            mouse_right_held = bool(touchpad_flags & 16)
         mouse_left_held = bool(touchpad_flags & 8)
         mouse_right_held = bool(touchpad_flags & 16)
     else:
