@@ -2,22 +2,12 @@
 #define WAWICTRL_MOTION_CAPTURE_H
 
 #include <3ds.h>
+#include "motion_protocol.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #define WAWI_MOTION_QUEUE_CAPACITY 256u
-#define WAWI_MOTION_SAMPLE_ACCEL 1u
-#define WAWI_MOTION_SAMPLE_GYRO 2u
-
-typedef struct {
-    uint64_t timestamp_us;
-    int16_t x;
-    int16_t y;
-    int16_t z;
-    uint8_t sensor_type;
-} WawiMotionSample;
-
 typedef struct {
     WawiMotionSample queue[WAWI_MOTION_QUEUE_CAPACITY];
     volatile uint32_t queue_head;
