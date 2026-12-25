@@ -5,7 +5,7 @@ import unittest
 from wawictrl_desktop.diagnostics import Diagnostics
 from wawictrl_desktop.receiver import UdpReceiver
 from wawictrl_desktop.motion import (
-    MOTION_FLAG_GYRO_ENABLED, MOTION_SENSOR_GYRO,
+    MOTION_FLAG_GYRO_ENABLED, MOTION_FLAG_GYRO_CALIBRATED, MOTION_SENSOR_GYRO,
     MotionPacket, MotionSample, encode_motion_packet,
 )
 
@@ -37,7 +37,7 @@ class ReceiverAckIntegrationTests(unittest.TestCase):
         sender.settimeout(0.25)
         motion = MotionPacket(
             sequence=0x1234,
-            flags=MOTION_FLAG_GYRO_ENABLED,
+            flags=MOTION_FLAG_GYRO_ENABLED | MOTION_FLAG_GYRO_CALIBRATED,
             accel_raw_per_g=512,
             gyro_raw_per_dps_x1000=14375,
             samples=(MotionSample(123456789, MOTION_SENSOR_GYRO, 14375, -7187, 0),),
