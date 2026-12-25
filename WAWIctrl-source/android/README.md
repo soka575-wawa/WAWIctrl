@@ -146,7 +146,8 @@ The first 64 gyroscope samples are used to estimate zero-rate bias while the con
 
 The following example is self-contained for a third-party Android app: copy the local constants and receiver into an Activity or small integration service. It receives batches while the Activity is active, converts raw values using the scales carried in every packet, and preserves the 3DS timestamps.
 
-\`\`\`kotlinprivate const val WAWI_MOTION_ACTION =
+\`\`\`kotlin
+private const val WAWI_MOTION_ACTION =
     "com.wiwi.wawictrl.android.ACTION_MOTION_SAMPLE"
 private const val WAWI_SENSOR_ACCELEROMETER = 1
 private const val WAWI_SENSOR_GYROSCOPE = 2
@@ -198,7 +199,7 @@ private val wawiMotionReceiver = object : BroadcastReceiver() {
 
 override fun onStart() {
     super.onStart()
-    val filter = IntentFilter(MotionSensorContract.ACTION_MOTION_SAMPLE)
+    val filter = IntentFilter(WAWI_MOTION_ACTION)
     if (Build.VERSION.SDK_INT >= 33) {
         registerReceiver(wawiMotionReceiver, filter, Context.RECEIVER_EXPORTED)
     } else {
