@@ -3,6 +3,7 @@
 
 #include <3ds.h>
 #include "motion_protocol.h"
+#include "motion_accel_calibration.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -19,8 +20,7 @@ typedef struct {
     bool worker_started;
     bool accelerometer_enabled;
     bool gyroscope_enabled;
-    volatile bool accel_calibrated;
-    volatile uint16_t accel_raw_per_g;
+    WawiAccelCalibration accel_calibration;
     bool gyro_calibrated;
     float gyro_raw_per_dps;
 
@@ -32,9 +32,6 @@ typedef struct {
     uint64_t gyro_sample_period_ticks;
     volatile uint32_t accel_rate_millihz;
     volatile uint32_t gyro_rate_millihz;
-    double accel_magnitude_sum;
-    double accel_magnitude_squared_sum;
-    uint32_t accel_calibration_samples;
     int64_t gyro_bias_sum[3];
     int16_t gyro_bias[3];
     uint32_t gyro_calibration_samples;
