@@ -2052,9 +2052,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
         val device = devices.firstOrNull { it.name == MotionUinputEncoder.DEVICE_NAME }
             ?: devices.firstOrNull {
-                it.vendorId == 0x054c &&
-                    it.productId == 0x05c4 &&
-                    it.supportsSource(InputDevice.SOURCE_SENSOR)
+                it.vendorId == 0x054c && it.productId == 0x05c4
             }
         if (device == null) {
             stopMotionSensorMonitoring()
