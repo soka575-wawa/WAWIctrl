@@ -2153,16 +2153,16 @@ static void draw_gamepad_help(void) {
     print_ui_line(48, "%s", UI_TEXT("HOLD, L2/R2 Y MACROS", "HOLD, L2/R2 AND MACROS"));
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
     print_ui_wrapped(48, UI_TEXT(
-        "HOLD alterna pulsado/liberado por toque. L2/R2: analogico = presion gradual; digital = pulsado/liberado. M1-M4 ejecutan macros.",
-        "HOLD toggles pressed/released with each tap. L2/R2: analog = gradual pressure; digital = pressed/released. M1-M4 run macros."));
+        "HOLD alterna pulsado/liberado. L2/R2 analogico: toca arriba para mas presion y abajo para menos. Digital: solo pulsado/liberado. M1-M4 ejecutan macros.",
+        "HOLD toggles pressed/released. Analog L2/R2: touch higher for more pressure, lower for less. Digital: pressed/released only. M1-M4 run macros."));
     print_ui_line(48, "");
 
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
     print_ui_line(48, "%s", UI_TEXT("TOUCHPAD", "TOUCHPAD"));
     ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
     print_ui_wrapped(48, UI_TEXT(
-        "Mueve el puntero y permite clic izquierdo/derecho. Su sensibilidad se ajusta en el receptor (25-400%).",
-        "Moves the pointer and supports left/right clicks. Adjust sensitivity on the receiver (25-400%)."));
+        "Mueve el puntero y permite clic izquierdo/derecho. Doble toque y mantén el segundo para arrastrar. Sensibilidad en el receptor (25-400%).",
+        "Moves the pointer and supports left/right clicks. Double-tap and hold the second tap to drag. Sensitivity is set on the receiver (25-400%)."));
     draw_battery_indicator(redrawTopBase);
 }
 
@@ -4249,7 +4249,9 @@ int main(int argc, char **argv) {
                 ((new3ds_input_sources_available() && new3dsControlsEnabled) ? 16u : 0u)),
             .touchpadFlags = (uint8_t)((touchInput.touchpadContact ? 1u : 0u) |
                 (touchInput.mouseLeftClick ? 2u : 0u) |
-                (touchInput.mouseRightClick ? 4u : 0u)),
+                (touchInput.mouseRightClick ? 4u : 0u) |
+                (touchInput.mouseLeftHeld ? 8u : 0u) |
+                (touchInput.mouseRightHeld ? 16u : 0u)),
             .buttons = buttons,
             .circleX = physicalControlsEnabled ? (int16_t)circle.dx : 0,
             .circleY = physicalControlsEnabled ? (int16_t)circle.dy : 0,
