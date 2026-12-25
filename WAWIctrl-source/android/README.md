@@ -147,6 +147,14 @@ The first 64 gyroscope samples are used to estimate zero-rate bias while the con
 The following example is self-contained for a third-party Android app: copy the local constants and receiver into an Activity or small integration service. It receives batches while the Activity is active, converts raw values using the scales carried in every packet, and preserves the 3DS timestamps.
 
 \`\`\`kotlin
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.Bundle
+
 private const val WAWI_MOTION_ACTION =
     "com.wiwi.wawictrl.android.ACTION_MOTION_SAMPLE"
 private const val WAWI_SENSOR_ACCELEROMETER = 1
@@ -159,58 +167,72 @@ private const val WAWI_EXTRA_Z = "z"
 private const val WAWI_EXTRA_ACCEL_RAW_PER_G = "accel_raw_per_g"
 private const val WAWI_EXTRA_GYRO_RAW_PER_DPS_X1000 = "gyro_raw_per_dps_x1000"
 
+class GameActivity : Activity() {
+    private val wawiMotionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != WAWI_MOTION_ACTION) return
 
-private val wawiMotionReceiver = object : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != WAWI_MOTION_ACTION) return
+            val timestamps = intent.getLongArrayExtra(WAWI_EXTRA_TIMESTAMPS_US) ?: return
+            val types = intent.getIntArrayExtra(WAWI_EXTRA_SENSOR_TYPES) ?: return
+            val x = intent.getIntArrayExtra(WAWI_EXTRA_X) ?: return
+            val y = intent.getIntArrayExtra(WAWI_EXTRA_Y) ?: return
+            val z = intent.getIntArrayExtra(WAWI_EXTRA_Z) ?: return
+            val accelScale = intent.getIntExtra(WAWI_EXTRA_ACCEL_RAW_PER_G, 0)
+            val gyroScaleX1000 = intent.getIntExtra(
+                WAWI_EXTRA_GYRO_RAW_PER_DPS_X1000, 0
+            )
 
-        val timestamps = intent.getLongArrayExtra(WAWI_EXTRA_TIMESTAMPS_US) ?: return
-        val types = intent.getIntArrayExtra(WAWI_EXTRA_SENSOR_TYPES) ?: return
-        val x = intent.getIntArrayExtra(WAWI_EXTRA_X) ?: return
-        val y = intent.getIntArrayExtra(WAWI_EXTRA_Y) ?: return
-        val z = intent.getIntArrayExtra(WAWI_EXTRA_Z) ?: return
-        val accelScale = intent.getIntExtra(WAWI_EXTRA_ACCEL_RAW_PER_G, 0)
-        val gyroScaleX1000 = intent.getIntExtra(
-            WAWI_EXTRA_GYRO_RAW_PER_DPS_X1000, 0
-        )
-        if (accelScale <= 0 || gyroScaleX1000 <= 0) return
-        if (types.size != timestamps.size || x.size != timestamps.size ||
-            y.size != timestamps.size || z.size != timestamps.size) return
+            if (accelScale <= 0 || gyroScaleX1000 <= 0) return
+            if (types.size != timestamps.size || x.size != timestamps.size ||
+                y.size != timestamps.size || z.size != timestamps.size) return
 
-        for (i in timestamps.indices) {
-            when (types[i]) {
-                WAWI_SENSOR_ACCELEROMETER -> {
-                    val axG = x[i].toFloat() / accelScale
-                    val ayG = y[i].toFloat() / accelScale
-                    val azG = z[i].toFloat() / accelScale
-                    onWawiAccelerometer(axG, ayG, azG, timestamps[i])
-                }
-                WAWI_SENSOR_GYROSCOPE -> {
-                    val scale = 1000f / gyroScaleX1000
-                    val gxDps = x[i] * scale
-                    val gyDps = y[i] * scale
-                    val gzDps = z[i] * scale
-                    onWawiGyroscope(gxDps, gyDps, gzDps, timestamps[i])
+            for (i in timestamps.indices) {
+                when (types[i]) {
+                    WAWI_SENSOR_ACCELEROMETER -> {
+                        val axG = x[i].toFloat() / accelScale
+                        val ayG = y[i].toFloat() / accelScale
+                        val azG = z[i].toFloat() / accelScale
+                        onWawiAccelerometer(axG, ayG, azG, timestamps[i])
+                    }
+                    WAWI_SENSOR_GYROSCOPE -> {
+                        val scale = 1000f / gyroScaleX1000
+                        val gxDps = x[i] * scale
+                        val gyDps = y[i] * scale
+                        val gzDps = z[i] * scale
+                        onWawiGyroscope(gxDps, gyDps, gzDps, timestamps[i])
+                    }
                 }
             }
         }
     }
-}
 
-override fun onStart() {
-    super.onStart()
-    val filter = IntentFilter(WAWI_MOTION_ACTION)
-    if (Build.VERSION.SDK_INT >= 33) {
-        registerReceiver(wawiMotionReceiver, filter, Context.RECEIVER_EXPORTED)
-    } else {
-        @Suppress("DEPRECATION")
-        registerReceiver(wawiMotionReceiver, filter)
+    override fun onStart() {
+        super.onStart()
+        val filter = IntentFilter(WAWI_MOTION_ACTION)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(wawiMotionReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(wawiMotionReceiver, filter)
+        }
     }
-}
 
-override fun onStop() {
-    unregisterReceiver(wawiMotionReceiver)
-    super.onStop()
+    override fun onStop() {
+        unregisterReceiver(wawiMotionReceiver)
+        super.onStop()
+    }
+
+    private fun onWawiAccelerometer(
+        xG: Float, yG: Float, zG: Float, timestampUs: Long
+    ) {
+        // Feed acceleration into your app/game's motion input layer.
+    }
+
+    private fun onWawiGyroscope(
+        xDps: Float, yDps: Float, zDps: Float, timestampUs: Long
+    ) {
+        // Integrate angular velocity using timestampUs, not wall-clock time.
+    }
 }
 \`\`\`
 
