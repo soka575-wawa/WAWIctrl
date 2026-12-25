@@ -2,7 +2,7 @@
 
 **Turn a Nintendo 3DS into a configurable wireless controller for Android or a Windows/Linux PC.**
 
-**Latest stable release: [WAWIctrl 1.3](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3).** Android, Nintendo 3DS, Windows and Linux share the public version number 1.3. Android uses versionCode 21; the 3DS CIA metadata is 1.3.0; the Desktop application reports version 1.3.
+**Latest stable release: [WAWIctrl 1.3](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3).** The next release is being prepared on `release/2.0`: Android `versionName 2.0` / `versionCode 22`, Nintendo 3DS CIA metadata `2.0.0`, and Windows/Linux Desktop package and in-app version `2.0`. These are unreleased development builds; use the 1.3 downloads below until 2.0 is published.
 
 WAWIctrl sends controller state over a local Wi-Fi network using UDP port **4950**. The Nintendo 3DS is the controller/sender; Android or the desktop application is the receiver.
 
@@ -26,32 +26,29 @@ The standalone GitHub assets, combined ZIP and `SHA256SUMS.txt` use the same can
 ## Features
 
 ### Nintendo 3DS controller
-- Physical A/B/X/Y, L/R, Start/Select, D-pad and Circle Pad.
-- Configurable lower-screen right stick, L2/R2, L3/R3, virtual L/R and four M1–M4 macro buttons.
-- Touch layout editor: move, resize, hide, restore and save controls.
-- Independent analog-pressure or digital modes for L2 and R2; configurable macro button combinations.
-- Five themes, Spanish/English, shortcuts, brightness settings and persistent layout.
-- Connection HUD, input monitor, battery indicator and history of five recently acknowledged receiver IP/port endpoints.
-- Immediate state-change sending, analog sampling up to about 60 Hz, 250 ms idle keepalive.
-- Automatic IP/socket recovery and rotating diagnostics at `sdmc:/3ds/WAWIctrl/network.log`.
+- Physical A/B/X/Y, L/R, Start/Select, D-pad and Circle Pad; New 3DS also reports C-stick and physical ZL/ZR.
+- Configurable lower-screen right stick, analog/digital L2/R2, L3/R3, virtual L/R, HOME/Guide and four M1–M4 macro buttons.
+- Touch layout editor, independent stick-threshold button actions (hold or one-shot pulse), and configurable physical-button remapping.
+- Laptop-style touchpad: tap click, double-tap, pointer-only drag, and tap-and-drag with a held mouse button.
+- Automatic receiver discovery on the local IPv4 subnet, plus manual IP/port configuration.
+- Five themes, Spanish/English, shortcuts, brightness settings and persistent layouts.
+- Immediate state-change sending, analog sampling up to about 60 Hz, 250 ms idle keepalive and rotating network diagnostics.
 
 ### Android receiver
-- Virtual HID gamepad with buttons, D-pad, Circle Pad, right stick, L3/R3 and analog/digital L2/R2.
-- Shizuku UserService and compatibility fallback use Android `/system/bin/hid`; root is not required.
-- WAWIctrl Keyboard IME for configurable keyboard keys and per-game profiles; does not require Shizuku/root.
-- Optional Key Mapper Key Map UUID triggers in Keyboard mode.
-- Optional restore-last-mode startup behavior and Android battery-optimization/notification settings shortcuts.
-- Sticky foreground UDP service, Wi-Fi transport monitoring, socket rebinding with backoff and ACK error reporting.
-- Live diagnostics: packet rate, invalid/stale traffic, estimated loss, intervals/jitter, service/socket uptime and backend state.
-- Suppresses duplicate unchanged HID/keyboard reports while retaining press/release transitions.
+- Virtual HID gamepad with standard controls, New 3DS C-stick/ZL/ZR monitoring and analog/digital L2/R2.
+- Touchpad mouse movement, left/right clicks and held-button drag events over the Android HID output path.
+- Automatic receiver discovery responses, foreground UDP service, Wi-Fi monitoring, socket recovery and ACK error reporting.
+- WAWIctrl Keyboard IME, per-game profiles, optional Key Mapper UUID triggers and restore-last-mode startup.
+- Live diagnostics for packet rate, stale/invalid traffic, estimated loss, intervals/jitter, service/socket uptime and slow HID writes.
+- Keeps Android's existing generic HID descriptor; no Xbox/PlayStation identity selector is added in this release.
 
 ### Windows/Linux desktop receiver
-- Receives the same 3DCP v1/v2 packets and sends 3DCA acknowledgements.
-- Virtual gamepad and global keyboard output.
-- Windows vgamepad/ViGEmBus backend with guided official driver installation, SHA-256 verification and UAC consent.
-- Linux virtual input via `/dev/uinput`.
-- Input monitor, active LAN interface selection, network/packet diagnostics and privacy-conscious copied reports.
-- Three profiles, key remapping, M1–M4 shortcuts, dead-zone/sensitivity controls, five palettes, Spanish/English and reset.
+- Receives 3DCP v1/v2/v4/v5 and sends 3DCA acknowledgements.
+- Virtual gamepad profiles for PlayStation DualShock 4 and Xbox 360, plus global keyboard output.
+- Relative touchpad mouse movement, left/right clicks and held-button drag support.
+- Automatic receiver discovery, New 3DS input monitor, network/packet diagnostics and privacy-conscious copied reports.
+- Windows vgamepad/ViGEmBus backend and Linux `/dev/uinput` backend.
+- Three profiles, key remapping, M1–M4 shortcuts, stick dead-zone/sensitivity controls, five palettes, Spanish/English and reset.
 
 ## Gallery
 
@@ -190,7 +187,10 @@ Android HID requires Shizuku and `/system/bin/hid`; IME compatibility varies by 
 - [Windows/Linux Desktop](WAWIctrl-source/desktop/README.md)
 - [Desktop build instructions](WAWIctrl-source/desktop/BUILD.txt)
 - [UDP protocol](WAWIctrl-source/docs/PROTOCOL.md)
-- [Release notes 1.3](RELEASE_NOTES_1.3.md)
+- [Development notes 2.0](RELEASE_NOTES_2.0.md)
+- [2.0 release build guide](RELEASE_GUIDE_2.0.md)
+- [2.0 release checklist](RELEASE_CHECKLIST_2.0.md)
+- [Published release notes 1.3](RELEASE_NOTES_1.3.md)
 - [Changelog](CHANGELOG.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 
