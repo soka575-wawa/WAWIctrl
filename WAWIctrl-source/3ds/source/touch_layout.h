@@ -55,6 +55,8 @@ typedef struct {
     uint8_t touchpadCapturing;
     uint8_t touchpadMoved;
     uint8_t touchpadRightZone;
+    uint8_t touchpadDragCandidate;
+    uint8_t touchpadDragButton; /* 0 none, 1 left, 2 right */
     uint16_t touchpadStartX;
     uint16_t touchpadStartY;
     uint16_t touchpadLastX;
@@ -85,6 +87,8 @@ typedef struct {
     int16_t mouseDy;
     bool mouseLeftClick;
     bool mouseRightClick;
+    bool mouseLeftHeld;
+    bool mouseRightHeld;
 } TouchLayoutInput;
 
 void touch_layout_init_defaults(TouchLayout *layout);
