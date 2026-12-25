@@ -1347,9 +1347,9 @@ class MainWindow(QMainWindow):
                 sent = int(apply_motion(motion) or 0)
                 total = len(motion.samples)
                 status = (
-                    f"Backend DS4 recibió {sent}/{total} muestras"
+                    f"Informes extendidos DS4 enviados al backend: {sent}/{total} muestras"
                     if sent == total
-                    else f"Backend DS4 envió {sent}/{total} muestras"
+                    else f"Informes extendidos DS4 enviados al backend: {sent}/{total} muestras"
                 )
                 self.diagnostics.motion_output(sent, status)
             except Exception as error:
