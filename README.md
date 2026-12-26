@@ -6,6 +6,13 @@
 
 WAWIctrl sends controller state over a local Wi-Fi network using UDP port **4950**. The Nintendo 3DS is the controller/sender; Android or the desktop application is the receiver.
 
+## Repository branches
+
+- `main` tracks the latest published stable release.
+- `2.0` is the unified development and release-candidate branch for the next version across Android, Nintendo 3DS, Windows and Linux.
+
+Development work for 2.0 is integrated into this branch; release-specific or experimental parallel branches are retired after their changes are merged.
+
 ## Downloads
 
 The permanent downloads are available in the [WAWIctrl 1.3 GitHub Release](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3):
