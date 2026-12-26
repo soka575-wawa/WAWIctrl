@@ -53,6 +53,10 @@ jobs:
         working-directory: WAWIctrl-source/android
         run: ./gradlew assembleRelease --no-daemon
 
+      - name: Build standalone external motion probe
+        working-directory: WAWIctrl-source/android
+        run: ./gradlew :motion-probe:assembleDebug --no-daemon
+
       - name: Upload Android APKs
         uses: actions/upload-artifact@v4
         with:
@@ -60,6 +64,14 @@ jobs:
           path: |
             WAWIctrl-source/android/app/build/outputs/apk/debug/*.apk
             WAWIctrl-source/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload standalone motion probe APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: wawictrl-motion-probe-${{ github.sha }}
+          path: WAWIctrl-source/android/motion-probe/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
 
