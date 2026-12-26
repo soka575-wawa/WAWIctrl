@@ -239,7 +239,7 @@ class HidReportEncoderTest {
         val report = HidReportEncoder.encode(source, inverted)
         assertEquals(-81, report[4].toInt())
         assertEquals(81, report[5].toInt())
-        assertEquals(8, report[3].toInt() and 0xFF)
+        assertEquals(5, report[3].toInt() and 0xFF)
 
         val stickOnly = HidReportEncoder.encode(
             packet(0L, circleX = 100, circleY = 100),
@@ -252,7 +252,7 @@ class HidReportEncoderTest {
             packet((1L shl 8) or (1L shl 11)),
             inverted.copy(invertStickX = false, invertStickY = false)
         )
-        assertEquals(3, dpadOnly[3].toInt() and 0xFF)
+        assertEquals(5, dpadOnly[3].toInt() and 0xFF)
     }
 
     private fun packet(buttons: Long, circleX: Int = 0, circleY: Int = 0) = ControllerPacket(

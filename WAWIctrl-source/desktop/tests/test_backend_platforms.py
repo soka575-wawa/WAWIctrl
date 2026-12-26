@@ -104,6 +104,60 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             finally:
                 backend.close()
 
+    def test_windows_xbox_y_axis_and_inversion_options(self):
+        fake_module, _ = fake_vgamepad_module()
+        xbox = fake_module.XUSB_BUTTON
+        with patch.dict(sys.modules, {"vgamepad": fake_module}):
+            backend = WindowsGamepadBackend(
+                deadzone=0, sensitivity=100, right_deadzone=0,
+                right_sensitivity=100, gamepad_type="xbox360",
+            )
+            try:
+                backend.apply(make_packet(circle_x=156, circle_y=156,
+                                          right_stick_x=156, right_stick_y=156))
+                self.assertAlmostEqual(backend.pad.left_stick["y_value_float"], 1.0)
+                self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], 1.0)
+
+                backend.apply(make_packet(
+                    buttons=(1 << 8) | (1 << 11),
+                    circle_x=156, circle_y=156, right_stick_x=-156, right_stick_y=156,
+                ), motion_settings={
+                    "invert_stick_x": True, "invert_stick_y": True,
+                    "invert_dpad_x": True, "invert_dpad_y": True,
+                })
+                self.assertAlmostEqual(backend.pad.left_stick["x_value_float"], -1.0)
+                self.assertAlmostEqual(backend.pad.left_stick["y_value_float"], -1.0)
+                self.assertAlmostEqual(backend.pad.right_stick["x_value_float"], 1.0)
+                self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], -1.0)
+                self.assertIn(xbox.XUSB_GAMEPAD_DPAD_DOWN, backend.pad.pressed)
+                self.assertIn(xbox.XUSB_GAMEPAD_DPAD_LEFT, backend.pad.pressed)
+                self.assertNotIn(xbox.XUSB_GAMEPAD_DPAD_UP, backend.pad.pressed)
+                self.assertNotIn(xbox.XUSB_GAMEPAD_DPAD_RIGHT, backend.pad.pressed)
+            finally:
+                backend.close()
+
+    def test_windows_ds4_keeps_its_native_vertical_sign_and_inversion_options(self):
+        fake_module, _ = fake_vgamepad_module()
+        with patch.dict(sys.modules, {"vgamepad": fake_module}):
+            backend = WindowsGamepadBackend(
+                deadzone=0, sensitivity=100, right_deadzone=0,
+                right_sensitivity=100, gamepad_type="playstation",
+            )
+            try:
+                backend.apply(make_packet(circle_y=156, right_stick_y=156))
+                self.assertAlmostEqual(backend.pad.left_stick["y_value_float"], -1.0)
+                self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], -1.0)
+                backend.apply(make_packet(
+                    buttons=(1 << 8) | (1 << 11), circle_y=156, right_stick_y=156,
+                ), motion_settings={
+                    "invert_stick_y": True, "invert_dpad_x": True, "invert_dpad_y": True,
+                })
+                self.assertAlmostEqual(backend.pad.left_stick["y_value_float"], 1.0)
+                self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], 1.0)
+                self.assertEqual(backend.pad.dpad, 5)  # Up+Right becomes Down+Left.
+            finally:
+                backend.close()
+
 
 class LinuxGamepadBackendTests(unittest.TestCase):
     def test_linux_backend_maps_gamepad_controls(self):
@@ -131,6 +185,23 @@ class LinuxGamepadBackendTests(unittest.TestCase):
             finally:
                 backend.close()
 
+    def test_linux_ds4_vertical_direction_and_dpad_inversion(self):
+        fake_module, _ = fake_vgamepad_module()
+        with patch.dict(sys.modules, {"vgamepad": fake_module}):
+            backend = LinuxGamepadBackend(
+                deadzone=0, sensitivity=100, right_deadzone=0,
+                right_sensitivity=100, gamepad_type="playstation",
+            )
+            try:
+                backend.apply(make_packet(circle_y=156, right_stick_y=156))
+                self.assertAlmostEqual(backend.pad.left_stick["y_value_float"], -1.0)
+                self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], -1.0)
+                backend.apply(make_packet(buttons=(1 << 8) | (1 << 11)),
+                              motion_settings={"invert_dpad_x": True, "invert_dpad_y": True})
+                self.assertEqual(backend.pad.dpad, 5)
+            finally:
+                backend.close()
+
     def test_linux_xbox360_profile_maps_buttons_axes_and_digital_triggers(self):
         fake_module, _ = fake_vgamepad_module()
         xbox = fake_module.XUSB_BUTTON
@@ -145,7 +216,7 @@ class LinuxGamepadBackendTests(unittest.TestCase):
                 self.assertIn(xbox.XUSB_GAMEPAD_DPAD_UP, backend.pad.pressed)
                 self.assertIn(xbox.XUSB_GAMEPAD_GUIDE, backend.pad.pressed)
                 self.assertAlmostEqual(backend.pad.right_stick["x_value_float"], 0.5)
-                self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], 1.0)
+                self.assertAlmostEqual(backend.pad.right_stick["y_value_float"], -1.0)
                 self.assertEqual(backend.pad.left_trigger_value, 128)
                 self.assertEqual(backend.pad.right_trigger_value, 255)
 
