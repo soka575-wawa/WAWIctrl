@@ -94,17 +94,17 @@ object HidReportEncoder {
         tuning: ControllerTuningStore.Settings = ControllerTuningStore.current
     ): ByteArray {
         val buttons = input.buttonMask and BUTTON_MASK
-        val hat = input.hat.takeIf { it in 0..8 } ?: 8
+        val hat = invertHat(input.hat, tuning.invertDpadX, tuning.invertDpadY)
         val report = ByteBuffer.allocate(HidDeviceProtocol.REPORT_SIZE).order(ByteOrder.LITTLE_ENDIAN)
         report.put(1.toByte()) // Gamepad report ID.
         report.put(byteArrayOf(
             buttons.toByte(),
             (buttons ushr 8).toByte(),
             hat.toByte(),
-            axis(input.leftStickX, invert = false, tuning.deadzonePercent, tuning.sensitivityPercent),
-            axis(input.leftStickY, invert = true, tuning.deadzonePercent, tuning.sensitivityPercent),
-            axis(input.rightStickX, invert = false, tuning.rightDeadzonePercent, tuning.rightSensitivityPercent),
-            axis(input.rightStickY, invert = true, tuning.rightDeadzonePercent, tuning.rightSensitivityPercent),
+            axis(input.leftStickX, invert = tuning.invertStickX, tuning.deadzonePercent, tuning.sensitivityPercent),
+            axis(input.leftStickY, invert = !tuning.invertStickY, tuning.deadzonePercent, tuning.sensitivityPercent),
+            axis(input.rightStickX, invert = tuning.invertStickX, tuning.rightDeadzonePercent, tuning.rightSensitivityPercent),
+            axis(input.rightStickY, invert = !tuning.invertStickY, tuning.rightDeadzonePercent, tuning.rightSensitivityPercent),
             input.leftTrigger.coerceIn(0, 255).toByte(),
             input.rightTrigger.coerceIn(0, 255).toByte()
         ))
@@ -112,6 +112,33 @@ object HidReportEncoder {
     }
 
     fun neutral(): ByteArray = encodeState(ControllerInputState())
+
+    private fun invertHat(hat: Int, invertX: Boolean, invertY: Boolean): Int {
+        val (rawX, rawY) = when (hat) {
+            0 -> 0 to -1
+            1 -> 1 to -1
+            2 -> 1 to 0
+            3 -> 1 to 1
+            4 -> 0 to 1
+            5 -> -1 to 1
+            6 -> -1 to 0
+            7 -> -1 to -1
+            else -> 0 to 0
+        }
+        val x = if (invertX) -rawX else rawX
+        val y = if (invertY) -rawY else rawY
+        return when {
+            x == 0 && y == -1 -> 0
+            x == 1 && y == -1 -> 1
+            x == 1 && y == 0 -> 2
+            x == 1 && y == 1 -> 3
+            x == 0 && y == 1 -> 4
+            x == -1 && y == 1 -> 5
+            x == -1 && y == 0 -> 6
+            x == -1 && y == -1 -> 7
+            else -> 8
+        }
+    }
 
     private fun axis(value: Int, invert: Boolean, deadzonePercent: Int, sensitivityPercent: Int): Byte {
         val normalized = value.coerceIn(-156, 156) / 156f
