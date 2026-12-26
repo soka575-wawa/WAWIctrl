@@ -1264,7 +1264,7 @@ class MainWindow(QMainWindow):
         self._tuning_save_timer.stop()
         self.store.save()
 
-    def _port_changed(self, port: int) -> None:    def _motion_enabled_changed(self, enabled: bool) -> None:
+    def _motion_enabled_changed(self, enabled: bool) -> None:
         self.data["motion_enabled"] = bool(enabled)
         self._motion_engine.clear_output_state()
         self._latest_motion_frame = MotionFrame()
@@ -1433,10 +1433,12 @@ class MainWindow(QMainWindow):
         self._refresh_backend(force=True)
 
 
+    def _port_changed(self, port: int) -> None:
         self.data["port"] = int(port)
         self.store.save()
         if self.receiver.running:
             self.receiver.start(port, self._selected_bind_address())
+
 
     def _refresh_backend(self, force: bool = False) -> None:
         with self._backend_lock:
