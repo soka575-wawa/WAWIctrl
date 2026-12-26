@@ -133,9 +133,9 @@ class GuiSmokeTests(unittest.TestCase):
                 self.assertEqual(view.nav_buttons[0].text(), "Conexión")
                 self.assertEqual(
                     view.new3ds_card.layout().itemAt(0).widget().text(),
-                    "ENTRADAS NEW 3DS",
+                    "ENTRADAS NEW 3DS: DESACTIVADO",
                 )
-                self.assertEqual(view.new3ds_status.text(), "NEW 3DS: NO ACTIVADO")
+                self.assertEqual(view.new3ds_status.text(), "ENTRADAS NEW 3DS: DESACTIVADO")
                 self.assertEqual(view.install_driver_button.text(), "INSTALAR CONTROLADOR DE MANDO")
                 self.assertIsNotNone(view.reset_button)
                 self.assertIsNotNone(view.github_button)
@@ -156,9 +156,9 @@ class GuiSmokeTests(unittest.TestCase):
                 self.assertEqual(view.nav_buttons[0].text(), "Connection")
                 self.assertEqual(
                     view.new3ds_card.layout().itemAt(0).widget().text(),
-                    "NEW 3DS INPUTS",
+                    "NEW 3DS INPUTS: DISABLED",
                 )
-                self.assertEqual(view.new3ds_status.text(), "NEW 3DS: NOT ENABLED")
+                self.assertEqual(view.new3ds_status.text(), "NEW 3DS INPUTS: DISABLED")
                 self.assertEqual(view.install_driver_button.text(), "INSTALL GAMEPAD DRIVER")
                 self.assertEqual(view.language_form_label.text(), "Language")
                 self.assertEqual(view.theme_form_label.text(), "Color palette")

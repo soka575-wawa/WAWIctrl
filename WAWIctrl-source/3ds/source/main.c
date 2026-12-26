@@ -964,6 +964,7 @@ static bool finish_combo_capture(u32 held, char statusMessage[96]) {
 }
 
 static bool save_input_sources(void);
+static void log_network_event(const char *event, int code, const char *detail);
 static void start_motion_sensors(char statusMessage[96]);
 static void stop_motion_sensors(void);
 static void set_motion_sensors_enabled(bool enabled, char statusMessage[96]);
@@ -1919,7 +1920,7 @@ static unsigned int discover_receivers(char targetIp[INET_ADDRSTRLEN],
     if (discoveryError == 0 && discoveredReceiverCount == 0) {
         log_network_event("Busqueda unicast sin resultados; probando broadcast local",
                           0, "directed subnet broadcast fallback");
-        const broadcastError = send_discovery_broadcast_probe(
+        const int broadcastError = send_discovery_broadcast_probe(
             discoverySocket, &subnet, request, nonce, *targetPort
         );
         /* Some APs suppress directed broadcasts. It is only a fallback: retain
