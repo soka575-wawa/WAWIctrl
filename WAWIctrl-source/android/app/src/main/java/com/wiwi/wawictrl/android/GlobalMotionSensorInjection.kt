@@ -21,8 +21,7 @@ internal class GlobalMotionSensorInjection(
 ) {
     companion object {
         private const val WHITELIST_MATCH_ALL_APP_PACKAGES = "."
-        private const val WATCHDOG_TIMEOUT_SECONDS = 45L
-        private const val WATCHDOG_REFRESH_INTERVAL_MS = 10_000L
+        private const val WATCHDOG_TIMEOUT_SECONDS = 90L
         private const val GRAVITY_EARTH = 9.80665f
         private const val RAD_PER_DEG = (PI / 180.0).toFloat()
         private const val SENSOR_ACCURACY_HIGH = 3
@@ -46,7 +45,6 @@ internal class GlobalMotionSensorInjection(
 
     @Volatile private var active = false
     @Volatile private var watchdog: Process? = null
-    @Volatile private var lastWatchdogRefreshMs = 0L
     @Volatile private var inputTimestampBaseUs: Long? = null
     @Volatile private var androidTimestampBaseNs = 0L
     private var lastAccelTimestampNs = 0L
@@ -112,7 +110,6 @@ internal class GlobalMotionSensorInjection(
             lastGyroTimestampNs = 0L
             injectedSamples = 0
             failedSamples = 0
-            refreshWatchdog(force = true)
 
             return "DATA_INJECTION activo: ACC=${accel.name}; GYRO=${gyro.name}; " +
                 "paquete=$packageName; allowlist='.'. Los sensores físicos quedan sustituidos temporalmente."
@@ -195,7 +192,6 @@ internal class GlobalMotionSensorInjection(
                     throw IllegalStateException("SensorManager rechazó una muestra global (tipo ${sensorTypes[index]}).")
                 }
             }
-            refreshWatchdog()
         } catch (error: Exception) {
             restoreSensorService()
             throw IllegalStateException(
@@ -241,13 +237,6 @@ internal class GlobalMotionSensorInjection(
             "-c",
             "sleep $WATCHDOG_TIMEOUT_SECONDS; /system/bin/dumpsys sensorservice enable >/dev/null 2>&1"
         ).start()
-        lastWatchdogRefreshMs = SystemClock.elapsedRealtime()
-    }
-
-    private fun refreshWatchdog(force: Boolean = false) {
-        val now = SystemClock.elapsedRealtime()
-        if (!force && now - lastWatchdogRefreshMs < WATCHDOG_REFRESH_INTERVAL_MS) return
-        startWatchdog()
     }
 
     private fun runDumpsys(vararg args: String): String {
