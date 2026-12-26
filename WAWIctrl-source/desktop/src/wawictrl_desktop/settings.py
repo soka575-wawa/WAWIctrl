@@ -66,6 +66,10 @@ def defaults() -> dict[str, Any]:
         "sensitivity": 100,
         "right_deadzone": 8,
         "right_sensitivity": 100,
+        "invert_stick_x": False,
+        "invert_stick_y": False,
+        "invert_dpad_x": False,
+        "invert_dpad_y": False,
         "touchpad_sensitivity": 100,
         "motion_enabled": False,
         "motion_gamepad": True,
@@ -152,7 +156,9 @@ class SettingsStore:
                     except (TypeError, ValueError, OverflowError):
                         base[key] = fallback
                 for key in ("motion_enabled", "motion_gamepad", "motion_dpad", "motion_mouse",
-                            "motion_invert_x", "motion_invert_y"):
+                            "motion_invert_x", "motion_invert_y",
+                            "invert_stick_x", "invert_stick_y",
+                            "invert_dpad_x", "invert_dpad_y"):
                     base[key] = bool(base.get(key, False if key != "motion_gamepad" else True))
                 if base.get("motion_mode") not in ("gyroscope", "tilt"):
                     base["motion_mode"] = "tilt"

@@ -109,12 +109,17 @@ class WindowsGamepadBackend:
         self.pad.reset()
         self.pad.update()
 
-    def _dpad_direction(self, packet: ControllerPacket | None, motion_directions=()):
+    def _dpad_direction(self, packet: ControllerPacket | None, motion_directions=(),
+                        invert_x: bool = False, invert_y: bool = False):
         motion_directions = set(motion_directions)
         up = (packet.pressed(8) if packet is not None else False) or "MOTION_UP" in motion_directions
         down = (packet.pressed(9) if packet is not None else False) or "MOTION_DOWN" in motion_directions
         left = (packet.pressed(10) if packet is not None else False) or "MOTION_LEFT" in motion_directions
         right = (packet.pressed(11) if packet is not None else False) or "MOTION_RIGHT" in motion_directions
+        if invert_y:
+            up, down = down, up
+        if invert_x:
+            left, right = right, left
         if up and right: name = "DS4_BUTTON_DPAD_NORTHEAST"
         elif up and left: name = "DS4_BUTTON_DPAD_NORTHWEST"
         elif down and right: name = "DS4_BUTTON_DPAD_SOUTHEAST"
@@ -133,8 +138,34 @@ class WindowsGamepadBackend:
         motion_enabled = bool(settings.get("motion_enabled", False)) and motion_frame is not None
         use_motion_stick = motion_enabled and bool(settings.get("motion_gamepad", True))
         use_motion_dpad = motion_enabled and bool(settings.get("motion_dpad", False))
-        motion_directions = motion_frame.directions if use_motion_dpad else frozenset()
+        invert_stick_x = bool(settings.get("invert_stick_x", False))
+        invert_stick_y = bool(settings.get("invert_stick_y", False))
+        invert_dpad_x = bool(settings.get("invert_dpad_x", False))
+        invert_dpad_y = bool(settings.get("invert_dpad_y", False))
+        motion_directions = set(motion_frame.directions if use_motion_dpad else ())
+        if invert_dpad_y:
+            motion_directions = {
+                ("MOTION_DOWN" if name == "MOTION_UP" else
+                 "MOTION_UP" if name == "MOTION_DOWN" else name)
+                for name in motion_directions
+            }
+        if invert_dpad_x:
+            motion_directions = {
+                ("MOTION_LEFT" if name == "MOTION_RIGHT" else
+                 "MOTION_RIGHT" if name == "MOTION_LEFT" else name)
+                for name in motion_directions
+            }
         pressed = {bit for bit in self._buttons if packet.pressed(bit)}
+        if invert_dpad_y:
+            up, down = 8 in pressed, 9 in pressed
+            pressed.discard(8); pressed.discard(9)
+            if up: pressed.add(9)
+            if down: pressed.add(8)
+        if invert_dpad_x:
+            left, right = 10 in pressed, 11 in pressed
+            pressed.discard(10); pressed.discard(11)
+            if left: pressed.add(11)
+            if right: pressed.add(10)
         if use_motion_dpad:
             for bit, name in ((8, "MOTION_UP"), (9, "MOTION_DOWN"),
                               (10, "MOTION_LEFT"), (11, "MOTION_RIGHT")):
@@ -155,7 +186,9 @@ class WindowsGamepadBackend:
             elif not guide and self._guide_pressed:
                 self.pad.release_special_button(special_button=special)
             self._guide_pressed = guide
-            self.pad.directional_pad(direction=self._dpad_direction(packet, motion_directions))
+            self.pad.directional_pad(direction=self._dpad_direction(
+                packet, motion_directions, invert_x=invert_dpad_x, invert_y=invert_dpad_y
+            ))
             trigger_states = {
                 "left": packet.left_trigger_digital and packet.left_trigger_pressed,
                 "right": packet.right_trigger_digital and packet.right_trigger_pressed,
@@ -175,19 +208,28 @@ class WindowsGamepadBackend:
             left_trigger = _xbox_trigger(packet, left=True)
             right_trigger = _xbox_trigger(packet, left=False)
 
+        # vgamepad's DS4 native Y direction is opposite to XInput's Y direction.
+        # The 3DS positive Y points up, so adapt the sign to the selected virtual pad.
+        vertical_sign = 1.0 if self.gamepad_type == "xbox360" else -1.0
         left_x = normalize_axis(packet.circle_x, self.deadzone, self.sensitivity)
-        left_y = -normalize_axis(packet.circle_y, self.deadzone, self.sensitivity)
+        left_y = vertical_sign * normalize_axis(packet.circle_y, self.deadzone, self.sensitivity)
         right_x = normalize_axis(packet.right_stick_x, self.right_deadzone, self.right_sensitivity)
-        right_y = -normalize_axis(packet.right_stick_y, self.right_deadzone, self.right_sensitivity)
+        right_y = vertical_sign * normalize_axis(packet.right_stick_y, self.right_deadzone, self.right_sensitivity)
+        if invert_stick_x:
+            left_x, right_x = -left_x, -right_x
+        if invert_stick_y:
+            left_y, right_y = -left_y, -right_y
         if use_motion_stick:
             motion_x = max(-1.0, min(1.0, motion_frame.stick_x / 156.0))
             motion_y = max(-1.0, min(1.0, motion_frame.stick_y / 156.0))
+            if invert_stick_x: motion_x = -motion_x
+            if invert_stick_y: motion_y = -motion_y
             if settings.get("motion_target_stick", "right") == "left":
                 left_x = max(-1.0, min(1.0, left_x + motion_x))
-                left_y = max(-1.0, min(1.0, left_y - motion_y))
+                left_y = max(-1.0, min(1.0, left_y + vertical_sign * motion_y))
             else:
                 right_x = max(-1.0, min(1.0, right_x + motion_x))
-                right_y = max(-1.0, min(1.0, right_y - motion_y))
+                right_y = max(-1.0, min(1.0, right_y + vertical_sign * motion_y))
         self.pad.left_joystick_float(x_value_float=left_x, y_value_float=left_y)
         self.pad.right_joystick_float(x_value_float=right_x, y_value_float=right_y)
         self.pad.left_trigger(value=left_trigger)
@@ -202,9 +244,19 @@ class WindowsGamepadBackend:
         self._pressed.clear()
         self._guide_pressed = False
         self._trigger_pressed = {"left": False, "right": False}
-        directions = motion_frame.directions if motion_settings.get("motion_dpad", False) else frozenset()
+        directions = set(motion_frame.directions if motion_settings.get("motion_dpad", False) else ())
+        invert_dpad_x = bool(motion_settings.get("invert_dpad_x", False))
+        invert_dpad_y = bool(motion_settings.get("invert_dpad_y", False))
+        if invert_dpad_y:
+            directions = {("MOTION_DOWN" if name == "MOTION_UP" else
+                           "MOTION_UP" if name == "MOTION_DOWN" else name) for name in directions}
+        if invert_dpad_x:
+            directions = {("MOTION_LEFT" if name == "MOTION_RIGHT" else
+                           "MOTION_RIGHT" if name == "MOTION_LEFT" else name) for name in directions}
         if self.gamepad_type == "playstation":
-            self.pad.directional_pad(direction=self._dpad_direction(None, directions))
+            self.pad.directional_pad(direction=self._dpad_direction(
+                None, directions, invert_x=invert_dpad_x, invert_y=invert_dpad_y
+            ))
         else:
             for bit, name in ((8, "MOTION_UP"), (9, "MOTION_DOWN"),
                               (10, "MOTION_LEFT"), (11, "MOTION_RIGHT")):
@@ -217,7 +269,10 @@ class WindowsGamepadBackend:
         x = y = 0.0
         if motion_settings.get("motion_gamepad", True):
             x = max(-1.0, min(1.0, motion_frame.stick_x / 156.0))
-            y = -max(-1.0, min(1.0, motion_frame.stick_y / 156.0))
+            vertical_sign = 1.0 if self.gamepad_type == "xbox360" else -1.0
+            y = vertical_sign * max(-1.0, min(1.0, motion_frame.stick_y / 156.0))
+            if motion_settings.get("invert_stick_x", False): x = -x
+            if motion_settings.get("invert_stick_y", False): y = -y
         if motion_settings.get("motion_target_stick", "right") == "left":
             self.pad.left_joystick_float(x_value_float=x, y_value_float=y)
             self.pad.right_joystick_float(x_value_float=0.0, y_value_float=0.0)
@@ -547,7 +602,11 @@ class KeyboardBackend:
         else:
             self._keyboard.write(self._ec.EV_KEY, code, 1 if down else 0)
 
-    def _desired_controls(self, packet: ControllerPacket, deadzone: int, sensitivity: int) -> set[str]:
+    def _desired_controls(
+        self, packet: ControllerPacket, deadzone: int, sensitivity: int,
+        invert_stick_x: bool = False, invert_stick_y: bool = False,
+        invert_dpad_x: bool = False, invert_dpad_y: bool = False,
+    ) -> set[str]:
         controls = {name for bit, name in enumerate(
             ("A", "B", "X", "Y", "L", "R", "START", "SELECT")
         ) if packet.pressed(bit)}
@@ -557,10 +616,16 @@ class KeyboardBackend:
         threshold = max(threshold_sensitivity, threshold_deadzone)
         threshold = max(25, min(145, threshold))
 
-        up = packet.pressed(8) or packet.circle_y >= threshold
-        down = packet.pressed(9) or packet.circle_y <= -threshold
-        left = packet.pressed(10) or packet.circle_x <= -threshold
-        right = packet.pressed(11) or packet.circle_x >= threshold
+        dpad_up, dpad_down = packet.pressed(8), packet.pressed(9)
+        dpad_left, dpad_right = packet.pressed(10), packet.pressed(11)
+        if invert_dpad_y: dpad_up, dpad_down = dpad_down, dpad_up
+        if invert_dpad_x: dpad_left, dpad_right = dpad_right, dpad_left
+        circle_x = -packet.circle_x if invert_stick_x else packet.circle_x
+        circle_y = -packet.circle_y if invert_stick_y else packet.circle_y
+        up = dpad_up or circle_y >= threshold
+        down = dpad_down or circle_y <= -threshold
+        left = dpad_left or circle_x <= -threshold
+        right = dpad_right or circle_x >= threshold
         if up and not down:
             controls.add("UP")
         if down and not up:
@@ -573,6 +638,15 @@ class KeyboardBackend:
             controls.add("L3")
         if packet.pressed(13):
             controls.add("R3")
+        if packet.pressed(18):
+            controls.add("HOME")
+        if packet.left_trigger_pressed or packet.left_trigger >= 128:
+            controls.add("L2")
+        if packet.right_trigger_pressed or packet.right_trigger >= 128:
+            controls.add("R2")
+        for index in range(4):
+            if packet.macro_pressed(index):
+                controls.add(f"M{index + 1}")
 
         # Expose New 3DS controls only while the sender advertises that source.
         if packet.new3ds_inputs_enabled and packet.protocol_version >= 5:
@@ -580,10 +654,12 @@ class KeyboardBackend:
                 controls.add("ZL")
             if packet.new3ds_zr_pressed:
                 controls.add("ZR")
-            cstick_up = packet.new3ds_cstick_y >= threshold
-            cstick_down = packet.new3ds_cstick_y <= -threshold
-            cstick_left = packet.new3ds_cstick_x <= -threshold
-            cstick_right = packet.new3ds_cstick_x >= threshold
+            cstick_x = -packet.new3ds_cstick_x if invert_stick_x else packet.new3ds_cstick_x
+            cstick_y = -packet.new3ds_cstick_y if invert_stick_y else packet.new3ds_cstick_y
+            cstick_up = cstick_y >= threshold
+            cstick_down = cstick_y <= -threshold
+            cstick_left = cstick_x <= -threshold
+            cstick_right = cstick_x >= threshold
             if cstick_up and not cstick_down:
                 controls.add("CSTICK_UP")
             if cstick_down and not cstick_up:
@@ -607,10 +683,17 @@ class KeyboardBackend:
         packet: ControllerPacket,
         deadzone: int = 8,
         sensitivity: int = 100,
+        invert_stick_x: bool = False,
+        invert_stick_y: bool = False,
+        invert_dpad_x: bool = False,
+        invert_dpad_y: bool = False,
     ) -> None:
         if self._closed:
             return
-        controls = self._desired_controls(packet, deadzone, sensitivity)
+        controls = self._desired_controls(
+            packet, deadzone, sensitivity, invert_stick_x, invert_stick_y,
+            invert_dpad_x, invert_dpad_y
+        )
         wanted: set[int] = set()
         for control in controls:
             binding = self.macros.get(control, "NONE") if control.startswith("M") else self.mapping.get(control, "NONE")
