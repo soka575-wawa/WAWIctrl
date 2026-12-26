@@ -87,6 +87,18 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "ENTRADAS" to "INPUTS",
         "ENTRADAS NEW 3DS" to "NEW 3DS INPUTS",
         "SENSORES DE MOVIMIENTO · 3DMS" to "MOTION SENSORS · 3DMS",
+        "PROBAR INYECCIÓN GLOBAL · EXPERIMENTAL" to "TEST GLOBAL SENSOR INJECTION · EXPERIMENTAL",
+        "DETENER INYECCIÓN GLOBAL" to "STOP GLOBAL SENSOR INJECTION",
+        "Inyección global de sensores (experimental)" to "Global sensor injection (experimental)",
+        "Esta prueba sustituye temporalmente las lecturas del acelerómetro y giroscopio físicos del teléfono por los datos de la 3DS. Afecta a otras aplicaciones y funciones del sistema, puede alterar la rotación automática y navegación, y no crea sensores nuevos. Solo continúa si aceptas este efecto. La función se detiene manualmente o se recupera automáticamente si dejan de llegar muestras durante 45 segundos. Requiere Shizuku UserService y que el HAL de tu teléfono admita DATA_INJECTION." to "This test temporarily replaces the phone's physical accelerometer and gyroscope readings with 3DS data. It affects other apps and system features, may disrupt auto-rotation/navigation, and does not create new sensors. Continue only if you accept this. Stop it manually or it will automatically recover if samples stop for 45 seconds. Requires Shizuku UserService and HAL DATA_INJECTION support.",
+        "CANCELAR" to "CANCEL",
+        "CONTINUAR" to "CONTINUE",
+        "Conecta primero el mando virtual mediante Shizuku UserService." to "Connect the virtual gamepad using Shizuku UserService first.",
+        "Inicia el receptor y activa el acelerómetro y giroscopio en la 3DS antes de probar." to "Start the receiver and enable the 3DS accelerometer and gyroscope before testing.",
+        "No se pudo activar la inyección global: " to "Could not start global sensor injection: ",
+        "Inyección global detenida: " to "Global sensor injection stopped: ",
+        "No se pudo activar la inyección global" to "Global sensor injection could not be started",
+        "CERRAR" to "CLOSE",
         "NEW 3DS: NO ACTIVADO" to "NEW 3DS: NOT ENABLED",
         "NEW 3DS: DATOS NO DISPONIBLES" to "NEW 3DS: DATA NOT AVAILABLE",
         "La sección Entradas muestra el Circle Pad, joystick derecho, botones, gatillos y estado táctil recibido. L2/R2 pueden ser analógicos (presión gradual) o digitales (pulsado/liberado). Las coordenadas táctiles son telemetría: Android no convierte esa pantalla táctil de 3DS en toques de pantalla." to "The Inputs section shows the Circle Pad, right stick, buttons, triggers and received touch state. L2/R2 can be analog (gradual pressure) or digital (pressed/released). Touch coordinates are telemetry: Android does not convert the 3DS touchscreen into Android screen taps.",
@@ -378,6 +390,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private lateinit var motionAccelView: TextView
     private lateinit var motionGyroView: TextView
     private lateinit var motionOutputView: TextView
+    private lateinit var motionGlobalInjectionButton: Button
+    @Volatile private var motionGlobalInjectionActive = false
+    @Volatile private var motionGlobalInjectionStarting = false
     private var motionSensorManager: SensorManager? = null
     private var motionSensorDeviceId = -1
     private var motionSensorHandlerThread: HandlerThread? = null
@@ -1195,6 +1210,12 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         inputCard.addView(motionGyroView)
         inputCard.addView(motionOutputView)
 
+        motionGlobalInjectionButton = Button(this).apply {
+            text = tr(if (motionGlobalInjectionActive) "DETENER INYECCIÓN GLOBAL" else "PROBAR INYECCIÓN GLOBAL · EXPERIMENTAL")
+            setOnClickListener { toggleGlobalMotionInjection() }
+        }
+        inputCard.addView(motionGlobalInjectionButton, verticalParams(bottom = 8))
+
         // Los dos sticks comparten una fila con columnas del mismo ancho y vistas de igual altura.
         val sticksRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1927,6 +1948,99 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         }
     }
 
+    private fun updateGlobalMotionInjectionButton() {
+        if (!::motionGlobalInjectionButton.isInitialized) return
+        motionGlobalInjectionButton.text = tr(
+            if (motionGlobalInjectionActive) "DETENER INYECCIÓN GLOBAL"
+            else "PROBAR INYECCIÓN GLOBAL · EXPERIMENTAL"
+        )
+        motionGlobalInjectionButton.isEnabled = !motionGlobalInjectionStarting
+    }
+
+    private fun toggleGlobalMotionInjection() {
+        if (motionGlobalInjectionStarting) return
+        if (motionGlobalInjectionActive) {
+            stopGlobalMotionInjection()
+            return
+        }
+
+        val remote = hidService
+        if (remote == null || !hidBound || !Shizuku.pingBinder()) {
+            Toast.makeText(
+                this, tr("Conecta primero el mando virtual mediante Shizuku UserService."),
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+        if (!listening) {
+            Toast.makeText(
+                this, tr("Inicia el receptor y activa el acelerómetro y giroscopio en la 3DS antes de probar."),
+                Toast.LENGTH_LONG
+            ).show()
+            return
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(tr("Inyección global de sensores (experimental)"))
+            .setMessage(tr("Esta prueba sustituye temporalmente las lecturas del acelerómetro y giroscopio físicos del teléfono por los datos de la 3DS. Afecta a otras aplicaciones y funciones del sistema, puede alterar la rotación automática y navegación, y no crea sensores nuevos. Solo continúa si aceptas este efecto. La función se detiene manualmente o se recupera automáticamente si dejan de llegar muestras durante 45 segundos. Requiere Shizuku UserService y que el HAL de tu teléfono admita DATA_INJECTION."))
+            .setNegativeButton(tr("CANCELAR"), null)
+            .setPositiveButton(tr("CONTINUAR")) { _, _ ->
+                motionGlobalInjectionStarting = true
+                updateGlobalMotionInjectionButton()
+                Thread({
+                    try {
+                        val result = remote.startGlobalMotionInjection()
+                        MotionSensorInputBridge.enableGlobalInjection(remote)
+                        runOnUiThread {
+                            motionGlobalInjectionStarting = false
+                            motionGlobalInjectionActive = true
+                            updateGlobalMotionInjectionButton()
+                            Toast.makeText(this, result, Toast.LENGTH_LONG).show()
+                        }
+                    } catch (error: Exception) {
+                        try { remote.stopGlobalMotionInjection() } catch (_: Exception) {}
+                        MotionSensorInputBridge.disableGlobalInjection(
+                            "inyección global no disponible: ${error.message ?: error.javaClass.simpleName}"
+                        )
+                        runOnUiThread {
+                            motionGlobalInjectionStarting = false
+                            motionGlobalInjectionActive = false
+                            updateGlobalMotionInjectionButton()
+                            AlertDialog.Builder(this)
+                                .setTitle(tr("No se pudo activar la inyección global"))
+                                .setMessage(tr("No se pudo activar la inyección global: ") +
+                                    (error.message ?: error.javaClass.simpleName))
+                                .setPositiveButton(tr("CERRAR"), null)
+                                .show()
+                        }
+                    }
+                }, "WAWIctrl-Global-Motion-Start").start()
+            }
+            .show()
+    }
+
+    private fun stopGlobalMotionInjection() {
+        if (motionGlobalInjectionStarting) return
+        val remote = hidService
+        motionGlobalInjectionStarting = true
+        updateGlobalMotionInjectionButton()
+        Thread({
+            val result = try {
+                remote?.stopGlobalMotionInjection()
+                    ?: "El UserService ya no está disponible; el watchdog intentará restaurar SensorService."
+            } catch (error: Exception) {
+                "No se confirmó el apagado: ${error.message ?: error.javaClass.simpleName}. El watchdog seguirá activo."
+            }
+            MotionSensorInputBridge.disableGlobalInjection(result)
+            runOnUiThread {
+                motionGlobalInjectionStarting = false
+                motionGlobalInjectionActive = false
+                updateGlobalMotionInjectionButton()
+                Toast.makeText(this, tr("Inyección global detenida: ") + result, Toast.LENGTH_LONG).show()
+            }
+        }, "WAWIctrl-Global-Motion-Stop").start()
+    }
+
     private fun stopHidController(finalStatus: String = "MANDO VIRTUAL DETENIDO") {
         stopMotionSensorMonitoring()
         MotionSensorInputBridge.detach()
@@ -1949,7 +2063,16 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         val hadUserServiceBinding = hidBound
         hidBound = false
 
+        motionGlobalInjectionActive = false
+        motionGlobalInjectionStarting = false
+        MotionSensorInputBridge.disableGlobalInjection()
+        if (::motionGlobalInjectionButton.isInitialized) {
+            motionGlobalInjectionButton.isEnabled = true
+            motionGlobalInjectionButton.text = tr("PROBAR INYECCIÓN GLOBAL · EXPERIMENTAL")
+        }
+
         Thread({
+            try { remote?.stopGlobalMotionInjection() } catch (_: Exception) {}
             try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
             try { remote?.stopMotionDevice() } catch (_: Exception) {}
             try { remote?.stopDevice() } catch (_: Exception) {}
@@ -1986,6 +2109,10 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         val hadUserServiceBinding = hidBound
         hidBound = false
 
+        motionGlobalInjectionActive = false
+        motionGlobalInjectionStarting = false
+        MotionSensorInputBridge.disableGlobalInjection()
+        try { remote?.stopGlobalMotionInjection() } catch (_: Exception) {}
         try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
         try { remote?.stopMotionDevice() } catch (_: Exception) {}
         try { remote?.stopDevice() } catch (_: Exception) {}
