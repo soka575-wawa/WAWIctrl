@@ -25,13 +25,14 @@ private fun invalidDatagramReason(data: ByteArray, length: Int): String {
 }
 
 /** UDP worker owned by ControllerStatusService; it retries socket failures while running. */
-class UdpReceiver(
+internal class UdpReceiver(
     private val port: Int,
     private val onListening: () -> Unit,
     private val onPacket: (String, ControllerPacket) -> Unit,
     private val onInvalidPacket: (String, Int) -> Unit,
     private val onStalePacket: (String, Int) -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val onMotionPacket: (String, MotionPacket) -> Unit = { _, _ -> }
 ) {
     private val lifecycleLock = Any()
 
@@ -58,8 +59,16 @@ class UdpReceiver(
         }
     }
 
+    private fun monotonicNowMs(): Long = try {
+        SystemClock.elapsedRealtime()
+    } catch (_: RuntimeException) {
+        // Android framework clock methods are stubs in local JVM unit tests.
+        System.nanoTime() / 1_000_000L
+    }
+
     private fun receiveLoop() {
         val sequenceTracker = UdpSequenceTracker()
+        val motionSequenceTracker = UdpSequenceTracker()
         var retryAttempt = 0
         try {
             while (running) {
@@ -99,6 +108,38 @@ class UdpReceiver(
                         }
 
                         ControllerDiagnostics.recordDatagramReceived()
+                        if (datagram.length >= 4 &&
+                            datagram.data[0] == '3'.code.toByte() &&
+                            datagram.data[1] == 'D'.code.toByte() &&
+                            datagram.data[2] == 'M'.code.toByte() &&
+                            datagram.data[3] == 'S'.code.toByte()
+                        ) {
+                            val motion = MotionPacket.decode(datagram.data, datagram.length)
+                            if (motion == null) {
+                                ControllerDiagnostics.recordInvalidPacket("invalid_3dms")
+                                onInvalidPacket(source, datagram.length)
+                                continue
+                            }
+                            val senderEndpoint = source + ":" + datagram.port
+                            if (!motionSequenceTracker.accept(
+                                    senderEndpoint, motion.sequence, monotonicNowMs()
+                                )
+                            ) {
+                                ControllerDiagnostics.recordEvent(
+                                    "IMU datagram duplicated/out of order (seq=" + motion.sequence + ")"
+                                )
+                                continue
+                            }
+                            try {
+                                onMotionPacket(source, motion)
+                            } catch (error: Exception) {
+                                ControllerDiagnostics.recordEvent(
+                                    "IMU processing failed: " + error.javaClass.simpleName + ": " + error.message
+                                )
+                            }
+                            continue
+                        }
+
                         val decoded = ControllerPacket.decode(datagram.data, datagram.length)
                         if (decoded == null) {
                             ControllerDiagnostics.recordInvalidPacket(
@@ -108,7 +149,7 @@ class UdpReceiver(
                             continue
                         }
 
-                        val now = SystemClock.elapsedRealtime()
+                        val now = monotonicNowMs()
                         val senderEndpoint = "${source}:${datagram.port}"
                         if (!sequenceTracker.accept(senderEndpoint, decoded.sequence, now)) {
                             ControllerDiagnostics.recordStalePacket(senderEndpoint, decoded.sequence)
