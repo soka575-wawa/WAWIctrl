@@ -1321,32 +1321,8 @@ class MainWindow(QMainWindow):
         tilt_button.clicked.connect(begin_tilt_recenter)
 
         scroll_content = QWidget()
-        form = QFormLayout(scroll_content)
-        form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
-
-        def add_check(key: str, label: str) -> QCheckBox:
-            widget = QCheckBox(label)
-            widget.setChecked(bool(self.data.get(key, False)))
-            form.addRow(widget)
-            return widget
-
-        def add_combo(key: str, label: str, items: list[tuple[str, object]]) -> QComboBox:
-            widget = QComboBox()
-            for text, value in items:
-                widget.addItem(text, value)
-            current = self.data.get(key)
-            index = next((i for i in range(widget.count()) if widget.itemData(i) == current), 0)
-            widget.setCurrentIndex(index)
-            form.addRow(label, widget)
-            return widget
-
-        def add_spin(key: str, label: str, minimum: int, maximum: int, suffix: str = " %") -> QSpinBox:
-            widget = QSpinBox()
-            widget.setRange(minimum, maximum)
-            widget.setValue(int(self.data.get(key, minimum)))
-            widget.setSuffix(suffix)
-            form.addRow(label, widget)
-            return widget
+        scroll_content_layout = QVBoxLayout(scroll_content)
+        scroll_content_layout.setContentsMargins(8, 8, 8, 8)
 
         output_box = QGroupBox("2 · Salidas" if es else "2 · Outputs")
         output_layout = QFormLayout(output_box)
@@ -1359,7 +1335,7 @@ class MainWindow(QMainWindow):
         output_layout.addRow(gamepad)
         output_layout.addRow(dpad)
         output_layout.addRow(mouse)
-        outer.addWidget(output_box)
+        scroll_content_layout.addWidget(output_box)
 
         mode_box = QGroupBox("3 · Modo y destino" if es else "3 · Mode and target")
         mode_form = QFormLayout(mode_box)
@@ -1373,7 +1349,7 @@ class MainWindow(QMainWindow):
         target.addItem("Joystick izquierdo" if es else "Left stick", "left")
         target.setCurrentIndex(0 if self.data.get("motion_target_stick", "right") == "right" else 1)
         mode_form.addRow("Joystick de destino" if es else "Target stick", target)
-        outer.addWidget(mode_box)
+        scroll_content_layout.addWidget(mode_box)
 
         axes_box = QGroupBox("4 · Ejes e inversiones" if es else "4 · Axes and inversion")
         axes_form = QFormLayout(axes_box)
@@ -1396,7 +1372,7 @@ class MainWindow(QMainWindow):
         invert_y = QCheckBox("Invertir eje vertical" if es else "Invert vertical axis")
         invert_y.setChecked(bool(self.data.get("motion_invert_y", False)))
         axes_form.addRow(invert_y)
-        outer.addWidget(axes_box)
+        scroll_content_layout.addWidget(axes_box)
 
         sensitivity_box = QGroupBox("5 · Sensibilidad y umbrales" if es else "5 · Sensitivity and thresholds")
         sensitivity_form = QFormLayout(sensitivity_box)
@@ -1411,20 +1387,13 @@ class MainWindow(QMainWindow):
         deadzone = add_sensitivity("motion_deadzone", "Zona muerta" if es else "Dead zone", 0, 50)
         threshold = add_sensitivity("motion_button_threshold", "Umbral de direcciones" if es else "Direction threshold", 20, 90)
         mouse_sensitivity = add_sensitivity("motion_mouse_sensitivity", "Sensibilidad del ratón" if es else "Mouse sensitivity", 25, 400)
-        outer.addWidget(sensitivity_box)
+        scroll_content_layout.addWidget(sensitivity_box)
 
         scroll = QScrollArea(dialog)
         scroll.setWidgetResizable(True)
         scroll.setWidget(scroll_content)
         # Place the scrollable configuration below the calibration area.
         outer.addWidget(scroll, 1)
-        scroll_content_layout = scroll_content.layout()
-        if scroll_content_layout is None:
-            scroll_content_layout = QVBoxLayout(scroll_content)
-        scroll_content_layout.addWidget(output_box)
-        scroll_content_layout.addWidget(mode_box)
-        scroll_content_layout.addWidget(axes_box)
-        scroll_content_layout.addWidget(sensitivity_box)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel, dialog)
         buttons.button(QDialogButtonBox.Save).setText("Guardar" if es else "Save")
@@ -1939,6 +1908,9 @@ class MainWindow(QMainWindow):
                 if self._mouse_backend is not None:
                     self._mouse_backend.close()
                     self._mouse_backend = None
+                if self._motion_gamepad_backend is not None:
+                    self._motion_gamepad_backend.close()
+                    self._motion_gamepad_backend = None
         except Exception as error:
             self.diagnostics.backend_error(str(error))
         event.accept()
