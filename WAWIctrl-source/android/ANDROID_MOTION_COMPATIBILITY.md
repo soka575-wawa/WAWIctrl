@@ -51,16 +51,20 @@ Referencia oficial:
 | `InputDevice.getSensorManager()` | Sí, Android 12+ | No; acceso por dispositivo | **API soportada; depende de que cada app la use** |
 | Sensors HAL + sensores dinámicos | No en una APK normal | Sí | Requiere implementar/modificar el HAL o integración de fabricante/ROM |
 | `VirtualDeviceManager` / `VirtualSensor` | No para una APK normal | En el contexto del dispositivo virtual | Requiere `CREATE_VIRTUAL_DEVICE`, permiso de sistema restringido a apps con roles privilegiados, además de asociación de Companion Device |
-| `SensorManager.initDataInjection()` / `injectSensorData()` | No como función normal de producto | No crea sensores; inyecta en sensores HAL existentes | API oculta/de sistema, expresamente de prueba; el HAL debe soportarlo |
-| `dumpsys sensorservice data_injection` | El comando puede estar disponible para shell | No crea sensores nuevos | Cambia el servicio a modo de prueba; no resuelve sensores externos en una ROM de producción |
+| `SensorManager.initDataInjection()` / `injectSensorData()` + Shizuku UserService | Potencialmente sí, como prueba temporal | Inyecta en los sensores globales existentes del teléfono; no crea sensores nuevos | **Implementado como experimento opt-in; requiere que el HAL declare soporte en acelerómetro y giroscopio** |
+| `dumpsys sensorservice data_injection <paquete>` | Puede estar disponible para UID shell | Permite entregar muestras inyectadas a los sensores HAL existentes; las apps normales pueden solicitar esos sensores en este modo | Sustituye temporalmente los datos físicos, no crea un nuevo dispositivo IMU; exige recuperación explícita |
 | Eventos de mando (sticks/ejes) | Sí, con uinput | No | Alternativa para juegos que acepten gamepad, no es gyro |
 | Emulación de ratón/táctil con uinput | Depende de los permisos de uinput y mapeo | No | Puede dar control de cámara a juegos que acepten ratón/táctil; no expone una IMU ni garantiza compatibilidad |
 
-### Por qué no usar DATA_INJECTION como solución
+### DATA_INJECTION: ruta experimental para probar compatibilidad global
 
-AOSP documenta `DATA_INJECTION` para pruebas de los sensores del propio HAL. El servicio entra en ese modo mediante `dumpsys sensorservice data_injection`; la API `initDataInjection` y `injectSensorData` está marcada como oculta y “solo para pruebas”. No todos los HAL la soportan. Además, el modo entrega datos a sensores que ya existen y soportan inyección: no permite registrar un nuevo acelerómetro/giroscopio externo.
+AOSP documenta `DATA_INJECTION` como una función exclusiva de pruebas del Sensors HAL. El modo se activa con `dumpsys sensorservice data_injection <paquete>` y la aplicación de inyección crea un canal mediante `SensorManager.initDataInjection(true)`, enviando valores con `injectSensorData()`. El HAL ignora temporalmente el acelerómetro/giroscopio físico y trata las muestras inyectadas como lecturas reales. Las aplicaciones que utilizan el `SensorManager` global pueden recibir esas lecturas, siempre que el HAL admita inyección para esos sensores.
 
-AOSP también reserva `REPLAY_DATA_INJECTION` para builds de desarrollo y pruebas. No es correcto activarlo en un teléfono comercial como una supuesta solución universal, porque puede alterar o sustituir temporalmente la lectura física de sensores.
+Esto ofrece una posible prueba sin root: el UserService de Shizuku recibe un `Context` del paquete de WAWIctrl y se ejecuta con identidad shell. Por ello se implementó un backend experimental que comprueba `Sensor.isDataInjectionSupported()` en ambos sensores, pide el modo `DATA_INJECTION`, crea el canal y envía las muestras IMU de la 3DS. No crea sensores nuevos: reemplaza temporalmente las lecturas globales físicas del teléfono. La sesión está limitada a 90 segundos y lleva un watchdog que solicita regresar a `NORMAL` si el proceso desaparece.
+
+**Estado: código implementado, pendiente de compilación y prueba en el Redmi Note 13.** Si HyperOS informa que alguno de los sensores no admite inyección, o el servicio rechaza el modo/canal, esta ruta no es viable en esa ROM sin modificar el HAL. No se debe activar como función normal ni dejarla funcionando permanentemente.
+
+AOSP también reserva `REPLAY_DATA_INJECTION` y `HAL_BYPASS_REPLAY_DATA_INJECTION` para builds de desarrollo. SensorService rechaza esos dos modos en builds `user`, por lo que no son una alternativa para un teléfono comercial. `DATA_INJECTION` es distinto: puede funcionar en un build `user` si el HAL anuncia y soporta la capacidad, pero continúa siendo una interfaz de pruebas.
 
 Referencias:
 - SensorManager AOSP, modos de inyección y restricciones: https://android.googlesource.com/platform/frameworks/base/+/HEAD/core/java/android/hardware/SensorManager.java
@@ -93,11 +97,11 @@ Interpretación:
 
 ## Decisión técnica y límite de alcance
 
-No se añadirá una falsa “inyección global” que dependa de APIs ocultas de prueba o que pueda inutilizar temporalmente los sensores físicos. La ruta uinput/InputDevice se mantiene como la opción real sin root.
+Hay dos rutas sin root, con alcances distintos: uinput/InputDevice para apps que consultan sensores del mando, y la inyección global temporal para apps que solo consultan los sensores estándar del teléfono (si el HAL del fabricante la admite). La segunda no debe convertirse en función estable: se limita a pruebas de compatibilidad y se apaga automáticamente.
 
-Para que funcionen juegos que solo leen el SensorManager global, las opciones reales son:
+Para que funcionen juegos de forma estable y sin sustituir los sensores físicos, las opciones reales son:
 1. que el desarrollador del juego añada soporte para la IMU de mandos externos;
 2. modificar el sistema/HAL en una ROM compatible, con integración privilegiada (normalmente root, ROM propia o soporte del fabricante);
 3. ofrecer perfiles alternativos de apuntado que traduzcan movimiento a sticks, ratón o toques, sabiendo que no equivalen a un sensor del sistema.
 
-La APK `motion-probe` permite cerrar primero el diagnóstico de interoperabilidad sin entrar en otra ronda de cambios de transmisión, calibración o uinput que ya están demostrados en el equipo.
+La APK `motion-probe` comprueba la ruta per-InputDevice desde otro proceso. El botón `PROBAR INYECCIÓN GLOBAL · EXPERIMENTAL` comprueba, por separado, si el HAL del teléfono admite la ruta temporal global. Ninguna prueba depende de root; la segunda depende de la implementación del fabricante y su resultado todavía no está verificado en el Redmi.
