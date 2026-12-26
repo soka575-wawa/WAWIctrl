@@ -11,6 +11,8 @@ data class MotionControlSettings(
     val gamepadEnabled: Boolean = true,
     val gamepadDpadEnabled: Boolean = false,
     val mouseEnabled: Boolean = false,
+    val touchEnabled: Boolean = false,
+    val touchIndicatorEnabled: Boolean = false,
     val outputMode: MotionOutputMode = MotionOutputMode.GYROSCOPE,
     val targetStick: MotionTargetStick = MotionTargetStick.RIGHT,
     val xAxis: Int = 2,
@@ -39,6 +41,8 @@ object MotionControlSettingsStore {
             gamepadEnabled = prefs.getBoolean("gamepad", true),
             gamepadDpadEnabled = prefs.getBoolean("gamepad_dpad", false),
             mouseEnabled = prefs.getBoolean("mouse", false),
+            touchEnabled = prefs.getBoolean("touch_enabled", false),
+            touchIndicatorEnabled = prefs.getBoolean("touch_indicator", false),
             outputMode = runCatching {
                 MotionOutputMode.valueOf(prefs.getString("mode", MotionOutputMode.GYROSCOPE.name)!!)
             }.getOrDefault(MotionOutputMode.GYROSCOPE),
@@ -79,6 +83,8 @@ object MotionControlSettingsStore {
             .putBoolean("gamepad", safe.gamepadEnabled)
             .putBoolean("gamepad_dpad", safe.gamepadDpadEnabled)
             .putBoolean("mouse", safe.mouseEnabled)
+            .putBoolean("touch_enabled", safe.touchEnabled)
+            .putBoolean("touch_indicator", safe.touchIndicatorEnabled)
             .putString("mode", safe.outputMode.name)
             .putString("stick", safe.targetStick.name)
             .putInt("x_axis", safe.xAxis)

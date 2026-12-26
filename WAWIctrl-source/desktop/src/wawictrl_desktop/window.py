@@ -8,7 +8,7 @@ import sys
 from typing import Any
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
+from PySide6.QtGui import QDesktopServices, QIcon, QPixmap, QPainter, QPen, QBrush, QColor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel,
     QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSlider,
@@ -250,6 +250,106 @@ def card(title: str, body: QWidget | None = None) -> QFrame:
     return frame
 
 
+class StickMonitor(QWidget):
+    """Compact live diagram for an analog stick or C-stick."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._x = 0
+        self._y = 0
+        self.setMinimumSize(112, 112)
+        self.setMaximumHeight(140)
+        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+
+    def set_axes(self, x: int, y: int) -> None:
+        x, y = int(x), int(y)
+        if (x, y) != (self._x, self._y):
+            self._x, self._y = x, y
+            self.update()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        palette = PALETTES.get(getattr(self, "_theme", "Violeta"), PALETTES["Violeta"])
+        cx, cy = self.width() / 2, self.height() / 2
+        radius = min(self.width(), self.height()) * 0.40
+        painter.setPen(QPen(QColor("#46536A"), 1.5))
+        painter.setBrush(QBrush(QColor("#141B27")))
+        painter.drawEllipse(cx - radius, cy - radius, radius * 2, radius * 2)
+        painter.drawLine(cx - radius, cy, cx + radius, cy)
+        painter.drawLine(cx, cy - radius, cx, cy + radius)
+        nx = max(-1.0, min(1.0, self._x / 156.0))
+        ny = max(-1.0, min(1.0, self._y / 156.0))
+        px = cx + nx * radius * 0.76
+        py = cy - ny * radius * 0.76
+        accent = QColor(palette["accent"])
+        painter.setPen(QPen(accent, 1))
+        painter.setBrush(QBrush(accent))
+        painter.drawEllipse(px - 7, py - 7, 14, 14)
+        painter.end()
+
+
+class MotionSensorMonitor(QWidget):
+    """Draws separate live XY vector diagrams for accelerometer and gyroscope."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.accel = None
+        self.gyro = None
+        self.setMinimumHeight(182)
+
+    def set_packet(self, packet) -> None:
+        accel = gyro = None
+        if packet is not None:
+            for sample in packet.samples:
+                if sample.sensor_type == 1:
+                    accel = (sample.x, sample.y, sample.z)
+                elif sample.sensor_type == 2:
+                    gyro = (sample.x, sample.y, sample.z)
+        if (accel, gyro) != (self.accel, self.gyro):
+            self.accel, self.gyro = accel, gyro
+            self.update()
+
+    def paintEvent(self, event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        width = self.width()
+        panel_w = max(120, (width - 24) / 2)
+        for index, (title, values, offset) in enumerate((
+            ("ACCELEROMETER", self.accel, 8),
+            ("GYROSCOPE", self.gyro, panel_w + 16),
+        )):
+            rect = (offset, 6, panel_w - 8, self.height() - 12)
+            painter.setPen(QPen(QColor("#344158"), 1))
+            painter.setBrush(QBrush(QColor("#101722")))
+            painter.drawRoundedRect(*rect, 10, 10)
+            painter.setPen(QColor("#C8D2E2"))
+            painter.drawText(offset + 10, 24, title)
+            cx, cy = offset + panel_w / 2 - 4, self.height() / 2 + 3
+            radius = min(panel_w * 0.23, self.height() * 0.29)
+            painter.setPen(QPen(QColor("#46536A"), 1))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawEllipse(cx - radius, cy - radius, radius * 2, radius * 2)
+            painter.drawLine(cx - radius, cy, cx + radius, cy)
+            painter.drawLine(cx, cy - radius, cx, cy + radius)
+            if values is None:
+                painter.setPen(QColor("#939DB1"))
+                painter.drawText(offset + 10, self.height() - 18, "X: —   Y: —   Z: —")
+                continue
+            x, y, z = values
+            scale = 1000.0
+            px = cx + max(-1.0, min(1.0, x / scale)) * radius * 0.8
+            py = cy - max(-1.0, min(1.0, y / scale)) * radius * 0.8
+            accent = QColor("#9B8CFF" if index == 0 else "#31BE8B")
+            painter.setPen(QPen(accent, 2))
+            painter.drawLine(cx, cy, px, py)
+            painter.setBrush(QBrush(accent))
+            painter.drawEllipse(px - 4, py - 4, 8, 8)
+            painter.setPen(QColor("#C8D2E2"))
+            painter.drawText(offset + 10, self.height() - 18, f"X: {x:>5}   Y: {y:>5}   Z: {z:>5}")
+        painter.end()
+
+
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
@@ -280,6 +380,7 @@ class MainWindow(QMainWindow):
         self._backend_lock = threading.RLock()
         self._last_connected = False
         self._latest_packet: ControllerPacket | None = None
+        self._latest_motion_packet = None
         self._mapping_edits: dict[str, QLineEdit] = {}
         self._macro_edits: dict[str, QLineEdit] = {}
         self._status_message = ""
@@ -508,10 +609,21 @@ class MainWindow(QMainWindow):
         self.new3ds_status = QLabel(tr(self.data["language"], "new3ds_not_enabled"))
         self.new3ds_status.setObjectName("Muted")
         new3ds_card.layout().addWidget(self.new3ds_status)
+        cstick_row = QHBoxLayout()
+        self.new3ds_cstick_visual = StickMonitor()
+        cstick_row.addWidget(self.new3ds_cstick_visual)
         self.new3ds_cstick_value = QLabel("C-STICK · X: —     Y: —")
         self.new3ds_cstick_value.setObjectName("AxisValue")
-        new3ds_card.layout().addWidget(self.new3ds_cstick_value)
+        cstick_row.addWidget(self.new3ds_cstick_value, 1)
+        new3ds_card.layout().addLayout(cstick_row)
         layout.addWidget(new3ds_card)
+
+        self.motion_sensor_monitor = MotionSensorMonitor()
+        self.motion_sensor_card = card(
+            "SENSORES DE MOVIMIENTO · 3DMS" if self.data["language"] == "es" else "MOTION SENSORS · 3DMS",
+            self.motion_sensor_monitor,
+        )
+        layout.addWidget(self.motion_sensor_card)
 
         sticks = QGridLayout()
         self.circle_value = QLabel("X: 0     Y: 0")
@@ -790,6 +902,15 @@ class MainWindow(QMainWindow):
         form.addRow(self.auto_start_checkbox)
         layout.addWidget(form_card)
 
+        self.motion_config_panel = QFrame()
+        self.motion_config_panel.setObjectName("Card")
+        self.motion_config_panel.setVisible(False)
+        self.motion_config_layout = QVBoxLayout(self.motion_config_panel)
+        self.motion_config_layout.setContentsMargins(16, 14, 16, 16)
+        self.motion_config_layout.setSpacing(10)
+        self._motion_config_built = False
+        layout.addWidget(self.motion_config_panel)
+
         self.mapping_table = QTableWidget()
         self.mapping_table.setColumnCount(2)
         self.mapping_table.setHorizontalHeaderLabels([
@@ -839,6 +960,20 @@ class MainWindow(QMainWindow):
         mapping = self.data["keyboard_mapping"]
         macros = self.data["macro_mapping"]
         controls = list(mapping.items()) + list(macros.items())
+        new3ds_active = bool(
+            self.data.get("mode") == "keyboard"
+            and self._latest_packet is not None
+            and self._latest_packet.protocol_version >= 5
+            and self._latest_packet.new3ds_inputs_enabled
+        )
+        new3ds_controls = {
+            "ZL", "ZR", "CSTICK_UP", "CSTICK_DOWN",
+            "CSTICK_LEFT", "CSTICK_RIGHT",
+        }
+        controls = [
+            (key, value) for key, value in controls
+            if key not in new3ds_controls or new3ds_active
+        ]
         self.mapping_table.setRowCount(len(controls))
         for row, (control, value) in enumerate(controls):
             item = QTableWidgetItem(control)
@@ -1017,7 +1152,11 @@ class MainWindow(QMainWindow):
         self.motion_enabled_checkbox.setText(
             "Controles por movimiento" if language == "es" else "Motion controls"
         )
-        self.motion_configure_button.setText("Configurar" if language == "es" else "Configure")
+        self.motion_configure_button.setText(
+            ("Ocultar ajustes" if language == "es" else "Hide settings")
+            if hasattr(self, "motion_config_panel") and self.motion_config_panel.isVisible()
+            else ("Configurar" if language == "es" else "Configure")
+        )
         self.gamepad_type_form_label.setText(tr(language, "controller_type"))
         self.tutorial_button.setText(tr(language, "tutorial"))
         self.additional_tutorial_button.setText(tr(language, "more_guides"))
@@ -1129,9 +1268,9 @@ class MainWindow(QMainWindow):
                 "Connect the PC and 3DS to the same network, enter the IP shown on the Connection page in the 3DS, and allow the UDP port through the firewall. Diagnostics shows packets, sequences, ACKs, interval, jitter and backend state. If no input arrives, check the IP, port, firewall and hotspot isolation."
             ),
             (
-                "Activa Controles por movimiento junto al selector Gamepad/Teclado y abre Configurar. Calibra primero el giroscopio manteniendo la 3DS quieta: se promedian 64 muestras. Centrar inclinacion toma la posicion actual como neutra; si aun no hay muestras, se completa al llegar la primera valida. Salidas: joystick mueve el stick elegido, cruceta pulsa direcciones y raton genera desplazamiento relativo. Modo: Giroscopio responde a velocidad angular; Inclinacion usa la gravedad (ROLL/PITCH) y no puede obtener rumbo absoluto YAW. Joystick de destino selecciona el stick izquierdo o derecho. Ejes X/Y del giroscopio eligen componentes X/Y/Z; en inclinacion se eligen ROLL/PITCH. Invertir cambia el sentido de cada eje. Sensibilidad del movimiento amplifica la respuesta (25-400 %), zona muerta filtra movimiento pequeno (0-50 %), umbral define cuando se pulsa una direccion (20-90 %) y sensibilidad del raton ajusta el desplazamiento (25-400 %). Key Mapper tiene una sola activacion global y un editor UUID para controles fisicos y las cuatro direcciones."
+                "Activa Controles por movimiento y abre Configurar. Primero calibra el giroscopio: deja la 3DS inmovil mientras el receptor promedia 64 muestras y calcula el sesgo del sensor. RAW son las lecturas enteras originales enviadas por la 3DS; no son grados ni una posicion de pantalla. X, Y y Z son los tres ejes fisicos del sensor. El giroscopio mide velocidad angular (cuanto y que tan rapido gira cada eje); por eso responde mientras giras y necesita calibracion para quitar el pequeno sesgo en reposo. El acelerometro mide aceleracion, incluida la gravedad. ROLL es la inclinacion lateral alrededor del eje longitudinal; PITCH es la inclinacion hacia delante/atras; YAW es el giro horizontal como una brujula. Con solo acelerometro no se puede conocer YAW absoluto: para eso haria falta una referencia magnetica. Centrar inclinacion guarda ROLL/PITCH actuales como posicion neutra. Salidas: joystick mueve un stick virtual, cruceta mantiene direcciones y raton envia desplazamiento relativo del puntero, sin clic ni contacto tactil. Para arrastrar un dedo por la pantalla de Android se usa la salida tactil independiente con permiso de Accesibilidad. Sensibilidad amplifica la respuesta (25-400 %); zona muerta descarta ruido alrededor del centro (0-50 %); umbral determina cuando se activa una direccion (20-90 %). X/Y del giroscopio eligen componentes X/Y/Z; inclinacion elige ROLL/PITCH; Invertir cambia el sentido. El C-Stick y ZL/ZR de New 3DS tienen asignaciones de teclado separadas cuando la fuente esta activada en la consola."
                 if language == "es" else
-                "Enable Motion controls beside the Gamepad/Keyboard selector and open Configure. Calibrate the gyroscope first while keeping the 3DS still; 64 samples are averaged. Recenter tilt to make the current position neutral; if no samples have arrived yet, it completes on the first valid sample. Outputs: joystick moves the selected stick, D-pad presses directions and mouse emits relative movement. Mode: Gyroscope responds to angular velocity; Tilt uses gravity (ROLL/PITCH) and cannot provide absolute heading/YAW. Target stick chooses left or right. Gyroscope X/Y axes select components X/Y/Z; tilt axes select ROLL/PITCH. Invert changes each axis direction. Motion sensitivity scales response (25-400 %), dead zone filters small movement (0-50 %), direction threshold controls when a direction is pressed (20-90 %) and mouse sensitivity scales relative movement (25-400 %). Key Mapper has one global enable switch and a UUID editor for physical controls and the four motion directions."
+                "Enable Motion controls and open Configure. Calibrate the gyroscope first: keep the 3DS still while the receiver averages 64 samples and estimates sensor bias. RAW means the original integer readings sent by the 3DS; they are not degrees or screen coordinates. X, Y and Z are the sensor's three physical axes. The gyroscope measures angular velocity (how fast each axis rotates), so it responds while you turn and needs calibration to remove its small resting bias. The accelerometer measures acceleration, including gravity. ROLL is side-to-side tilt around the device's length; PITCH is forward/backward tilt; YAW is horizontal heading like a compass. An accelerometer alone cannot determine absolute YAW; that requires a magnetic reference. Recenter tilt stores the current ROLL/PITCH as neutral. Outputs: joystick moves a virtual stick, D-pad holds directions and mouse sends relative pointer movement, without a click or touchscreen contact. To drag a finger on Android, use the separate Accessibility touch output. Sensitivity amplifies response (25-400 %); dead zone filters noise around center (0-50 %); direction threshold controls when a direction activates (20-90 %). Gyroscope axes select X/Y/Z; tilt axes select ROLL/PITCH; Invert reverses direction. New 3DS C-Stick and ZL/ZR have separate keyboard mappings when that input source is enabled on the console."
             ),
         ]
         box = QMessageBox(self)
@@ -1218,6 +1357,7 @@ class MainWindow(QMainWindow):
     def _mode_changed(self) -> None:
         self.data["mode"] = self.mode_combo.currentData()
         self.gamepad_type_combo.setEnabled(self.data["mode"] == "gamepad")
+        self._rebuild_mapping_table()
         self.store.save()
         self.diagnostics.set_mode(self.data["mode"])
         self._refresh_backend()
@@ -1284,12 +1424,39 @@ class MainWindow(QMainWindow):
         self.diagnostics.event(message)
 
     def _show_motion_controls_dialog(self) -> None:
+        """Toggle the embedded motion settings panel; no modal popup is used."""
+        if self.motion_config_panel.isVisible():
+            self.motion_config_panel.setVisible(False)
+            self.motion_configure_button.setText(
+                "Configurar" if self.data["language"] == "es" else "Configure"
+            )
+            return
+        if not self._motion_config_built:
+            self._build_motion_controls_panel()
+            self._motion_config_built = True
+        self.motion_config_panel.setVisible(True)
+        self.motion_configure_button.setText(
+            "Ocultar ajustes" if self.data["language"] == "es" else "Hide settings"
+        )
+
+    def _build_motion_controls_panel(self) -> None:
         language = self.data.get("language", "es")
         es = language == "es"
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Configuración de controles por movimiento" if es else "Motion control settings")
-        dialog.resize(560, 690)
-        outer = QVBoxLayout(dialog)
+        outer = self.motion_config_layout
+
+        heading = QLabel(
+            "CONTROLES POR MOVIMIENTO" if es else "MOTION CONTROLS"
+        )
+        heading.setObjectName("CardHeading")
+        outer.addWidget(heading)
+        intro = QLabel(
+            "Configura calibración, destino y respuesta. Los cambios se guardan al pulsar Guardar."
+            if es else
+            "Configure calibration, output and response. Changes are saved when you press Save."
+        )
+        intro.setObjectName("Muted")
+        intro.setWordWrap(True)
+        outer.addWidget(intro)
 
         calibration_box = QGroupBox("1 · Calibración" if es else "1 · Calibration")
         calibration_layout = QHBoxLayout(calibration_box)
@@ -1300,45 +1467,43 @@ class MainWindow(QMainWindow):
         outer.addWidget(calibration_box)
 
         instructions = QLabel(
-            "Mantén la 3DS quieta durante la calibración del giroscopio. El aviso aparecerá cuando se reciban las 64 muestras."
+            "Mantén la 3DS quieta durante la calibración del giroscopio. Se promedian 64 muestras."
             if es else
-            "Keep the 3DS still during gyroscope calibration. A success notice appears after all 64 samples arrive."
+            "Keep the 3DS still during gyroscope calibration. The receiver averages 64 samples."
         )
+        instructions.setObjectName("Muted")
         instructions.setWordWrap(True)
         outer.addWidget(instructions)
-
         gyro_button.clicked.connect(lambda: (
             self._motion_engine.begin_gyro_calibration(64),
-            self.statusBar().showMessage("Calibración del giroscopio iniciada…" if es else "Gyroscope calibration started…", 5000)
+            self.statusBar().showMessage(
+                "Calibración del giroscopio iniciada…" if es else "Gyroscope calibration started…", 5000
+            )
         ))
-        def begin_tilt_recenter():
+
+        def begin_tilt_recenter() -> None:
             immediate = self._motion_engine.recenter_tilt()
             message = (
-                "Inclinación centrada correctamente." if immediate else
-                "Centrado pendiente: espera la primera muestra válida."
+                "Inclinación centrada correctamente." if immediate
+                else "Centrado pendiente: espera la primera muestra válida."
             ) if es else (
-                "Tilt reference centered successfully." if immediate else
-                "Recenter pending: waiting for the first valid sample."
+                "Tilt reference centered successfully." if immediate
+                else "Recenter pending: waiting for the first valid sample."
             )
             self.statusBar().showMessage(message, 5000)
         tilt_button.clicked.connect(begin_tilt_recenter)
 
-        scroll_content = QWidget()
-        scroll_content_layout = QVBoxLayout(scroll_content)
-        scroll_content_layout.setContentsMargins(8, 8, 8, 8)
-
         output_box = QGroupBox("2 · Salidas" if es else "2 · Outputs")
-        output_layout = QFormLayout(output_box)
-        gamepad = QCheckBox("Joystick" if es else "Joystick output")
+        output_layout = QVBoxLayout(output_box)
+        gamepad = QCheckBox("Joystick virtual" if es else "Virtual joystick")
         gamepad.setChecked(bool(self.data.get("motion_gamepad", True)))
         dpad = QCheckBox("Cruceta del mando" if es else "Controller D-pad")
         dpad.setChecked(bool(self.data.get("motion_dpad", False)))
-        mouse = QCheckBox("Ratón" if es else "Mouse")
+        mouse = QCheckBox("Ratón · desplazamiento relativo" if es else "Mouse · relative movement")
         mouse.setChecked(bool(self.data.get("motion_mouse", False)))
-        output_layout.addRow(gamepad)
-        output_layout.addRow(dpad)
-        output_layout.addRow(mouse)
-        scroll_content_layout.addWidget(output_box)
+        for widget in (gamepad, dpad, mouse):
+            output_layout.addWidget(widget)
+        outer.addWidget(output_box)
 
         mode_box = QGroupBox("3 · Modo y destino" if es else "3 · Mode and target")
         mode_form = QFormLayout(mode_box)
@@ -1352,88 +1517,126 @@ class MainWindow(QMainWindow):
         target.addItem("Joystick izquierdo" if es else "Left stick", "left")
         target.setCurrentIndex(0 if self.data.get("motion_target_stick", "right") == "right" else 1)
         mode_form.addRow("Joystick de destino" if es else "Target stick", target)
-        scroll_content_layout.addWidget(mode_box)
+        outer.addWidget(mode_box)
 
-        axes_box = QGroupBox("4 · Ejes e inversiones" if es else "4 · Axes and inversion")
+        axes_box = QGroupBox("4 · Ejes y orientación" if es else "4 · Axes and orientation")
         axes_form = QFormLayout(axes_box)
+
         def axis_combo(label: str, key: str, names: list[str], default: int):
             combo = QComboBox()
-            for i, name in enumerate(names):
-                combo.addItem(name, i)
+            for index, name in enumerate(names):
+                combo.addItem(name, index)
             combo.setCurrentIndex(max(0, min(len(names) - 1, int(self.data.get(key, default)))))
             axes_form.addRow(label, combo)
             return combo
-        gyro_axes = ["X", "Y", "Z"]
-        tilt_axes = ["ROLL", "PITCH"]
-        gyro_x = axis_combo("Eje horizontal del giroscopio" if es else "Gyroscope horizontal axis", "motion_x_axis", gyro_axes, 2)
-        gyro_y = axis_combo("Eje vertical del giroscopio" if es else "Gyroscope vertical axis", "motion_y_axis", gyro_axes, 1)
-        tilt_x = axis_combo("Eje horizontal de inclinación" if es else "Tilt horizontal axis", "motion_tilt_x_axis", tilt_axes, 0)
-        tilt_y = axis_combo("Eje vertical de inclinación" if es else "Tilt vertical axis", "motion_tilt_y_axis", tilt_axes, 1)
+
+        gyro_x = axis_combo(
+            "Eje horizontal del giroscopio" if es else "Gyroscope horizontal axis",
+            "motion_x_axis", ["X", "Y", "Z"], 2
+        )
+        gyro_y = axis_combo(
+            "Eje vertical del giroscopio" if es else "Gyroscope vertical axis",
+            "motion_y_axis", ["X", "Y", "Z"], 1
+        )
+        tilt_x = axis_combo(
+            "Eje horizontal de inclinación" if es else "Horizontal tilt axis",
+            "motion_tilt_x_axis", ["ROLL", "PITCH"], 0
+        )
+        tilt_y = axis_combo(
+            "Eje vertical de inclinación" if es else "Vertical tilt axis",
+            "motion_tilt_y_axis", ["ROLL", "PITCH"], 1
+        )
         invert_x = QCheckBox("Invertir eje horizontal" if es else "Invert horizontal axis")
         invert_x.setChecked(bool(self.data.get("motion_invert_x", False)))
         axes_form.addRow(invert_x)
         invert_y = QCheckBox("Invertir eje vertical" if es else "Invert vertical axis")
         invert_y.setChecked(bool(self.data.get("motion_invert_y", False)))
         axes_form.addRow(invert_y)
-        scroll_content_layout.addWidget(axes_box)
+        outer.addWidget(axes_box)
 
         sensitivity_box = QGroupBox("5 · Sensibilidad y umbrales" if es else "5 · Sensitivity and thresholds")
         sensitivity_form = QFormLayout(sensitivity_box)
-        def add_sensitivity(key: str, label: str, minimum: int, maximum: int):
-            widget = QSpinBox()
-            widget.setRange(minimum, maximum)
-            widget.setSuffix(" %")
-            widget.setValue(int(self.data.get(key, 100)))
-            sensitivity_form.addRow(label, widget)
-            return widget
-        motion_sensitivity = add_sensitivity("motion_sensitivity", "Sensibilidad del movimiento" if es else "Motion sensitivity", 25, 400)
-        deadzone = add_sensitivity("motion_deadzone", "Zona muerta" if es else "Dead zone", 0, 50)
-        threshold = add_sensitivity("motion_button_threshold", "Umbral de direcciones" if es else "Direction threshold", 20, 90)
-        mouse_sensitivity = add_sensitivity("motion_mouse_sensitivity", "Sensibilidad del ratón" if es else "Mouse sensitivity", 25, 400)
-        scroll_content_layout.addWidget(sensitivity_box)
 
-        scroll = QScrollArea(dialog)
-        scroll.setWidgetResizable(True)
-        scroll.setWidget(scroll_content)
-        # Place the scrollable configuration below the calibration area.
-        outer.addWidget(scroll, 1)
+        def add_sensitivity(label: str, key: str, minimum: int, maximum: int):
+            spin = QSpinBox()
+            spin.setRange(minimum, maximum)
+            spin.setSuffix(" %")
+            spin.setValue(int(self.data.get(key, 100)))
+            sensitivity_form.addRow(label, spin)
+            return spin
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel, dialog)
-        buttons.button(QDialogButtonBox.Save).setText("Guardar" if es else "Save")
-        buttons.button(QDialogButtonBox.Cancel).setText("Cancelar" if es else "Cancel")
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        outer.addWidget(buttons)
+        motion_sensitivity = add_sensitivity(
+            "Sensibilidad del movimiento" if es else "Motion sensitivity",
+            "motion_sensitivity", 25, 400
+        )
+        deadzone = add_sensitivity("Zona muerta" if es else "Dead zone", "motion_deadzone", 0, 50)
+        threshold = add_sensitivity(
+            "Umbral de direcciones" if es else "Direction threshold",
+            "motion_button_threshold", 20, 90
+        )
+        mouse_sensitivity = add_sensitivity(
+            "Sensibilidad del ratón" if es else "Mouse sensitivity",
+            "motion_mouse_sensitivity", 25, 400
+        )
+        outer.addWidget(sensitivity_box)
 
-        if dialog.exec() != QDialog.Accepted:
-            return
-        before = (self.data.get("motion_mode"), self.data.get("motion_tilt_x_axis"),
-                  self.data.get("motion_tilt_y_axis"), self.data.get("motion_invert_x"),
-                  self.data.get("motion_invert_y"))
-        self.data.update({
-            "motion_gamepad": gamepad.isChecked(),
-            "motion_dpad": dpad.isChecked(),
-            "motion_mouse": mouse.isChecked(),
-            "motion_mode": mode.currentData(),
-            "motion_target_stick": target.currentData(),
-            "motion_x_axis": gyro_x.currentData(),
-            "motion_y_axis": gyro_y.currentData(),
-            "motion_tilt_x_axis": tilt_x.currentData(),
-            "motion_tilt_y_axis": tilt_y.currentData(),
-            "motion_invert_x": invert_x.isChecked(),
-            "motion_invert_y": invert_y.isChecked(),
-            "motion_sensitivity": motion_sensitivity.value(),
-            "motion_deadzone": deadzone.value(),
-            "motion_button_threshold": threshold.value(),
-            "motion_mouse_sensitivity": mouse_sensitivity.value(),
-        })
-        after = (self.data["motion_mode"], self.data["motion_tilt_x_axis"],
-                 self.data["motion_tilt_y_axis"], self.data["motion_invert_x"],
-                 self.data["motion_invert_y"])
-        if before != after:
-            self._motion_engine.reset_tilt_reference()
-        self.store.save()
-        self._refresh_backend(force=True)
+        mouse_note = QLabel(
+            "Importante: el ratón mueve el puntero de forma relativa; no hace clic ni simula un dedo en la pantalla. Para mantener un toque sobre Android se necesita la salida táctil por Accesibilidad de la app Android."
+            if es else
+            "Important: mouse output moves the pointer relatively; it does not click or simulate a finger on the screen. Sustained Android touch is a separate Android Accessibility output."
+        )
+        mouse_note.setObjectName("Muted")
+        mouse_note.setWordWrap(True)
+        outer.addWidget(mouse_note)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel_button = QPushButton("Cancelar" if es else "Cancel")
+        save_button = QPushButton("Guardar" if es else "Save")
+        save_button.setObjectName("PrimaryButton")
+        buttons.addWidget(cancel_button)
+        buttons.addWidget(save_button)
+        outer.addLayout(buttons)
+        cancel_button.clicked.connect(self._show_motion_controls_dialog)
+
+        def save_motion() -> None:
+            before = (
+                self.data.get("motion_mode"), self.data.get("motion_tilt_x_axis"),
+                self.data.get("motion_tilt_y_axis"), self.data.get("motion_invert_x"),
+                self.data.get("motion_invert_y"),
+            )
+            self.data.update({
+                "motion_gamepad": gamepad.isChecked(),
+                "motion_dpad": dpad.isChecked(),
+                "motion_mouse": mouse.isChecked(),
+                "motion_mode": mode.currentData(),
+                "motion_target_stick": target.currentData(),
+                "motion_x_axis": gyro_x.currentData(),
+                "motion_y_axis": gyro_y.currentData(),
+                "motion_tilt_x_axis": tilt_x.currentData(),
+                "motion_tilt_y_axis": tilt_y.currentData(),
+                "motion_invert_x": invert_x.isChecked(),
+                "motion_invert_y": invert_y.isChecked(),
+                "motion_sensitivity": motion_sensitivity.value(),
+                "motion_deadzone": deadzone.value(),
+                "motion_button_threshold": threshold.value(),
+                "motion_mouse_sensitivity": mouse_sensitivity.value(),
+            })
+            after = (
+                self.data["motion_mode"], self.data["motion_tilt_x_axis"],
+                self.data["motion_tilt_y_axis"], self.data["motion_invert_x"],
+                self.data["motion_invert_y"],
+            )
+            if before != after:
+                self._motion_engine.reset_tilt_reference()
+            self.store.save()
+            self._refresh_backend(force=True)
+            self.statusBar().showMessage(
+                "Ajustes de movimiento guardados." if es else "Motion settings saved.", 4000
+            )
+            self._show_motion_controls_dialog()
+
+        save_button.clicked.connect(save_motion)
 
 
     def _port_changed(self, port: int) -> None:
@@ -1515,6 +1718,7 @@ class MainWindow(QMainWindow):
     def _process_motion(self, _source: str, packet) -> None:
         try:
             settings = MotionControlSettings.from_mapping(self.data)
+            self._latest_motion_packet = packet
             frame = self._motion_engine.process(packet, settings)
             if self._motion_engine.consume_gyro_calibration_completed():
                 self.bridge.motion_calibrated.emit("gyro")
@@ -1714,7 +1918,10 @@ class MainWindow(QMainWindow):
         self._status_message = message
 
     def _display_packet(self, packet: ControllerPacket) -> None:
+        previous = self._latest_packet
         self._latest_packet = packet
+        if previous is None or previous.new3ds_inputs_enabled != packet.new3ds_inputs_enabled or previous.protocol_version != packet.protocol_version:
+            self._rebuild_mapping_table()
         self._refresh_input_tiles()
         circle_text = f"X: {packet.circle_x:4d}     Y: {packet.circle_y:4d}"
         right_text = f"X: {packet.right_stick_x:4d}     Y: {packet.right_stick_y:4d}"
@@ -1733,11 +1940,12 @@ class MainWindow(QMainWindow):
     def _refresh_new3ds_monitor(self) -> None:
         packet = self._latest_packet
         language = self.data["language"]
-        enabled = packet is not None and packet.new3ds_inputs_enabled
-        status_text = (
-            tr(language, "new3ds_inputs") + " · ON"
-            if enabled else tr(language, "new3ds_not_enabled")
+        enabled = bool(
+            packet is not None
+            and packet.protocol_version >= 4
+            and packet.new3ds_inputs_enabled
         )
+        status_text = tr(language, "new3ds_enabled" if enabled else "new3ds_not_enabled")
         if enabled and packet.protocol_version >= 5:
             cstick_text = f"C-STICK · X: {packet.new3ds_cstick_x:4d}     Y: {packet.new3ds_cstick_y:4d}"
         elif enabled:
@@ -1748,6 +1956,11 @@ class MainWindow(QMainWindow):
             self.new3ds_status.setText(status_text)
         if self.new3ds_cstick_value.text() != cstick_text:
             self.new3ds_cstick_value.setText(cstick_text)
+        axes = (
+            (packet.new3ds_cstick_x, packet.new3ds_cstick_y)
+            if enabled and packet.protocol_version >= 5 else (0, 0)
+        )
+        self.new3ds_cstick_visual.set_axes(*axes)
 
     def _refresh_input_tiles(self) -> None:
         packet = self._latest_packet
@@ -1794,8 +2007,11 @@ class MainWindow(QMainWindow):
                 tile.setStyleSheet(style)
 
         for name, tile in getattr(self, "new3ds_tiles", {}).items():
-            pressed = packet is not None and packet.protocol_version >= 5 and (
-                packet.new3ds_zl_pressed if name == "ZL" else packet.new3ds_zr_pressed
+            pressed = bool(
+                packet is not None
+                and packet.protocol_version >= 5
+                and packet.new3ds_inputs_enabled
+                and (packet.new3ds_zl_pressed if name == "ZL" else packet.new3ds_zr_pressed)
             )
             style = (
                 f"QLabel#InputTile {{ background: {palette['active']}; color: {palette['background']}; "
@@ -1828,6 +2044,8 @@ class MainWindow(QMainWindow):
 
     def _refresh_live_status(self) -> None:
         self._expire_motion_outputs()
+        if hasattr(self, "motion_sensor_monitor"):
+            self.motion_sensor_monitor.set_packet(self._latest_motion_packet)
         snap = self.diagnostics.snapshot()
         language = self.data["language"]
         connected = snap["connected"]

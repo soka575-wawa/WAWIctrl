@@ -572,6 +572,25 @@ class KeyboardBackend:
         if packet.pressed(13):
             controls.add("R3")
 
+        # Expose New 3DS controls only while the sender advertises that source.
+        if packet.new3ds_inputs_enabled and packet.protocol_version >= 5:
+            if packet.new3ds_zl_pressed:
+                controls.add("ZL")
+            if packet.new3ds_zr_pressed:
+                controls.add("ZR")
+            cstick_up = packet.new3ds_cstick_y >= threshold
+            cstick_down = packet.new3ds_cstick_y <= -threshold
+            cstick_left = packet.new3ds_cstick_x <= -threshold
+            cstick_right = packet.new3ds_cstick_x >= threshold
+            if cstick_up and not cstick_down:
+                controls.add("CSTICK_UP")
+            if cstick_down and not cstick_up:
+                controls.add("CSTICK_DOWN")
+            if cstick_left and not cstick_right:
+                controls.add("CSTICK_LEFT")
+            if cstick_right and not cstick_left:
+                controls.add("CSTICK_RIGHT")
+
         if (packet.left_trigger_pressed if packet.left_trigger_digital else packet.left_trigger >= 128):
             controls.add("L2")
         if (packet.right_trigger_pressed if packet.right_trigger_digital else packet.right_trigger >= 128):
