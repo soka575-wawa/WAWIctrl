@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 import sys
 from typing import Any
 
@@ -266,6 +267,7 @@ class MainWindow(QMainWindow):
         self.bridge.motion_calibrated.connect(self._display_motion_calibration)
         self._motion_engine = MotionControlEngine()
         self._latest_motion_frame = MotionFrame()
+        self._last_motion_received_at = 0.0
         self.receiver = UdpReceiver(
             self.diagnostics,
             self._process_packet,
@@ -1268,6 +1270,7 @@ class MainWindow(QMainWindow):
         self.data["motion_enabled"] = bool(enabled)
         self._motion_engine.clear_output_state()
         self._latest_motion_frame = MotionFrame()
+        self._last_motion_received_at = 0.0
         self.store.save()
         self._refresh_backend(force=True)
 
@@ -1519,6 +1522,7 @@ class MainWindow(QMainWindow):
                 self.bridge.motion_calibrated.emit("tilt")
             with self._backend_lock:
                 self._latest_motion_frame = frame
+                self._last_motion_received_at = time.monotonic()
                 if not settings.enabled:
                     return
                 if self.data["mode"] == "gamepad" and self._backend is not None:
@@ -1801,7 +1805,29 @@ class MainWindow(QMainWindow):
             if tile.styleSheet() != style:
                 tile.setStyleSheet(style)
 
+    def _expire_motion_outputs(self) -> None:
+        """Release the motion overlay when the separate 3DMS stream goes stale."""
+        if not self.data.get("motion_enabled") or not self._last_motion_received_at:
+            return
+        if time.monotonic() - self._last_motion_received_at <= 0.30:
+            return
+        with self._backend_lock:
+            if self._latest_motion_frame == MotionFrame():
+                self._last_motion_received_at = 0.0
+                return
+            self._latest_motion_frame = MotionFrame()
+            self._last_motion_received_at = 0.0
+            self._motion_engine.clear_output_state()
+            if self.data.get("mode") == "gamepad" and self._backend is not None:
+                if self._latest_packet is not None:
+                    self._backend.apply(self._latest_packet, MotionFrame(), self.data)
+                else:
+                    self._backend.apply_motion(MotionFrame(), self.data)
+            elif self._motion_gamepad_backend is not None:
+                self._motion_gamepad_backend.apply_motion(MotionFrame(), self.data)
+
     def _refresh_live_status(self) -> None:
+        self._expire_motion_outputs()
         snap = self.diagnostics.snapshot()
         language = self.data["language"]
         connected = snap["connected"]
