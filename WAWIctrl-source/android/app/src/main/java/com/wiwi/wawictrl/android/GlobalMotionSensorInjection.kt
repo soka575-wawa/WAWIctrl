@@ -4,33 +4,40 @@ import android.content.Context
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.os.SystemClock
+import java.io.BufferedWriter
+import java.io.OutputStreamWriter
+import java.nio.charset.StandardCharsets
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 
 /**
- * LAB-ONLY backend for forwarding WAWIctrl motion into the phone's existing global sensors.
+ * LAB-ONLY path into the phone's existing global accelerometer and gyroscope.
  *
- * This does not create new sensors. It asks SensorService/HAL to enter DATA_INJECTION mode,
- * which replaces physical accelerometer/gyroscope samples while active. The backend is opt-in,
- * verifies the HAL's per-sensor injection flags before changing system state, and keeps a
- * short-lived shell watchdog that restores SensorService to NORMAL if the app/service disappears.
+ * This does not register a new sensor. DATA_INJECTION temporarily replaces physical
+ * readings from existing HAL sensors. It must remain explicitly opt-in and time-limited.
  */
 internal class GlobalMotionSensorInjection(
     private val context: Context
 ) {
     companion object {
-        private const val WHITELIST_MATCH_ALL_APP_PACKAGES = "."
-        private const val WATCHDOG_TIMEOUT_SECONDS = 90L
+        private const val WATCHDOG_TIMEOUT_SECONDS = 90
         private const val GRAVITY_EARTH = 9.80665f
         private const val RAD_PER_DEG = (PI / 180.0).toFloat()
         private const val SENSOR_ACCURACY_HIGH = 3
+        private const val NORMAL_MODE_MARKER = "Mode : NORMAL"
+        private const val INJECTION_MODE_MARKER = "Mode : DATA_INJECTION"
     }
 
-    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val accelerometer = sensorManager.getSensorList(Sensor.TYPE_ACCELEROMETER).firstOrNull()
-    private val gyroscope = sensorManager.getSensorList(Sensor.TYPE_GYROSCOPE).firstOrNull()
+    private val sensorManager =
+        context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val accelerometer =
+        sensorManager.getSensorList(Sensor.TYPE_ACCELEROMETER).firstOrNull()
+    private val gyroscope =
+        sensorManager.getSensorList(Sensor.TYPE_GYROSCOPE).firstOrNull()
 
+    // These @SystemApi methods are hidden from normal apps. The Shizuku UserService
+    // uses a shell process but a Context belonging to the WAWIctrl package.
     private val initInjectionMethod = SensorManager::class.java.getMethod(
         "initDataInjection", Boolean::class.javaPrimitiveType
     )
@@ -41,13 +48,16 @@ internal class GlobalMotionSensorInjection(
         Int::class.javaPrimitiveType,
         Long::class.javaPrimitiveType
     )
-    private val sensorInjectionSupportMethod = Sensor::class.java.getMethod("isDataInjectionSupported")
+    private val sensorInjectionSupportMethod =
+        Sensor::class.java.getMethod("isDataInjectionSupported")
 
     @Volatile private var active = false
     @Volatile private var ownsSensorServiceMode = false
     @Volatile private var watchdog: Process? = null
+    @Volatile private var watchdogWriter: BufferedWriter? = null
     @Volatile private var inputTimestampBaseUs: Long? = null
     @Volatile private var androidTimestampBaseNs = 0L
+
     private var lastAccelTimestampNs = 0L
     private var lastGyroTimestampNs = 0L
     private var injectedSamples = 0L
@@ -56,52 +66,51 @@ internal class GlobalMotionSensorInjection(
     @Synchronized
     fun start(): String {
         if (active) return status()
+
         val packageName = context.packageName
         check(packageName.isNotBlank() && packageName.contains('.')) {
-            "El UserService no recibió el Contexto del paquete WAWIctrl."
+            "Shizuku UserService no recibió el Contexto de WAWIctrl."
         }
-        val accel = accelerometer
-            ?: throw IllegalStateException("El SensorManager global no expone acelerómetro.")
-        val gyro = gyroscope
-            ?: throw IllegalStateException("El SensorManager global no expone giroscopio.")
 
-        // Check the advertised HAL capability before changing SensorService mode.
+        val accel = accelerometer
+            ?: throw IllegalStateException("SensorManager global no expone acelerómetro.")
+        val gyro = gyroscope
+            ?: throw IllegalStateException("SensorManager global no expone giroscopio.")
+
+        // Read the HAL capability bits before taking over SensorService.
         val accelSupported = sensorInjectionSupportMethod.invoke(accel) as Boolean
         val gyroSupported = sensorInjectionSupportMethod.invoke(gyro) as Boolean
         check(accelSupported && gyroSupported) {
             "El HAL no anuncia DATA_INJECTION para ambos sensores " +
-                "(ACC=${accelSupported}, GYRO=${gyroSupported}). No se modificó el modo del sistema."
+                "(ACC=${accelSupported}, GYRO=${gyroSupported}). No se modificó SensorService."
         }
 
-        // Refuse to take over an unrelated diagnostics session.
         val before = runDumpsys()
-        check(before.contains("Mode : NORMAL")) {
+        check(before.contains(NORMAL_MODE_MARKER)) {
             "SensorService no está en modo NORMAL. No se modificó. " +
                 before.lineSequence().firstOrNull { it.contains("Mode :") }.orEmpty()
         }
 
-        // Only the WAWIctrl injection client is allowlisted; ordinary listener apps
-        // continue using normal SensorManager connections while DATA_INJECTION is active.
+        // The watchdog reads one line from stdin with a 90-second timeout.
+        // A manual stop writes a line to cancel it. If this UserService dies, stdin closes
+        // and the shell watchdog independently restores SensorService to NORMAL.
         startWatchdog()
-        try {
-            val transition = runDumpsys("data_injection", packageName)
-            check(transition.contains("Mode : DATA_INJECTION")) {
-                "SensorService no confirmó DATA_INJECTION: " +
-                    transition.lineSequence().firstOrNull { it.contains("Mode :") }.orEmpty()
-            }
 
-        startWatchdog()
         try {
-            val transition = runDumpsys("data_injection", WHITELIST_MATCH_ALL_APP_PACKAGES)
-            check(transition.contains("DATA_INJECTION")) {
-                "SensorService rechazó DATA_INJECTION: " +
-                    transition.takeLast(500).ifBlank { "sin salida de diagnóstico" }
+            // AOSP requires "data_injection <package>" (two command arguments).
+            // The command itself has no useful output; verify by taking a fresh dump after it.
+            runDumpsys("data_injection", packageName)
+            val after = runDumpsys()
+            val expectedMode = "$INJECTION_MODE_MARKER : $packageName"
+            check(after.contains(expectedMode)) {
+                "SensorService no confirmó DATA_INJECTION para WAWIctrl. " +
+                    after.lineSequence().firstOrNull { it.contains("Mode :") }.orEmpty()
             }
+            ownsSensorServiceMode = true
 
             val initialized = initInjectionMethod.invoke(sensorManager, true) as Boolean
             check(initialized) {
-                "SystemSensorManager no pudo crear el canal de inyección. " +
-                    "El modo se restauró a NORMAL."
+                "SensorManager rechazó initDataInjection; el HAL no permitió crear el canal."
             }
 
             active = true
@@ -109,15 +118,15 @@ internal class GlobalMotionSensorInjection(
             androidTimestampBaseNs = 0L
             lastAccelTimestampNs = 0L
             lastGyroTimestampNs = 0L
-            injectedSamples = 0
-            failedSamples = 0
+            injectedSamples = 0L
+            failedSamples = 0L
 
-            return "DATA_INJECTION activo: ACC=${accel.name}; GYRO=${gyro.name}; " +
-                "paquete=$packageName; allowlist='.'. Los sensores físicos quedan sustituidos temporalmente."
+            return "DATA_INJECTION activo en $packageName: ACC=${accel.name}; GYRO=${gyro.name}. " +
+                "Las lecturas físicas quedan sustituidas durante un máximo de 90 segundos."
         } catch (error: Exception) {
-            restoreSensorService()
+            val recovery = restoreSensorService()
             throw IllegalStateException(
-                error.message ?: "No se pudo iniciar la inyección global; SensorService fue restaurado.",
+                (error.message ?: "No se pudo activar DATA_INJECTION.") + " " + recovery,
                 error
             )
         }
@@ -136,39 +145,41 @@ internal class GlobalMotionSensorInjection(
     ) {
         check(active) { "La inyección global no está activa." }
         val size = timestampsUs.size
-        require(size in 1..MotionPacket.MAX_SAMPLES) { "Cantidad de muestras IMU no válida: $size." }
+        require(size in 1..MotionPacket.MAX_SAMPLES) {
+            "Cantidad de muestras IMU no válida: $size."
+        }
         require(sensorTypes.size == size && x.size == size && y.size == size && z.size == size) {
             "Los arrays de muestras IMU tienen longitudes diferentes."
         }
-        require(accelRawPerG > 0 && gyroRawPerDpsX1000 > 0) { "Escalas IMU no válidas." }
+        require(accelRawPerG > 0 && gyroRawPerDpsX1000 > 0) {
+            "Escalas IMU no válidas."
+        }
 
         try {
             val ordered = (0 until size).sortedBy { timestampsUs[it] }
             for (index in ordered) {
                 val timestampNs = toAndroidTimestamp(timestampsUs[index])
-                val result = when (sensorTypes[index]) {
+                val injected = when (sensorTypes[index]) {
                     MOTION_SENSOR_ACCEL -> {
-                        if ((flags and (MOTION_FLAG_ACCEL_ENABLED or MOTION_FLAG_ACCEL_CALIBRATED)) !=
-                            (MOTION_FLAG_ACCEL_ENABLED or MOTION_FLAG_ACCEL_CALIBRATED)
-                        ) continue
+                        val required =
+                            MOTION_FLAG_ACCEL_ENABLED or MOTION_FLAG_ACCEL_CALIBRATED
+                        if ((flags and required) != required) continue
                         val sensor = accelerometer ?: continue
                         val values = floatArrayOf(
                             x[index].toFloat() * GRAVITY_EARTH / accelRawPerG,
                             y[index].toFloat() * GRAVITY_EARTH / accelRawPerG,
                             z[index].toFloat() * GRAVITY_EARTH / accelRawPerG
                         )
-                        val sensorTimestamp = if (timestampNs <= lastAccelTimestampNs) {
-                            lastAccelTimestampNs + 1
-                        } else timestampNs
-                        lastAccelTimestampNs = sensorTimestamp
+                        val nextTimestamp = maxOf(timestampNs, lastAccelTimestampNs + 1L)
+                        lastAccelTimestampNs = nextTimestamp
                         injectSensorDataMethod.invoke(
-                            sensorManager, sensor, values, SENSOR_ACCURACY_HIGH, sensorTimestamp
+                            sensorManager, sensor, values, SENSOR_ACCURACY_HIGH, nextTimestamp
                         ) as Boolean
                     }
                     MOTION_SENSOR_GYRO -> {
-                        if ((flags and (MOTION_FLAG_GYRO_ENABLED or MOTION_FLAG_GYRO_CALIBRATED)) !=
-                            (MOTION_FLAG_GYRO_ENABLED or MOTION_FLAG_GYRO_CALIBRATED)
-                        ) continue
+                        val required =
+                            MOTION_FLAG_GYRO_ENABLED or MOTION_FLAG_GYRO_CALIBRATED
+                        if ((flags and required) != required) continue
                         val sensor = gyroscope ?: continue
                         val scale = 1000.0f * RAD_PER_DEG / gyroRawPerDpsX1000
                         val values = floatArrayOf(
@@ -176,27 +187,28 @@ internal class GlobalMotionSensorInjection(
                             y[index].toFloat() * scale,
                             z[index].toFloat() * scale
                         )
-                        val sensorTimestamp = if (timestampNs <= lastGyroTimestampNs) {
-                            lastGyroTimestampNs + 1
-                        } else timestampNs
-                        lastGyroTimestampNs = sensorTimestamp
+                        val nextTimestamp = maxOf(timestampNs, lastGyroTimestampNs + 1L)
+                        lastGyroTimestampNs = nextTimestamp
                         injectSensorDataMethod.invoke(
-                            sensorManager, sensor, values, SENSOR_ACCURACY_HIGH, sensorTimestamp
+                            sensorManager, sensor, values, SENSOR_ACCURACY_HIGH, nextTimestamp
                         ) as Boolean
                     }
                     else -> false
                 }
-                if (result) {
+
+                if (injected) {
                     injectedSamples++
                 } else {
                     failedSamples++
-                    throw IllegalStateException("SensorManager rechazó una muestra global (tipo ${sensorTypes[index]}).")
+                    throw IllegalStateException(
+                        "SensorManager rechazó una muestra global (tipo ${sensorTypes[index]})."
+                    )
                 }
             }
         } catch (error: Exception) {
-            restoreSensorService()
+            val recovery = restoreSensorService()
             throw IllegalStateException(
-                "Falló la inyección global; se restauró SensorService: " +
+                "Falló la inyección global. $recovery " +
                     (error.cause?.message ?: error.message ?: error.javaClass.simpleName),
                 error
             )
@@ -211,33 +223,32 @@ internal class GlobalMotionSensorInjection(
         "active=$active samples=$injectedSamples failed=$failedSamples package=${context.packageName}"
 
     private fun toAndroidTimestamp(timestampUs: Long): Long {
-        val baseUs = inputTimestampBaseUs
-        if (baseUs == null) {
+        if (inputTimestampBaseUs == null) {
             inputTimestampBaseUs = timestampUs
             androidTimestampBaseNs = SystemClock.elapsedRealtimeNanos()
             return androidTimestampBaseNs
         }
-        val deltaUs = timestampUs - baseUs
+        val deltaUs = timestampUs - (inputTimestampBaseUs ?: timestampUs)
         val deltaNs = if (deltaUs > Long.MAX_VALUE / 1_000L ||
             deltaUs < Long.MIN_VALUE / 1_000L
         ) 0L else deltaUs * 1_000L
-        val candidate = androidTimestampBaseNs + deltaNs
-        return candidate.coerceAtLeast(1L)
+        return (androidTimestampBaseNs + deltaNs).coerceAtLeast(1L)
     }
 
     private fun startWatchdog() {
-        watchdog?.let { previous ->
-            try {
-                previous.destroyForcibly()
-                previous.waitFor(250, TimeUnit.MILLISECONDS)
-            } catch (_: Exception) {
-            }
-        }
-        watchdog = ProcessBuilder(
-            "/system/bin/sh",
-            "-c",
-            "sleep $WATCHDOG_TIMEOUT_SECONDS; /system/bin/dumpsys sensorservice enable >/dev/null 2>&1"
-        ).start()
+        val script =
+            "read -r -t $WATCHDOG_TIMEOUT_SECONDS _; " +
+                "result=\\$?; " +
+                "if [ \\$result -ne 0 ]; then " +
+                "/system/bin/dumpsys sensorservice enable >/dev/null 2>&1; " +
+                "fi"
+        val process = ProcessBuilder("/system/bin/sh", "-c", script)
+            .redirectErrorStream(true)
+            .start()
+        watchdog = process
+        watchdogWriter = BufferedWriter(
+            OutputStreamWriter(process.outputStream, StandardCharsets.UTF_8)
+        )
     }
 
     private fun runDumpsys(vararg args: String): String {
@@ -254,55 +265,84 @@ internal class GlobalMotionSensorInjection(
             isDaemon = true
             start()
         }
+
         if (!process.waitFor(5, TimeUnit.SECONDS)) {
             process.destroyForcibly()
             reader.join(500)
-            throw IllegalStateException("dumpsys sensorservice excedió el tiempo límite.")
+            throw IllegalStateException("dumpsys sensorservice superó 5 segundos.")
         }
         reader.join(500)
         check(process.exitValue() == 0) {
-            "dumpsys sensorservice terminó con código ${process.exitValue()}: ${output.get().takeLast(400)}"
+            "dumpsys sensorservice terminó con código ${process.exitValue()}: " +
+                output.get().takeLast(400)
         }
         return output.get()
     }
 
+    private fun cancelWatchdog() {
+        val writer = watchdogWriter
+        val process = watchdog
+        watchdogWriter = null
+        watchdog = null
+        try {
+            if (writer != null) {
+                writer.write("cancel")
+                writer.newLine()
+                writer.flush()
+                writer.close()
+            }
+        } catch (_: Exception) {
+        }
+        try {
+            if (process != null && !process.waitFor(1, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                process.waitFor(250, TimeUnit.MILLISECONDS)
+            }
+        } catch (_: Exception) {
+            try { process?.destroyForcibly() } catch (_: Exception) {}
+        }
+    }
+
     private fun restoreSensorService(): String {
         active = false
-        var restored = false
 
-        // A failed preflight must never reset a SensorService session that belongs to
-        // another test/application. Only clean up a mode this instance can identify.
         if (!ownsSensorServiceMode) {
-            if (watchdog == null) return "No se modificó SensorService."
-            try {
+            // A command that failed before changing the mode must not reset another test.
+            val process = watchdog
+            if (process == null) return "SensorService no fue modificado."
+            return try {
                 val current = runDumpsys()
-                if (current.contains(NORMAL_MODE_MARKER)) {
-                    val process = watchdog
-                    watchdog = null
-                    try { process?.destroyForcibly() } catch (_: Exception) {}
-                    return "SensorService ya estaba en NORMAL; no se necesitó recuperación."
+                when {
+                    current.contains(NORMAL_MODE_MARKER) -> {
+                        cancelWatchdog()
+                        "SensorService ya estaba en NORMAL."
+                    }
+                    current.contains("$INJECTION_MODE_MARKER : ${context.packageName}") -> {
+                        ownsSensorServiceMode = true
+                        restoreOwnedSensorService()
+                    }
+                    else -> {
+                        cancelWatchdog()
+                        "No se restableció un modo de SensorService que no pertenece a WAWIctrl."
+                    }
                 }
-                if (current.contains(INJECTION_MODE_MARKER) && current.contains(context.packageName)) {
-                    ownsSensorServiceMode = true
-                } else {
-                    val process = watchdog
-                    watchdog = null
-                    try { process?.destroyForcibly() } catch (_: Exception) {}
-                    return "No se restableció otro modo de SensorService porque no se confirmó que perteneciera a WAWIctrl."
-                }
-            } catch (_: Exception) {
-                // We initiated a transition but cannot inspect the current mode. Keep the
-                // watchdog armed as the only remaining recovery path.
-                return "No se pudo inspeccionar SensorService; el watchdog de respaldo sigue activo."
+            } catch (error: Exception) {
+                "No se pudo verificar SensorService; el watchdog sigue armado: " +
+                    (error.message ?: error.javaClass.simpleName)
             }
         }
 
-        var detail = "SensorService no ha confirmado todavía el modo NORMAL."
+        return restoreOwnedSensorService()
+    }
+
+    private fun restoreOwnedSensorService(): String {
+        var restored = false
+        val detail: String
         try {
             try {
                 initInjectionMethod.invoke(sensorManager, false)
             } catch (_: Exception) {
-                // The shell dumpsys command is the independent recovery path.
+                // The independent shell command below remains the recovery path.
             }
             val output = runDumpsys("enable")
             restored = output.contains(NORMAL_MODE_MARKER)
@@ -320,18 +360,13 @@ internal class GlobalMotionSensorInjection(
             androidTimestampBaseNs = 0L
             lastAccelTimestampNs = 0L
             lastGyroTimestampNs = 0L
-            if (restored) {
-                ownsSensorServiceMode = false
-                val process = watchdog
-                watchdog = null
-                try {
-                    process?.destroyForcibly()
-                    process?.waitFor(250, TimeUnit.MILLISECONDS)
-                } catch (_: Exception) {
-                }
-            }
-            // If NORMAL cannot be verified, keep the watchdog alive for its final recovery attempt.
         }
+
+        if (restored) {
+            ownsSensorServiceMode = false
+            cancelWatchdog()
+        }
+        // When restoration is not verified, keep the watchdog active as final recovery.
         return detail
     }
 }
