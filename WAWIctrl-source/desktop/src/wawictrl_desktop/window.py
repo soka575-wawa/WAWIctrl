@@ -81,7 +81,9 @@ TEXT = {
         "profile_slot": "Perfil", "connected_device": "Dispositivo",
         "buttons": "BOTONES", "triggers": "GATILLOS", "macros": "MACROS",
         "new3ds_inputs": "ENTRADAS NEW 3DS", "new3ds_cstick": "C-STICK",
-        "new3ds_zl": "ZL", "new3ds_zr": "ZR", "new3ds_not_enabled": "NEW 3DS: NO ACTIVADO",
+        "new3ds_zl": "ZL", "new3ds_zr": "ZR",
+        "new3ds_not_enabled": "ENTRADAS NEW 3DS: DESACTIVADO",
+        "new3ds_enabled": "ENTRADAS NEW 3DS: ACTIVADO",
         "new3ds_data_not_available": "DATOS NEW 3DS NO DISPONIBLES CON ESTE PROTOCOLO",
         "recent_events": "Eventos recientes", "open_folder": "Carpeta de ajustes",
         "copy": "Copiar", "system": "Sistema", "auto_start": "Iniciar recepción al abrir",
@@ -178,7 +180,9 @@ TEXT = {
         "profile_slot": "Profile", "connected_device": "Device",
         "buttons": "BUTTONS", "triggers": "TRIGGERS", "macros": "MACROS",
         "new3ds_inputs": "NEW 3DS INPUTS", "new3ds_cstick": "C-STICK",
-        "new3ds_zl": "ZL", "new3ds_zr": "ZR", "new3ds_not_enabled": "NEW 3DS: NOT ENABLED",
+        "new3ds_zl": "ZL", "new3ds_zr": "ZR",
+        "new3ds_not_enabled": "NEW 3DS INPUTS: DISABLED",
+        "new3ds_enabled": "NEW 3DS INPUTS: ENABLED",
         "new3ds_data_not_available": "NEW 3DS DATA NOT AVAILABLE WITH THIS PROTOCOL",
         "recent_events": "Recent events", "open_folder": "Settings folder",
         "copy": "Copy", "system": "System", "auto_start": "Start receiving on launch",
@@ -359,6 +363,11 @@ class MainWindow(QMainWindow):
         self._tuning_save_timer.setSingleShot(True)
         self._tuning_save_timer.setInterval(350)
         self._tuning_save_timer.timeout.connect(self.store.save)
+        self._motion_settings_save_timer = QTimer(self)
+        self._motion_settings_save_timer.setSingleShot(True)
+        self._motion_settings_save_timer.setInterval(450)
+        self._motion_settings_save_timer.timeout.connect(self._persist_motion_settings)
+        self._motion_backend_refresh_pending = False
         self.diagnostics = Diagnostics()
         self.diagnostics.set_mode(self.data["mode"])
         self.bridge = UiBridge()
@@ -393,7 +402,7 @@ class MainWindow(QMainWindow):
         self._refresh_timer.timeout.connect(self._refresh_live_status)
         self._refresh_timer.start(250)
         if not self.data.get("tutorial_completed", False):
-            QTimer.singleShot(700, lambda: self._show_tutorial(first_run=True))
+            QTimer.singleShot(700, self._show_first_run_tutorial)
         self._network_timer = QTimer(self)
         self._network_timer.timeout.connect(self._refresh_network_interfaces)
         self._network_timer.start(5000)
@@ -594,7 +603,7 @@ class MainWindow(QMainWindow):
         button_card.layout().addLayout(grid)
         layout.addWidget(button_card)
 
-        new3ds_card = card(tr(self.data["language"], "new3ds_inputs"))
+        new3ds_card = card(tr(self.data["language"], "new3ds_not_enabled"))
         self.new3ds_card = new3ds_card
         new3ds_grid = QGridLayout()
         self.new3ds_tiles: dict[str, QLabel] = {}
@@ -606,9 +615,8 @@ class MainWindow(QMainWindow):
             new3ds_grid.addWidget(tile, 0, index)
             self.new3ds_tiles[key] = tile
         new3ds_card.layout().addLayout(new3ds_grid)
-        self.new3ds_status = QLabel(tr(self.data["language"], "new3ds_not_enabled"))
-        self.new3ds_status.setObjectName("Muted")
-        new3ds_card.layout().addWidget(self.new3ds_status)
+        # Reuse the card heading as the live New 3DS enabled/disabled title.
+        self.new3ds_status = new3ds_card.layout().itemAt(0).widget()
         cstick_row = QHBoxLayout()
         self.new3ds_cstick_visual = StickMonitor()
         cstick_row.addWidget(self.new3ds_cstick_visual)
@@ -760,6 +768,8 @@ class MainWindow(QMainWindow):
         self.motion_configure_button = QPushButton(
             "Configurar" if self.data["language"] == "es" else "Configure"
         )
+        self.motion_configure_button.setMinimumWidth(142)
+        self.motion_configure_button.setMinimumHeight(42)
         self.motion_configure_button.clicked.connect(self._show_motion_controls_dialog)
         motion_row.addWidget(self.motion_enabled_checkbox)
         motion_row.addStretch(1)
@@ -1124,7 +1134,6 @@ class MainWindow(QMainWindow):
         self.gamepad_note.setText(tr(language, "gamepad_note"))
         self.install_driver_button.setText(tr(language, "install_driver"))
         self.input_card.layout().itemAt(0).widget().setText(tr(language, "buttons"))
-        self.new3ds_card.layout().itemAt(0).widget().setText(tr(language, "new3ds_inputs"))
         self._refresh_new3ds_monitor()
         self.circle_card.layout().itemAt(0).widget().setText(tr(language, "circle"))
         self.right_card.layout().itemAt(0).widget().setText(tr(language, "right_stick"))
@@ -1236,6 +1245,9 @@ class MainWindow(QMainWindow):
         index = topic_list.currentRow()
         if index < 0:
             return
+        if index == 6:
+            self._show_motion_guide()
+            return
         contents = [
             (
                 "El modo Mando virtual crea un dispositivo XInput. En Windows necesita ViGEmBus, que puedes instalar desde la pagina Conexion; acepta el aviso de administrador y reinicia WAWIctrl cuando termine. En Linux crea un dispositivo virtual mediante /dev/uinput: configura los permisos del dispositivo y vuelve a iniciar sesion; no ejecutes la aplicacion como root."
@@ -1281,6 +1293,92 @@ class MainWindow(QMainWindow):
         box.setStandardButtons(QMessageBox.Ok)
         box.button(QMessageBox.Ok).setText("Cerrar" if language == "es" else "Close")
         box.exec()
+
+    def _show_first_run_tutorial(self) -> None:
+        if self.data.get("tutorial_completed", False):
+            return
+        # Mark it as shown before opening the first-run flow. Closing any page
+        # must not trigger the same automatic tutorial on the next launch.
+        self.data["tutorial_completed"] = True
+        self.store.save()
+        self._show_tutorial(first_run=True)
+
+    def _show_motion_guide(self) -> None:
+        es = self.data.get("language", "es") == "es"
+        pages = (
+            [
+                ("1/4 · Datos RAW y sensores",
+                 "RAW son las cuentas numéricas originales que entrega el sensor antes de convertirlas a unidades físicas. No son grados, píxeles ni una posición de pantalla. X, Y y Z son los tres ejes físicos del sensor, no los ejes de la pantalla. El acelerómetro mide aceleración; cuando la consola está quieta también detecta la gravedad y permite deducir cómo está inclinada. El giroscopio mide velocidad angular: cuánto y con qué rapidez gira la consola en cada eje. No mide directamente el ángulo. Por eso responde bien a los giros, pero acumula error si se integra durante mucho tiempo. La calibración promedia 64 muestras con la 3DS inmóvil y estima el sesgo: una lectura pequeña que el giroscopio puede producir aunque no se esté moviendo. Ese sesgo se resta de las muestras posteriores."),
+                ("2/4 · ROLL, PITCH, YAW y centrar",
+                 "ROLL es la inclinación lateral, como inclinar la consola hacia un hombro. PITCH es la inclinación hacia delante o hacia atrás, como mirar hacia abajo o levantar la parte frontal. YAW es el giro de rumbo sobre el plano horizontal, como girar una brújula. El acelerómetro puede estimar ROLL y PITCH usando la gravedad, pero no puede conocer el YAW absoluto: al girar horizontalmente, la gravedad no cambia de dirección. Para medir rumbo absoluto haría falta otra referencia, por ejemplo un magnetómetro. «Centrar inclinación» guarda la orientación actual como posición neutra; úsalo con la consola colocada como quieres que sea el centro. No calibra el giroscopio ni corrige su sesgo: son operaciones distintas."),
+                ("3/4 · Modos, ejes y salidas",
+                 "Modo Giroscopio: el giro de la consola produce movimiento relativo; deja de mover cuando dejas de girar. Modo Inclinación: la inclinación respecto a la gravedad determina la posición del stick; al volver a la orientación neutra, la salida vuelve al centro. Ejes X/Y del giroscopio eligen qué componente física alimenta el eje horizontal y el vertical de salida. ROLL/PITCH eligen qué inclinaciones controlan esos ejes. «Invertir» cambia el signo si el movimiento sale al revés. «Joystick de destino» decide si se mueve el stick izquierdo o el derecho. La salida Joystick envía ejes analógicos; Cruceta convierte el movimiento en direcciones digitales al superar el umbral; Ratón envía desplazamiento relativo del puntero. El ratón no hace clic y no simula un dedo. El toque táctil continuo es otra salida de Android y requiere el permiso de Accesibilidad."),
+                ("4/4 · Sensibilidad, zona muerta y umbrales",
+                 "Sensibilidad (25–400 %) multiplica la respuesta: más porcentaje significa más desplazamiento con el mismo movimiento físico. Zona muerta (0–50 %) elimina lecturas pequeñas cerca del centro para evitar deriva o vibración; una zona demasiado alta hace que los movimientos suaves no se registren. Umbral de direcciones (20–90 %) decide cuánta inclinación o giro se necesita antes de activar una dirección de la cruceta o Key Mapper; un umbral alto evita diagonales involuntarias, pero exige mover más la consola. Sensibilidad del ratón (25–400 %) escala el desplazamiento relativo. En Android, esa misma escala se usa para el toque continuo. El punto de contacto es solo un marcador visual opcional: mostrarlo u ocultarlo no cambia el gesto enviado. Calibra primero, ajusta una opción a la vez y prueba con movimientos pequeños antes de subir la sensibilidad."),
+            ]
+            if es else
+            [
+                ("1/4 · RAW data and sensors",
+                 "RAW means the sensor's original numeric counts before conversion into physical units. They are not degrees, pixels or screen coordinates. X, Y and Z are the sensor's three physical axes, not screen axes. The accelerometer measures acceleration; while the console is still, it also detects gravity and lets the receiver estimate tilt. The gyroscope measures angular velocity: how much and how quickly the console rotates on each axis. It does not directly measure angle. It responds well to rotation, but integrating it over time accumulates drift. Calibration averages 64 samples while the 3DS is still and estimates bias: a small reading the gyroscope may produce even when it is not moving. That bias is subtracted from subsequent samples."),
+                ("2/4 · ROLL, PITCH, YAW and recentering",
+                 "ROLL is side-to-side tilt, as if leaning the console toward one shoulder. PITCH is forward/backward tilt, as if looking down or raising the front edge. YAW is horizontal heading rotation, like turning a compass. An accelerometer can estimate ROLL and PITCH from gravity, but cannot determine absolute YAW: gravity does not change direction when the console turns horizontally. Absolute heading needs another reference, such as a magnetometer. «Recenter tilt» stores the current orientation as neutral; place the console in the desired resting position first. This does not calibrate the gyroscope or remove its bias: those are separate operations."),
+                ("3/4 · Modes, axes and outputs",
+                 "Gyroscope mode: rotation produces relative movement; output stops when you stop rotating. Tilt mode: orientation relative to gravity determines the stick position; returning to neutral recenters the output. Gyroscope X/Y axes choose which physical component drives the horizontal and vertical output axes. ROLL/PITCH choose which tilt angles drive those axes. «Invert» reverses an axis when movement goes the wrong way. «Target stick» selects the left or right stick. Joystick output sends analog axes; D-pad converts motion into digital directions after the threshold is crossed; Mouse sends relative pointer movement. Mouse does not click or simulate a finger. Continuous touchscreen touch is a separate Android output and requires the Accessibility permission."),
+                ("4/4 · Sensitivity, dead zone and thresholds",
+                 "Sensitivity (25–400%) multiplies response: a higher percentage means more movement for the same physical motion. Dead zone (0–50%) ignores small readings near center to prevent drift or vibration; a value that is too high hides gentle movements. Direction threshold (20–90%) decides how much tilt or rotation is required before a D-pad direction or Key Mapper action activates; a high threshold prevents accidental diagonals but requires more movement. Mouse sensitivity (25–400%) scales relative pointer movement. On Android, the same scale is used for continuous touch. The touch marker is an optional visual dot only: showing or hiding it does not change the gesture. Calibrate first, change one setting at a time, and test small movements before raising sensitivity."),
+            ]
+        )
+        dialog = QDialog(self)
+        dialog.setWindowTitle("WAWIctrl · " + ("Controles por movimiento" if es else "Motion controls"))
+        dialog.resize(650, 560)
+        layout = QVBoxLayout(dialog)
+        title = QLabel()
+        title.setObjectName("CardHeading")
+        layout.addWidget(title)
+        scroll = QScrollArea(dialog)
+        scroll.setWidgetResizable(True)
+        content = QLabel()
+        content.setWordWrap(True)
+        content.setAlignment(Qt.AlignTop | Qt.AlignLeft)
+        content.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        content.setMargin(12)
+        scroll.setWidget(content)
+        layout.addWidget(scroll, 1)
+        row = QHBoxLayout()
+        previous = QPushButton("Anterior" if es else "Previous")
+        close = QPushButton("Cerrar" if es else "Close")
+        following = QPushButton("Siguiente" if es else "Next")
+        row.addWidget(previous)
+        row.addStretch(1)
+        row.addWidget(close)
+        row.addWidget(following)
+        layout.addLayout(row)
+        index = 0
+
+        def render() -> None:
+            title.setText(pages[index][0])
+            content.setText(pages[index][1])
+            previous.setEnabled(index > 0)
+            following.setText(("Finalizar" if es else "Finish") if index == len(pages) - 1 else ("Siguiente" if es else "Next"))
+
+        def go_previous() -> None:
+            nonlocal index
+            index = max(0, index - 1)
+            render()
+
+        def go_next() -> None:
+            nonlocal index
+            if index >= len(pages) - 1:
+                dialog.accept()
+                return
+            index += 1
+            render()
+
+        previous.clicked.connect(go_previous)
+        following.clicked.connect(go_next)
+        close.clicked.connect(dialog.reject)
+        render()
+        dialog.exec()
 
     def _show_tutorial(self, first_run: bool = False) -> None:
         language = self.data.get("language", "es")
@@ -1450,9 +1548,9 @@ class MainWindow(QMainWindow):
         heading.setObjectName("CardHeading")
         outer.addWidget(heading)
         intro = QLabel(
-            "Configura calibración, destino y respuesta. Los cambios se guardan al pulsar Guardar."
+            "Los cambios se aplican mientras editas y se guardan automáticamente."
             if es else
-            "Configure calibration, output and response. Changes are saved when you press Save."
+            "Changes apply as you edit and are saved automatically."
         )
         intro.setObjectName("Muted")
         intro.setWordWrap(True)
@@ -1589,17 +1687,12 @@ class MainWindow(QMainWindow):
         mouse_note.setWordWrap(True)
         outer.addWidget(mouse_note)
 
-        buttons = QHBoxLayout()
-        buttons.addStretch(1)
-        cancel_button = QPushButton("Cancelar" if es else "Cancel")
-        save_button = QPushButton("Guardar" if es else "Save")
-        save_button.setObjectName("PrimaryButton")
-        buttons.addWidget(cancel_button)
-        buttons.addWidget(save_button)
-        outer.addLayout(buttons)
-        cancel_button.clicked.connect(self._show_motion_controls_dialog)
-
-        def save_motion() -> None:
+        def update_motion_settings(*_args) -> None:
+            backend_was_needed = bool(
+                self.data.get("mode") == "keyboard"
+                and self.data.get("motion_enabled")
+                and (self.data.get("motion_gamepad", True) or self.data.get("motion_dpad", False))
+            )
             before = (
                 self.data.get("motion_mode"), self.data.get("motion_tilt_x_axis"),
                 self.data.get("motion_tilt_y_axis"), self.data.get("motion_invert_x"),
@@ -1629,15 +1722,39 @@ class MainWindow(QMainWindow):
             )
             if before != after:
                 self._motion_engine.reset_tilt_reference()
-            self.store.save()
-            self._refresh_backend(force=True)
-            self.statusBar().showMessage(
-                "Ajustes de movimiento guardados." if es else "Motion settings saved.", 4000
+            backend_is_needed = bool(
+                self.data.get("mode") == "keyboard"
+                and self.data.get("motion_enabled")
+                and (self.data.get("motion_gamepad", True) or self.data.get("motion_dpad", False))
             )
-            self._show_motion_controls_dialog()
+            if backend_was_needed != backend_is_needed:
+                self._motion_backend_refresh_pending = True
+            self._motion_settings_save_timer.start()
 
-        save_button.clicked.connect(save_motion)
+        for widget in (gamepad, dpad, mouse, invert_x, invert_y):
+            widget.toggled.connect(update_motion_settings)
+        for widget in (mode, target, gyro_x, gyro_y, tilt_x, tilt_y):
+            widget.currentIndexChanged.connect(update_motion_settings)
+        for widget in (motion_sensitivity, deadzone, threshold, mouse_sensitivity):
+            widget.valueChanged.connect(update_motion_settings)
 
+        close_row = QHBoxLayout()
+        close_row.addStretch(1)
+        close_button = QPushButton("Cerrar" if es else "Close")
+        close_button.setObjectName("PrimaryButton")
+        close_button.clicked.connect(self._show_motion_controls_dialog)
+        close_row.addWidget(close_button)
+        outer.addLayout(close_row)
+
+
+    def _persist_motion_settings(self) -> None:
+        self._motion_settings_save_timer.stop()
+        self.store.save()
+        # Only rebuild when keyboard mode actually needs a newly enabled/disabled
+        # virtual motion gamepad. Slider movement never closes/recreates devices.
+        if self._motion_backend_refresh_pending:
+            self._motion_backend_refresh_pending = False
+            self._refresh_backend(force=True)
 
     def _port_changed(self, port: int) -> None:
         self.data["port"] = int(port)
@@ -1850,6 +1967,8 @@ class MainWindow(QMainWindow):
         if answer != QMessageBox.Yes:
             return
         self._tuning_save_timer.stop()
+        self._motion_settings_save_timer.stop()
+        self._motion_backend_refresh_pending = False
         was_running = self.receiver.running
         if was_running:
             self.receiver.stop()
@@ -2143,6 +2262,9 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         try:
             self._save_tuning_settings()
+            self._motion_settings_save_timer.stop()
+            self.store.save()
+            self._motion_backend_refresh_pending = False
             self._refresh_timer.stop()
             self._network_timer.stop()
             self.receiver.stop()

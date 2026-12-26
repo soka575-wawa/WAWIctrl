@@ -76,6 +76,13 @@ object MotionControlSettingsStore {
             mouseSensitivityPercent = settings.mouseSensitivityPercent.coerceIn(25, 400)
         )
 
+    /** Updates the in-memory settings for immediate frame-by-frame processing without disk I/O. */
+    fun preview(settings: MotionControlSettings): MotionControlSettings {
+        val safe = normalize(settings)
+        current = safe
+        return safe
+    }
+
     fun save(context: Context, settings: MotionControlSettings): MotionControlSettings {
         val safe = normalize(settings)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
