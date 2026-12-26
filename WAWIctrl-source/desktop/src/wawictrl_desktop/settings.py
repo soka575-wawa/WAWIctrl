@@ -12,7 +12,7 @@ DEFAULT_KEY_MAP = {
     "A": "Z", "B": "X", "X": "C", "Y": "V",
     "L": "Q", "R": "E", "START": "ENTER", "SELECT": "ESC",
     "UP": "W", "DOWN": "S", "LEFT": "A", "RIGHT": "D",
-    "L3": "NONE", "R3": "NONE", "L2": "NONE", "R2": "NONE",
+    "L3": "NONE", "R3": "NONE", "L2": "NONE", "R2": "NONE", "HOME": "NONE",
     "ZL": "1", "ZR": "2",
     "CSTICK_UP": "I", "CSTICK_DOWN": "K",
     "CSTICK_LEFT": "J", "CSTICK_RIGHT": "L",

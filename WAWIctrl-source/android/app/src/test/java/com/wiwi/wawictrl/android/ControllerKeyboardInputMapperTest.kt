@@ -57,23 +57,23 @@ class ControllerKeyboardInputMapperTest {
 
     @Test
     fun inversionFlagsReverseStickAndDpadDirectionsIndependently() {
-        val source = packet(
-            buttons = (1L shl 8) or (1L shl 11),
-            circleX = 120,
-            circleY = 120
-        )
-        val normal = ControllerKeyboardInputMapper.desiredControls(source)
-        assertTrue("UP" in normal)
-        assertTrue("RIGHT" in normal)
+        val stickSource = packet(circleX = 120, circleY = 120)
+        val normalStick = ControllerKeyboardInputMapper.desiredControls(stickSource)
+        assertTrue("UP" in normalStick)
+        assertTrue("RIGHT" in normalStick)
 
         val invertStick = ControllerKeyboardInputMapper.desiredControls(
-            source, ControllerTuningStore.Settings(invertStickX = true, invertStickY = true)
+            stickSource, ControllerTuningStore.Settings(invertStickX = true, invertStickY = true)
         )
         assertTrue("DOWN" in invertStick)
         assertTrue("LEFT" in invertStick)
 
+        val dpadSource = packet(buttons = (1L shl 8) or (1L shl 11))
+        val normalDpad = ControllerKeyboardInputMapper.desiredControls(dpadSource)
+        assertTrue("UP" in normalDpad)
+        assertTrue("RIGHT" in normalDpad)
         val invertDpad = ControllerKeyboardInputMapper.desiredControls(
-            source, ControllerTuningStore.Settings(invertDpadX = true, invertDpadY = true)
+            dpadSource, ControllerTuningStore.Settings(invertDpadX = true, invertDpadY = true)
         )
         assertTrue("DOWN" in invertDpad)
         assertTrue("LEFT" in invertDpad)

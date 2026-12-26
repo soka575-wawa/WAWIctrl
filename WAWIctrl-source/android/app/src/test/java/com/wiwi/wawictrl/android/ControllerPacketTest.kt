@@ -204,6 +204,18 @@ class ControllerPacketTest {
     }
 
     @Test
+    fun keyboardStateDetectsAnalogAndDigitalTriggerTransitions() {
+        val neutral = requireNotNull(ControllerPacket.decode(validV2Packet(), ControllerPacket.SIZE_V2))
+        val digital = neutral.copy(leftTriggerDigitalMode = true)
+        val pressed = digital.copy(leftTriggerPressed = true)
+        val analog = neutral.copy(rightTriggerValue = 160)
+        assertEquals(false, neutral.hasSameKeyboardInput(digital))
+        assertEquals(false, digital.hasSameKeyboardInput(pressed))
+        assertEquals(false, neutral.hasSameKeyboardInput(analog))
+        assertEquals(true, neutral.hasSameKeyboardInput(neutral.copy(sequence = 55)))
+    }
+
+    @Test
     fun rejectsMismatchedV1AndV2Lengths() {
         val oversizedV1 = validPacket().copyOf(ControllerPacket.SIZE_V2)
         assertNull(ControllerPacket.decode(oversizedV1, oversizedV1.size))

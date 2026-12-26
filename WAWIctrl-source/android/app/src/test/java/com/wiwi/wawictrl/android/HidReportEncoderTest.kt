@@ -223,6 +223,38 @@ class HidReportEncoderTest {
         assertEquals(200, report[9].toInt() and 0xFF)
     }
 
+    @Test
+    fun inversionSettingsReverseStickAxesAndDpadIndependently() {
+        val source = packet((1L shl 8) or (1L shl 11), circleX = 100, circleY = 100)
+        val inverted = ControllerTuningStore.Settings(
+            deadzonePercent = 0,
+            sensitivityPercent = 100,
+            rightDeadzonePercent = 0,
+            rightSensitivityPercent = 100,
+            invertStickX = true,
+            invertStickY = true,
+            invertDpadX = true,
+            invertDpadY = true
+        )
+        val report = HidReportEncoder.encode(source, inverted)
+        assertEquals(-81, report[4].toInt())
+        assertEquals(81, report[5].toInt())
+        assertEquals(8, report[3].toInt() and 0xFF)
+
+        val stickOnly = HidReportEncoder.encode(
+            packet(0L, circleX = 100, circleY = 100),
+            inverted.copy(invertDpadX = false, invertDpadY = false)
+        )
+        assertEquals(-81, stickOnly[4].toInt())
+        assertEquals(81, stickOnly[5].toInt())
+
+        val dpadOnly = HidReportEncoder.encode(
+            packet((1L shl 8) or (1L shl 11)),
+            inverted.copy(invertStickX = false, invertStickY = false)
+        )
+        assertEquals(3, dpadOnly[3].toInt() and 0xFF)
+    }
+
     private fun packet(buttons: Long, circleX: Int = 0, circleY: Int = 0) = ControllerPacket(
         sequence = 0,
         buttons = buttons,

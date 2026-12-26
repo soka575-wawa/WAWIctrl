@@ -28,6 +28,20 @@ class SettingsStoreTests(unittest.TestCase):
             store = self._store_in(directory)
             self.assertEqual(store.data["motion_mode"], "tilt")
 
+    def test_axis_inversion_settings_default_false_and_persist(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = self._store_in(directory)
+            for key in ("invert_stick_x", "invert_stick_y", "invert_dpad_x", "invert_dpad_y"):
+                self.assertFalse(store.data[key])
+            store.data["invert_stick_x"] = True
+            store.data["invert_dpad_y"] = True
+            store.save()
+            reloaded = self._store_in(directory)
+            self.assertTrue(reloaded.data["invert_stick_x"])
+            self.assertTrue(reloaded.data["invert_dpad_y"])
+            self.assertFalse(reloaded.data["invert_stick_y"])
+            self.assertFalse(reloaded.data["invert_dpad_x"])
+
     def test_controller_type_is_persisted_and_invalid_values_fall_back(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "settings.json"

@@ -268,6 +268,25 @@ class KeyboardTriggerInputTests(unittest.TestCase):
         self.assertIn("L2", controls)
         self.assertIn("R2", controls)
 
+    def test_keyboard_mode_supports_axis_and_dpad_inversion(self):
+        backend = KeyboardBackend.__new__(KeyboardBackend)
+        source = packet(circle_x=120, circle_y=120)
+        normal = backend._desired_controls(source, 8, 100)
+        inverted = backend._desired_controls(
+            source, 8, 100, invert_stick_x=True, invert_stick_y=True
+        )
+        self.assertIn("UP", normal)
+        self.assertIn("RIGHT", normal)
+        self.assertIn("DOWN", inverted)
+        self.assertIn("LEFT", inverted)
+
+        dpad = packet(buttons=(1 << 8) | (1 << 11))
+        flipped = backend._desired_controls(
+            dpad, 8, 100, invert_dpad_x=True, invert_dpad_y=True
+        )
+        self.assertIn("DOWN", flipped)
+        self.assertIn("LEFT", flipped)
+
     def test_inactive_digital_trigger_does_not_create_a_press(self):
         backend = KeyboardBackend.__new__(KeyboardBackend)
         controls = backend._desired_controls(
