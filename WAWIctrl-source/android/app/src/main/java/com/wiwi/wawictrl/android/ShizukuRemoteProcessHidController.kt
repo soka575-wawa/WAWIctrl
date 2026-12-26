@@ -61,7 +61,7 @@ internal class ShizukuRemoteProcessHidController {
     }
 
     @Suppress("DEPRECATION")
-    private fun createRemoteProcess(): Process {
+    private fun createRemoteProcess(command: Array<String> = arrayOf("/system/bin/hid", "-")): Process {
         try {
             // newProcess is deprecated and may be non-public in newer API builds.
             // Reflection keeps the app compilable while limiting this legacy path
@@ -75,7 +75,7 @@ internal class ShizukuRemoteProcessHidController {
             method.isAccessible = true
             val result = method.invoke(
                 null,
-                arrayOf("/system/bin/hid", "-"),
+                command,
                 null,
                 null
             )
@@ -133,11 +133,6 @@ internal class ShizukuRemoteProcessHidController {
         }
     }
 
-    /**
-     * Query ShizukuRemoteProcess through its explicit remote-binder methods.
-     * The inherited Process helpers call exitValue(), which can propagate
-     * "process hasn't exited" across Binder instead of returning local state.
-     */
     private fun isRemoteProcessAlive(process: Process): Boolean {
         return invokeRemoteProcessMethod(
             process,

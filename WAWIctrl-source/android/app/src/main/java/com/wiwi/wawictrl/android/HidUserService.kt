@@ -1,5 +1,6 @@
 package com.wiwi.wawictrl.android
 
+import android.content.Context
 import java.io.BufferedWriter
 import java.io.File
 import java.io.InputStreamReader
@@ -9,12 +10,18 @@ import java.util.concurrent.TimeUnit
 
 /**
  * This class is instantiated by Shizuku as a shell-identity UserService.
- * It keeps /system/bin/hid alive and streams HID reports to its stdin.
+ * It keeps /system/bin/hid alive and streams gamepad and mouse reports.
  */
-class HidUserService : IHidUserService.Stub() {
+class HidUserService : IHidUserService.Stub {
     @Volatile private var hidProcess: Process? = null
     @Volatile private var hidWriter: BufferedWriter? = null
     @Volatile private var lastOutput: String = ""
+
+    // Shizuku's UserService factory prefers this constructor and supplies a package Context
+    // while the process itself keeps the shell UID. The shell process has no hidden-API block.
+    constructor() : super()
+
+    constructor(@Suppress("UNUSED_PARAMETER") context: Context) : super()
 
     @Synchronized
     override fun startDevice(): String {

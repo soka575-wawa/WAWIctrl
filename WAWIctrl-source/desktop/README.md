@@ -1,8 +1,8 @@
-# WAWIctrl Desktop 2.0 (development build)
+# WAWIctrl for Windows and Linux
 
-WAWIctrl Desktop is the Windows/Linux receiver companion for **WAWIctrl for 3DS**. It receives 3DCP packets over local UDP (default port **4950**) and exposes controller input as a virtual gamepad or global keyboard events.
+WAWIctrl for Windows and WAWIctrl for Linux are the desktop receiver builds for **WAWIctrl for Nintendo 3DS**. It receives 3DCP packets over local UDP (default port **4950**) and exposes controller input as a virtual gamepad or global keyboard events.
 
-This branch prepares the upcoming **WAWIctrl 2.0** release; the published stable version remains 1.3. Desktop package metadata and the in-app footer report version 2.0. The baseline Windows and Linux builds for the current feature set passed Desktop CI #299; the 2.0 metadata changes must pass CI again before release. The executable names remain `WAWIctrlDesktop.exe` (Windows) and `WAWIctrlDesktop` (Linux).
+This branch prepares the upcoming **WAWIctrl 2.0** release; the published stable version remains 1.3. The package metadata and in-app footer report version 2.0. The Windows application is titled **WAWIctrl for Windows** and builds as `wawictrlforwindows.exe`; Linux is titled **WAWIctrl for Linux** and builds as `wawictrlforlinux`. The published 1.3 release keeps its original filenames; these names apply to the 2.0 build.
 
 ## Features
 
@@ -85,14 +85,14 @@ python -m wawictrl_desktop
 
 Build on the target operating system; PyInstaller does not cross-compile Windows and Linux executables.
 
-- Linux: `bash build.sh` creates `dist/WAWIctrlDesktop`.
-- Windows PowerShell: `.\build.ps1` creates `dist/WAWIctrlDesktop.exe`.
+- Linux: `bash build.sh` creates `dist/wawictrlforlinux`.
+- Windows PowerShell: `.\build.ps1` creates `dist/wawictrlforwindows.exe`.
 
 The one-file executable bundles the Python application and its packaged dependencies, but it is not a universal static binary. Linux still needs compatible system GLIBC/Qt/X11 libraries and `/dev/uinput` permissions. Windows virtual gamepad output still needs the separate ViGEmBus driver.
 
 ## Network, testing and security
 
-The PC is the receiver. Select the active LAN interface, enter its displayed IPv4 address in the 3DS settings, use UDP port 4950 on both sides and allow inbound UDP 4950 through the PC firewall. The receiver binds to the selected local address so acknowledgements are sent from that interface.
+The PC is the receiver. Select the active LAN interface, enter its displayed IPv4 address in the 3DS settings, use UDP port 4950 on both sides and allow inbound UDP 4950 through the PC firewall. The receiver binds to the selected local address so acknowledgements are sent from that interface. Automatic discovery also requires peer-to-peer traffic between wireless clients; disable AP/client isolation and avoid guest/IoT networks that separate devices. See [network discovery troubleshooting](../docs/NETWORK_DISCOVERY.md).
 
 CI has passed desktop unit tests, GUI smoke tests, syntax checks, Windows/Linux packaging and packaged startup tests. The same Ubuntu 22.04 Linux executable also passed a startup test on Ubuntu 24.04. These checks do not replace testing the actual gamepad driver, input injection and target games on each host.
 

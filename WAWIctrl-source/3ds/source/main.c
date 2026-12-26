@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <malloc.h>
 #include <math.h>
+#include <limits.h>
 #include <netinet/in.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -26,10 +27,14 @@
 #include "touch_layout.h"
 #include "stick_actions.h"
 #include "network_discovery.h"
+#include "motion_capture.h"
+#include "motion_protocol.h"
 
 #define SOC_ALIGN       0x1000
 #define SOC_BUFFER_SIZE 0x100000
 #define PACKET_SIZE     37
+#define MOTION_BATCH_MAX WAWI_MOTION_BATCH_MAX
+#define MOTION_PACKET_MAX_SIZE WAWI_MOTION_PACKET_MAX_SIZE
 #define ACK_SIZE        8
 #define DISCOVERY_REQUEST_SIZE 14u
 #define DISCOVERY_RESPONSE_SIZE 48u
@@ -80,6 +85,16 @@ enum ControllerButton {
 static u32 *socBuffer = NULL;
 static int udpSocket = -1;
 static bool socReady = false;
+static bool hidReady = false;
+static WawiMotionCapture motionCapture;
+static WawiMotionSample motionLatestAccel = { 0 };
+static WawiMotionSample motionLatestGyro = { 0 };
+static bool motionHaveAccelSample = false;
+static bool motionHaveGyroSample = false;
+static uint32_t motionSamplesRead = 0;
+static uint32_t motionSamplesTransmitted = 0;
+static uint32_t motionDatagramsTransmitted = 0;
+static uint32_t motionSendErrors = 0;
 static bool lcdReady = false;
 static bool cfguReady = false;
 static bool mcuReady = false;
@@ -115,6 +130,7 @@ static StickActionRuntime stickActionRuntime[2];
 static bool physicalControlsEnabled = true;
 static bool touchscreenControlsEnabled = true;
 static bool new3dsControlsEnabled = true;
+static bool motionSensorsEnabled = true;
 static bool new3dsInputsAvailable = false;
 static bool new3dsCompatibilityOverride = false;
 static bool new3dsOverrideConfirmPending = false;
@@ -948,6 +964,10 @@ static bool finish_combo_capture(u32 held, char statusMessage[96]) {
 }
 
 static bool save_input_sources(void);
+static void log_network_event(const char *event, int code, const char *detail);
+static void start_motion_sensors(char statusMessage[96]);
+static void stop_motion_sensors(void);
+static void set_motion_sensors_enabled(bool enabled, char statusMessage[96]);
 static void reset_stick_actions(void);
 static bool save_stick_actions(void);
 static void draw_stick_actions_menu(void);
@@ -970,6 +990,9 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     touchscreenControlsEnabled = true;
     new3dsControlsEnabled = true;
     new3dsCompatibilityOverride = false;
+    const bool restartMotionSensors = !motionSensorsEnabled;
+    motionSensorsEnabled = true;
+    if (restartMotionSensors) start_motion_sensors(statusMessage);
     new3dsOverrideConfirmPending = false;
     unavailableNew3dsTapCount = 0;
     bool inputSourcesOk = save_input_sources();
@@ -1025,6 +1048,34 @@ static bool controller_frame_state_equal(const ControllerFrameState *a, const Co
            a->new3dsButtonFlags == b->new3dsButtonFlags &&
            a->new3dsCStickX == b->new3dsCStickX &&
            a->new3dsCStickY == b->new3dsCStickY;
+}
+
+static size_t build_motion_packet(
+    uint8_t packet[MOTION_PACKET_MAX_SIZE],
+    uint16_t sequence,
+    const WawiMotionSample *samples,
+    size_t sampleCount
+) {
+    uint16_t flags = 0;
+    if (wawi_motion_capture_accelerometer_enabled(&motionCapture)) {
+        flags |= WAWI_MOTION_FLAG_ACCEL_ENABLED;
+    }
+    if (wawi_motion_capture_gyroscope_enabled(&motionCapture)) {
+        flags |= WAWI_MOTION_FLAG_GYRO_ENABLED;
+    }
+    if (wawi_motion_capture_accel_calibrated(&motionCapture)) {
+        flags |= WAWI_MOTION_FLAG_ACCEL_CALIBRATED;
+    }
+    if (wawi_motion_capture_gyro_calibrated(&motionCapture)) {
+        flags |= WAWI_MOTION_FLAG_GYRO_CALIBRATED;
+    }
+
+    return wawi_motion_packet_encode(
+        packet, MOTION_PACKET_MAX_SIZE, sequence, flags,
+        wawi_motion_capture_accel_raw_per_g(&motionCapture),
+        wawi_motion_capture_gyro_raw_per_dps_x1000(&motionCapture),
+        samples, sampleCount
+    );
 }
 
 static void build_packet(uint8_t packet[PACKET_SIZE], uint16_t sequence, const ControllerFrameState *state) {
@@ -1090,11 +1141,12 @@ static bool poll_receiver_ack(const struct sockaddr_in *destination,
 static bool save_input_sources(void) {
     FILE *file = fopen(INPUT_SOURCES_CONFIG_FILE, "w");
     if (!file) return false;
-    bool ok = fprintf(file, "WAWICTRL_SOURCES 3\n%u %u %u %u\n",
+    bool ok = fprintf(file, "WAWICTRL_SOURCES 4\n%u %u %u %u %u\n",
         physicalControlsEnabled ? 1u : 0u,
         touchscreenControlsEnabled ? 1u : 0u,
         new3dsControlsEnabled ? 1u : 0u,
-        new3dsCompatibilityOverride ? 1u : 0u) > 0;
+        new3dsCompatibilityOverride ? 1u : 0u,
+        motionSensorsEnabled ? 1u : 0u) > 0;
     if (fclose(file) != 0) ok = false;
     return ok;
 }
@@ -1104,22 +1156,26 @@ static void load_input_sources(void) {
     touchscreenControlsEnabled = true;
     new3dsControlsEnabled = true;
     new3dsCompatibilityOverride = false;
+    motionSensorsEnabled = true;
     FILE *file = fopen(INPUT_SOURCES_CONFIG_FILE, "r");
     if (!file) return;
     char header[40];
     unsigned int version = 0;
     if (fgets(header, sizeof(header), file) &&
         sscanf(header, "WAWICTRL_SOURCES %u", &version) == 1 &&
-        (version == 2 || version == 3)) {
-        unsigned int physical = 1, touch = 1, new3ds = 1, override = 0;
-        int fields = version == 3
-            ? fscanf(file, "%u %u %u %u", &physical, &touch, &new3ds, &override)
-            : fscanf(file, "%u %u %u", &physical, &touch, &new3ds);
-        if (fields == (version == 3 ? 4 : 3)) {
+        (version == 2 || version == 3 || version == 4)) {
+        unsigned int physical = 1, touch = 1, new3ds = 1, override = 0, motion = 1;
+        int fields = version == 4
+            ? fscanf(file, "%u %u %u %u %u", &physical, &touch, &new3ds, &override, &motion)
+            : (version == 3
+                ? fscanf(file, "%u %u %u %u", &physical, &touch, &new3ds, &override)
+                : fscanf(file, "%u %u %u", &physical, &touch, &new3ds));
+        if (fields == (version == 4 ? 5 : (version == 3 ? 4 : 3))) {
             physicalControlsEnabled = physical != 0;
             touchscreenControlsEnabled = touch != 0;
             new3dsControlsEnabled = new3ds != 0;
-            new3dsCompatibilityOverride = version == 3 && override != 0;
+            new3dsCompatibilityOverride = version >= 3 && override != 0;
+            motionSensorsEnabled = version >= 4 ? motion != 0 : true;
         }
     } else {
         rewind(file);
@@ -1144,6 +1200,63 @@ static void set_physical_controls_enabled(bool enabled) {
 static void set_touchscreen_controls_enabled(bool enabled) {
     touchscreenControlsEnabled = enabled;
     if (!enabled) { touch_layout_cancel_touchpad(&touchLayout); touchLayout.holdMask = 0; }
+    (void)save_input_sources();
+}
+
+static void stop_motion_sensors(void) {
+    wawi_motion_capture_stop(&motionCapture);
+    memset(&motionLatestAccel, 0, sizeof(motionLatestAccel));
+    memset(&motionLatestGyro, 0, sizeof(motionLatestGyro));
+    motionHaveAccelSample = false;
+    motionHaveGyroSample = false;
+}
+
+static void start_motion_sensors(char statusMessage[96]) {
+    stop_motion_sensors();
+    if (wawi_motion_capture_start(&motionCapture)) {
+        log_network_event(
+            "Sensores de movimiento HID activados",
+            0,
+            "accelerometer/gyroscope capture worker started; keep the console still during accel scale and gyro bias calibration"
+        );
+        if (lcdReady && motionCapture.gyroscope_enabled) {
+            snprintf(statusMessage, 96,
+                     UI_TEXT("Calibrando IMU: manten la 3DS quieta.",
+                             "Calibrating IMU: keep the 3DS still."));
+        } else if (lcdReady && motionCapture.accelerometer_enabled) {
+            snprintf(statusMessage, 96,
+                     UI_TEXT("Acelerometro activo; giroscopio no disponible.",
+                             "Accelerometer active; gyroscope unavailable."));
+        } else if (statusMessage[0] != '\0') {
+            statusMessage[0] = '\0';
+        }
+    } else {
+        log_network_event(
+            "Sensores de movimiento no disponibles",
+            -1,
+            "HID sensor activation or capture-thread startup failed; controller input remains active"
+        );
+        if (lcdReady) {
+            snprintf(statusMessage, 96,
+                     UI_TEXT("IMU no disponible; mando normal activo.",
+                             "IMU unavailable; standard controls remain active."));
+        }
+    }
+}
+
+static void set_motion_sensors_enabled(bool enabled, char statusMessage[96]) {
+    if (motionSensorsEnabled == enabled) return;
+    motionSensorsEnabled = enabled;
+    if (enabled) {
+        start_motion_sensors(statusMessage);
+    } else {
+        stop_motion_sensors();
+        snprintf(statusMessage, 96,
+                 UI_TEXT("Sensores de movimiento desactivados.",
+                         "Motion sensors disabled."));
+        log_network_event("Sensores de movimiento desactivados", 0,
+                          "capture worker stopped; 3DMS calculations and transmission disabled");
+    }
     (void)save_input_sources();
 }
 
@@ -1215,6 +1328,12 @@ static const char *stick_action_target_label(uint8_t target) {
 
 
 static void cleanup(void) {
+    /* Stop the sensor worker before HID/SOC resources are released. */
+    wawi_motion_capture_stop(&motionCapture);
+    if (hidReady) {
+        hidExit();
+        hidReady = false;
+    }
     /* Restaurar siempre las dos pantallas al cerrar el homebrew. */
     if (lcdReady) {
         (void)GSPLCD_PowerOnAllBacklights();
@@ -1616,6 +1735,48 @@ static int send_discovery_probe_pass(int discoverySocket,
     return collect_discovery_responses(discoverySocket, nonce, targetPort);
 }
 
+static int send_discovery_broadcast_probe(int discoverySocket,
+                                             const WawiDiscoverySubnet *subnet,
+                                             const uint8_t request[DISCOVERY_REQUEST_SIZE],
+                                             const uint8_t nonce[8],
+                                             int targetPort) {
+    int allowBroadcast = 1;
+    if (setsockopt(discoverySocket, SOL_SOCKET, SO_BROADCAST,
+                   &allowBroadcast, sizeof(allowBroadcast)) < 0) {
+        return errno ? errno : EIO;
+    }
+
+    const uint32_t broadcastHost =
+        subnet->network_address_host | subnet->host_mask_host;
+    struct sockaddr_in broadcastDestination;
+    memset(&broadcastDestination, 0, sizeof(broadcastDestination));
+    broadcastDestination.sin_family = AF_INET;
+    broadcastDestination.sin_port = htons((uint16_t)targetPort);
+    broadcastDestination.sin_addr.s_addr = htonl(broadcastHost);
+
+    for (unsigned int attempt = 0; attempt < 2u; ++attempt) {
+        const ssize_t sent = sendto(
+            discoverySocket, request, DISCOVERY_REQUEST_SIZE, 0,
+            (struct sockaddr *)&broadcastDestination,
+            sizeof(broadcastDestination)
+        );
+        if (sent != (ssize_t)DISCOVERY_REQUEST_SIZE) {
+            const int errorCode = errno ? errno : EIO;
+            if (!is_ignored_discovery_probe_error(errorCode)) return errorCode;
+        }
+
+        const u64 startedAt = osGetTime();
+        while (osGetTime() - startedAt < 300u) {
+            const int receiveError = collect_discovery_responses(
+                discoverySocket, nonce, targetPort
+            );
+            if (receiveError != 0) return receiveError;
+            svcSleepThread(10u * 1000u * 1000u);
+        }
+    }
+    return 0;
+}
+
 static bool select_discovered_receiver(unsigned int index,
                                        char targetIp[INET_ADDRSTRLEN],
                                        struct in_addr *targetAddress,
@@ -1657,6 +1818,11 @@ static unsigned int discover_receivers(char targetIp[INET_ADDRSTRLEN],
     discoveredReceiverCount = 0;
     receiverDiscoveryMenuMode = false;
 
+    /* Refresh DHCP data at the moment of the scan. A menu opened immediately
+     * after Wi-Fi association must not rely on a stale/unavailable netmask. */
+    char refreshedLocalIp[INET_ADDRSTRLEN] = "";
+    (void)refresh_local_network_info(refreshedLocalIp, NULL);
+
     WawiDiscoverySubnet subnet;
     if (!networkInfoAvailable ||
         !wawi_discovery_subnet_init(&subnet, localNetworkAddress,
@@ -1684,7 +1850,7 @@ static unsigned int discover_receivers(char targetIp[INET_ADDRSTRLEN],
     struct sockaddr_in localDiscoveryAddress;
     memset(&localDiscoveryAddress, 0, sizeof(localDiscoveryAddress));
     localDiscoveryAddress.sin_family = AF_INET;
-    localDiscoveryAddress.sin_addr.s_addr = htonl(INADDR_ANY);
+    localDiscoveryAddress.sin_addr = localNetworkAddress;
     bool discoveryBound = false;
     int localDiscoveryPort = (int)DISCOVERY_LOCAL_PORT_BASE;
     int bindError = EADDRINUSE;
@@ -1748,6 +1914,20 @@ static unsigned int discover_receivers(char targetIp[INET_ADDRSTRLEN],
                 if (discoveryError != 0) break;
             }
             svcSleepThread(10u * 1000u * 1000u);
+        }
+    }
+
+    if (discoveryError == 0 && discoveredReceiverCount == 0) {
+        log_network_event("Busqueda unicast sin resultados; probando broadcast local",
+                          0, "directed subnet broadcast fallback");
+        const int broadcastError = send_discovery_broadcast_probe(
+            discoverySocket, &subnet, request, nonce, *targetPort
+        );
+        /* Some APs suppress directed broadcasts. It is only a fallback: retain
+         * the useful "no receivers" result instead of turning that into a hard error. */
+        if (broadcastError != 0) {
+            log_network_event("Broadcast de descubrimiento no disponible",
+                              broadcastError, strerror(broadcastError));
         }
     }
 
@@ -2241,6 +2421,32 @@ static void draw_status(const char *targetIp, int targetPort,
                               : UI_TEXT("SIN TOQUE", "NOT TOUCHING"),
                   (unsigned int)touchX, (unsigned int)touchY);
 
+    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    print_ui_line(48, "%s", UI_TEXT("SENSORES DE MOVIMIENTO / 3DMS", "MOTION SENSORS / 3DMS"));
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+    if (motionHaveAccelSample) {
+        print_ui_line(48, "ACC X:%5d Y:%5d Z:%5d",
+                      motionLatestAccel.x, motionLatestAccel.y, motionLatestAccel.z);
+    } else {
+        print_ui_line(48, "ACC: %s", UI_TEXT("SIN MUESTRAS", "NO SAMPLES"));
+    }
+    if (motionHaveGyroSample) {
+        print_ui_line(48, "GYR X:%5d Y:%5d Z:%5d",
+                      motionLatestGyro.x, motionLatestGyro.y, motionLatestGyro.z);
+    } else {
+        print_ui_line(48, "GYR: %s", UI_TEXT("SIN MUESTRAS", "NO SAMPLES"));
+    }
+    print_ui_line(48, "HZ A:%3.0f G:%3.0f CAL:%c/%c",
+                  wawi_motion_capture_accel_hz(&motionCapture),
+                  wawi_motion_capture_gyro_hz(&motionCapture),
+                  wawi_motion_capture_accel_calibrated(&motionCapture) ? 'Y' : 'N',
+                  wawi_motion_capture_gyro_calibrated(&motionCapture) ? 'Y' : 'N');
+    print_ui_line(48, "READ:%lu TX:%lu PKT:%lu ERR:%lu",
+                  (unsigned long)motionSamplesRead,
+                  (unsigned long)motionSamplesTransmitted,
+                  (unsigned long)motionDatagramsTransmitted,
+                  (unsigned long)motionSendErrors);
+
     ui_set_text_style(UI_MUTED, UI_BACKGROUND);
     print_ui_line(48, "");
     ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
@@ -2622,12 +2828,13 @@ static void draw_input_sources_menu(void) {
     const char *labels[] = {
         UI_TEXT("BOTONES FISICOS", "PHYSICAL BUTTONS"),
         UI_TEXT("MANDO TACTIL", "TOUCH CONTROLS"),
-        UI_TEXT("NEW 3DS: C-STICK + ZL/ZR", "NEW 3DS: C-STICK + ZL/ZR")
+        UI_TEXT("NEW 3DS: C-STICK + ZL/ZR", "NEW 3DS: C-STICK + ZL/ZR"),
+        UI_TEXT("SENSORES DE MOVIMIENTO", "MOTION SENSORS")
     };
     const bool available = new3ds_input_sources_available();
     const bool enabled[] = { physicalControlsEnabled, touchscreenControlsEnabled,
-        available && new3dsControlsEnabled };
-    for (unsigned int i = 0; i < 3; ++i) {
+        available && new3dsControlsEnabled, motionSensorsEnabled };
+    for (unsigned int i = 0; i < 4; ++i) {
         char row[64];
         if (i == 2 && !available)
             snprintf(row, sizeof(row), "%s", UI_TEXT("NEW 3DS: NO DISPONIBLE", "NEW 3DS: UNAVAILABLE"));
@@ -3875,6 +4082,20 @@ int main(int argc, char **argv) {
 
     gfxInitDefault();
     /*
+     * HID must be explicitly initialized before hidScanInput(), New 3DS IRRST
+     * controls, and the sensor shared-memory capture worker can be used.
+     */
+    Result hidResult = hidInit();
+    if (R_FAILED(hidResult)) {
+        consoleInit(GFX_TOP, NULL);
+        printf("%s\n", UI_TEXT("No se pudo iniciar el servicio HID.", "Could not initialize the HID service."));
+        gfxFlushBuffers();
+        gfxSwapBuffers();
+        gfxExit();
+        return 1;
+    }
+    hidReady = true;
+    /*
      * Evitamos la transicion interna JumpToHome de libctru, que en esta CIA
      * deja bloqueada la consola. HOME se convierte en una salida ordenada:
      * - 3DSX: chainload al lanzador (comportamiento original de homebrew).
@@ -3954,10 +4175,24 @@ int main(int argc, char **argv) {
 
     char statusMessage[96] = "";
     if (!lcdReady) {
-        snprintf(statusMessage, sizeof(statusMessage), UI_TEXT("Aviso: control de LCD no disponible.", "Warning: LCD backlight control unavailable."));
+        snprintf(statusMessage, sizeof(statusMessage),
+                 UI_TEXT("Aviso: control de LCD no disponible.",
+                         "Warning: LCD backlight control unavailable."));
+    }
+
+    if (motionSensorsEnabled) {
+        start_motion_sensors(statusMessage);
+    } else {
+        stop_motion_sensors();
+        if (lcdReady) snprintf(statusMessage, sizeof(statusMessage),
+            UI_TEXT("Sensores de movimiento desactivados.",
+                    "Motion sensors disabled."));
     }
 
     uint16_t sequence = 0;
+    uint16_t motionSequence = 0;
+    uint32_t lastMotionDropLog = 0;
+    uint64_t lastMotionStatsMs = 0;
     int lastError = 0;
     unsigned int frame = 0;
     bool ipComboWasActive = false;
@@ -4102,6 +4337,8 @@ int main(int argc, char **argv) {
                             new3dsOverrideConfirmPending = true;
                         }
                     }
+                } else if (touchY >= 196 && touchY < 226) {
+                    set_motion_sensors_enabled(!motionSensorsEnabled, statusMessage);
                 }
                 forceUiRefresh = true;
             } else if (touch_on_game_config(&pressedTouch)) {
@@ -4456,6 +4693,96 @@ int main(int argc, char **argv) {
                     }
                 }
             }
+        }
+
+        /* Motion uses its own unacknowledged UDP datagrams; controller 3DCP
+         * remains first-priority and keeps its existing 60 Hz/state-change path. */
+        WawiMotionSample motionSamples[MOTION_BATCH_MAX];
+        const size_t motionCount = motionSensorsEnabled
+            ? wawi_motion_capture_drain(&motionCapture, motionSamples, MOTION_BATCH_MAX)
+            : 0u;
+        if (motionCount > 0) {
+            for (size_t sampleIndex = 0; sampleIndex < motionCount; ++sampleIndex) {
+                const WawiMotionSample *sample = &motionSamples[sampleIndex];
+                motionSamplesRead++;
+                if (sample->sensor_type == WAWI_MOTION_SAMPLE_ACCEL) {
+                    motionLatestAccel = *sample;
+                    motionHaveAccelSample = true;
+                } else if (sample->sensor_type == WAWI_MOTION_SAMPLE_GYRO) {
+                    motionLatestGyro = *sample;
+                    motionHaveGyroSample = true;
+                }
+            }
+            uint8_t motionPacket[MOTION_PACKET_MAX_SIZE];
+            const size_t motionLength = build_motion_packet(
+                motionPacket, motionSequence, motionSamples, motionCount
+            );
+            if (motionLength > 0) {
+                const ssize_t motionSent = sendto(
+                    udpSocket, motionPacket, motionLength, 0,
+                    (struct sockaddr *)&destination, sizeof(destination)
+                );
+                if (motionSent == (ssize_t)motionLength) {
+                    motionSequence++;
+                    motionDatagramsTransmitted++;
+                    motionSamplesTransmitted += (uint32_t)motionCount;
+                } else {
+                    motionSendErrors++;
+                    const int motionError = motionSent < 0 ? errno : EIO;
+                    if (motionError != EAGAIN && motionError != EWOULDBLOCK) {
+                        log_network_event(
+                            "Fallo al enviar muestra IMU",
+                            motionError,
+                            strerror(motionError)
+                        );
+                    }
+                }
+            } else {
+                motionSendErrors++;
+                log_network_event("No se pudo codificar paquete IMU", -1, "3DMS encoder rejected captured samples");
+            }
+        }
+        const uint32_t motionDrops = motionSensorsEnabled
+            ? wawi_motion_capture_dropped(&motionCapture)
+                + wawi_motion_capture_overruns(&motionCapture)
+            : 0u;
+        if (motionSensorsEnabled && motionDrops >= lastMotionDropLog + 32u) {
+            lastMotionDropLog = motionDrops;
+            log_network_event(
+                "Muestras IMU perdidas",
+                (int)(motionDrops > INT_MAX ? INT_MAX : motionDrops),
+                "sensor ring overrun or capture queue full"
+            );
+        }
+
+        if (motionSensorsEnabled && nowMs - lastMotionStatsMs >= 5000u) {
+            char motionStats[128];
+            snprintf(
+                motionStats, sizeof(motionStats),
+                "accel=%.1f Hz (%s, %u raw/g); gyro=%.1f Hz (%s); dropped=%u",
+                wawi_motion_capture_accel_hz(&motionCapture),
+                wawi_motion_capture_accel_calibrated(&motionCapture) ? "ready" : "calibrating",
+                (unsigned int)wawi_motion_capture_accel_raw_per_g(&motionCapture),
+                wawi_motion_capture_gyro_hz(&motionCapture),
+                wawi_motion_capture_gyro_calibrated(&motionCapture) ? "ready" : "calibrating",
+                (unsigned int)motionDrops
+            );
+            log_network_event("Estado del flujo IMU", 0, motionStats);
+            lastMotionStatsMs = nowMs;
+        }
+        const bool accelCalibrationPending = motionSensorsEnabled &&
+            motionCapture.accelerometer_enabled &&
+            !wawi_motion_capture_accel_calibrated(&motionCapture);
+        const bool gyroCalibrationPending = motionSensorsEnabled &&
+            motionCapture.gyroscope_enabled &&
+            !wawi_motion_capture_gyro_calibrated(&motionCapture);
+        if (accelCalibrationPending || gyroCalibrationPending) {
+            snprintf(statusMessage, sizeof(statusMessage),
+                     UI_TEXT("Calibrando IMU: manten la 3DS quieta.",
+                             "Calibrating IMU: keep the 3DS still."));
+        } else if (strcmp(statusMessage, UI_TEXT("Calibrando IMU: manten la 3DS quieta.",
+                                                 "Calibrating IMU: keep the 3DS still.")) == 0) {
+            statusMessage[0] = '\0';
         }
 
         if (ackPending) {

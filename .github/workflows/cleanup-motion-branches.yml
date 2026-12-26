@@ -1,0 +1,42 @@
+name: Retire superseded 2.0 branches
+
+on:
+  push:
+    branches:
+      - "2.0"
+
+permissions:
+  contents: write
+
+jobs:
+  prune:
+    name: Remove old refs after verified consolidation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out complete history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Delete only branches already integrated into 2.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch origin --prune
+
+          for branch in "release/2.0" "workbench/motion-controls-2.0"; do
+            remote_ref="refs/remotes/origin/${branch}"
+            if ! git show-ref --verify --quiet "${remote_ref}"; then
+              echo "Branch already absent: ${branch}"
+              continue
+            fi
+
+            if git merge-base --is-ancestor "${remote_ref}" origin/2.0; then
+              echo "Deleting integrated branch: ${branch}"
+              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${branch}"
+            else
+              echo "Keeping branch because it is not fully integrated: ${branch}"
+              exit 1
+            fi
+          done

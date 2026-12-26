@@ -107,9 +107,12 @@ class WindowsGamepadBackend:
         self.pad.reset()
         self.pad.update()
 
-    def _dpad_direction(self, packet: ControllerPacket):
-        up, down = packet.pressed(8), packet.pressed(9)
-        left, right = packet.pressed(10), packet.pressed(11)
+    def _dpad_direction(self, packet: ControllerPacket | None, motion_directions=()):
+        motion_directions = set(motion_directions)
+        up = (packet.pressed(8) if packet is not None else False) or "MOTION_UP" in motion_directions
+        down = (packet.pressed(9) if packet is not None else False) or "MOTION_DOWN" in motion_directions
+        left = (packet.pressed(10) if packet is not None else False) or "MOTION_LEFT" in motion_directions
+        right = (packet.pressed(11) if packet is not None else False) or "MOTION_RIGHT" in motion_directions
         if up and right: name = "DS4_BUTTON_DPAD_NORTHEAST"
         elif up and left: name = "DS4_BUTTON_DPAD_NORTHWEST"
         elif down and right: name = "DS4_BUTTON_DPAD_SOUTHEAST"
@@ -121,10 +124,20 @@ class WindowsGamepadBackend:
         else: name = "DS4_BUTTON_DPAD_NONE"
         return getattr(self.vg.DS4_DPAD_DIRECTIONS, name)
 
-    def apply(self, packet: ControllerPacket) -> None:
+    def apply(self, packet: ControllerPacket, motion_frame=None, motion_settings=None) -> None:
         if self._closed:
             return
+        settings = motion_settings or {}
+        motion_enabled = bool(settings.get("motion_enabled", False)) and motion_frame is not None
+        use_motion_stick = motion_enabled and bool(settings.get("motion_gamepad", True))
+        use_motion_dpad = motion_enabled and bool(settings.get("motion_dpad", False))
+        motion_directions = motion_frame.directions if use_motion_dpad else frozenset()
         pressed = {bit for bit in self._buttons if packet.pressed(bit)}
+        if use_motion_dpad:
+            for bit, name in ((8, "MOTION_UP"), (9, "MOTION_DOWN"),
+                              (10, "MOTION_LEFT"), (11, "MOTION_RIGHT")):
+                if name in motion_directions and bit in self._buttons:
+                    pressed.add(bit)
         for bit, button in self._buttons.items():
             if bit in pressed and bit not in self._pressed:
                 self.pad.press_button(button=button)
@@ -140,8 +153,7 @@ class WindowsGamepadBackend:
             elif not guide and self._guide_pressed:
                 self.pad.release_special_button(special_button=special)
             self._guide_pressed = guide
-            self.pad.directional_pad(direction=self._dpad_direction(packet))
-
+            self.pad.directional_pad(direction=self._dpad_direction(packet, motion_directions))
             trigger_states = {
                 "left": packet.left_trigger_digital and packet.left_trigger_pressed,
                 "right": packet.right_trigger_digital and packet.right_trigger_pressed,
@@ -161,17 +173,59 @@ class WindowsGamepadBackend:
             left_trigger = _xbox_trigger(packet, left=True)
             right_trigger = _xbox_trigger(packet, left=False)
 
-        self.pad.left_joystick_float(
-            x_value_float=normalize_axis(packet.circle_x, self.deadzone, self.sensitivity),
-            y_value_float=-normalize_axis(packet.circle_y, self.deadzone, self.sensitivity),
-        )
-        self.pad.right_joystick_float(
-            x_value_float=normalize_axis(packet.right_stick_x, self.right_deadzone, self.right_sensitivity),
-            y_value_float=-normalize_axis(packet.right_stick_y, self.right_deadzone, self.right_sensitivity),
-        )
+        left_x = normalize_axis(packet.circle_x, self.deadzone, self.sensitivity)
+        left_y = -normalize_axis(packet.circle_y, self.deadzone, self.sensitivity)
+        right_x = normalize_axis(packet.right_stick_x, self.right_deadzone, self.right_sensitivity)
+        right_y = -normalize_axis(packet.right_stick_y, self.right_deadzone, self.right_sensitivity)
+        if use_motion_stick:
+            motion_x = max(-1.0, min(1.0, motion_frame.stick_x / 156.0))
+            motion_y = max(-1.0, min(1.0, motion_frame.stick_y / 156.0))
+            if settings.get("motion_target_stick", "right") == "left":
+                left_x = max(-1.0, min(1.0, left_x + motion_x))
+                left_y = max(-1.0, min(1.0, left_y - motion_y))
+            else:
+                right_x = max(-1.0, min(1.0, right_x + motion_x))
+                right_y = max(-1.0, min(1.0, right_y - motion_y))
+        self.pad.left_joystick_float(x_value_float=left_x, y_value_float=left_y)
+        self.pad.right_joystick_float(x_value_float=right_x, y_value_float=right_y)
         self.pad.left_trigger(value=left_trigger)
         self.pad.right_trigger(value=right_trigger)
         self.pad.update()
+
+    def apply_motion(self, motion_frame, motion_settings: dict) -> None:
+        """Drive a virtual gamepad from IMU only when the selected output mode is Keyboard."""
+        if self._closed:
+            return
+        self.pad.reset()
+        self._pressed.clear()
+        self._guide_pressed = False
+        self._trigger_pressed = {"left": False, "right": False}
+        directions = motion_frame.directions if motion_settings.get("motion_dpad", False) else frozenset()
+        if self.gamepad_type == "playstation":
+            self.pad.directional_pad(direction=self._dpad_direction(None, directions))
+        else:
+            for bit, name in ((8, "MOTION_UP"), (9, "MOTION_DOWN"),
+                              (10, "MOTION_LEFT"), (11, "MOTION_RIGHT")):
+                if name in directions:
+                    button = self._buttons.get(bit)
+                    if button is not None:
+                        self.pad.press_button(button=button)
+                        self._pressed.add(bit)
+
+        x = y = 0.0
+        if motion_settings.get("motion_gamepad", True):
+            x = max(-1.0, min(1.0, motion_frame.stick_x / 156.0))
+            y = -max(-1.0, min(1.0, motion_frame.stick_y / 156.0))
+        if motion_settings.get("motion_target_stick", "right") == "left":
+            self.pad.left_joystick_float(x_value_float=x, y_value_float=y)
+            self.pad.right_joystick_float(x_value_float=0.0, y_value_float=0.0)
+        else:
+            self.pad.left_joystick_float(x_value_float=0.0, y_value_float=0.0)
+            self.pad.right_joystick_float(x_value_float=x, y_value_float=y)
+        self.pad.left_trigger(value=0)
+        self.pad.right_trigger(value=0)
+        self.pad.update()
+
 
     def release_all(self) -> None:
         if self._closed:
@@ -204,6 +258,8 @@ class DesktopMouseBackend:
         self.sensitivity = max(25, min(400, int(sensitivity)))
         self._motion_remainder_x = 0
         self._motion_remainder_y = 0
+        self._sensor_remainder_x = 0
+        self._sensor_remainder_y = 0
         self._left_held = False
         self._right_held = False
         if sys.platform == "win32":
@@ -296,11 +352,30 @@ class DesktopMouseBackend:
         if packet.mouse_right_click:
             self._click_button(left=False)
 
+    def apply_motion(self, dx: int, dy: int, sensitivity: int = 100) -> None:
+        """Emit relative IMU mouse movement with independent sensitivity/remainder state."""
+        if self._closed:
+            return
+        dx, self._sensor_remainder_x = _scale_relative_axis(dx, sensitivity, self._sensor_remainder_x)
+        dy, self._sensor_remainder_y = _scale_relative_axis(dy, sensitivity, self._sensor_remainder_y)
+        if sys.platform == "win32":
+            if dx or dy:
+                self._user32.mouse_event(0x0001, dx, dy, 0, 0)
+        else:
+            if dx:
+                self.device.write(self.ec.EV_REL, self.ec.REL_X, dx)
+            if dy:
+                self.device.write(self.ec.EV_REL, self.ec.REL_Y, dy)
+            if dx or dy:
+                self.device.syn()
+
     def release_all(self) -> None:
         if self._closed:
             return
         self._set_button(left=True, pressed=False)
         self._set_button(left=False, pressed=False)
+        self._sensor_remainder_x = 0
+        self._sensor_remainder_y = 0
 
     def close(self) -> None:
         if not self._closed:
@@ -496,6 +571,25 @@ class KeyboardBackend:
             controls.add("L3")
         if packet.pressed(13):
             controls.add("R3")
+
+        # Expose New 3DS controls only while the sender advertises that source.
+        if packet.new3ds_inputs_enabled and packet.protocol_version >= 5:
+            if packet.new3ds_zl_pressed:
+                controls.add("ZL")
+            if packet.new3ds_zr_pressed:
+                controls.add("ZR")
+            cstick_up = packet.new3ds_cstick_y >= threshold
+            cstick_down = packet.new3ds_cstick_y <= -threshold
+            cstick_left = packet.new3ds_cstick_x <= -threshold
+            cstick_right = packet.new3ds_cstick_x >= threshold
+            if cstick_up and not cstick_down:
+                controls.add("CSTICK_UP")
+            if cstick_down and not cstick_up:
+                controls.add("CSTICK_DOWN")
+            if cstick_left and not cstick_right:
+                controls.add("CSTICK_LEFT")
+            if cstick_right and not cstick_left:
+                controls.add("CSTICK_RIGHT")
 
         if (packet.left_trigger_pressed if packet.left_trigger_digital else packet.left_trigger >= 128):
             controls.add("L2")

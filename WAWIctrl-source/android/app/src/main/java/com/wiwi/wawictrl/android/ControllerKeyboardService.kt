@@ -160,6 +160,20 @@ class ControllerKeyboardService : InputMethodService() {
         if (down && !up) controls += "DOWN"
         if (left && !right) controls += "LEFT"
         if (right && !left) controls += "RIGHT"
+
+        // New 3DS inputs are independent keyboard sources and stay inactive when disabled.
+        if (packet.new3dsInputsEnabled && packet.protocolVersion >= 5) {
+            if (packet.new3dsZlPressed) controls += "ZL"
+            if (packet.new3dsZrPressed) controls += "ZR"
+            val cUp = packet.new3dsCStickY >= threshold
+            val cDown = packet.new3dsCStickY <= -threshold
+            val cLeft = packet.new3dsCStickX <= -threshold
+            val cRight = packet.new3dsCStickX >= threshold
+            if (cUp && !cDown) controls += "CSTICK_UP"
+            if (cDown && !cUp) controls += "CSTICK_DOWN"
+            if (cLeft && !cRight) controls += "CSTICK_LEFT"
+            if (cRight && !cLeft) controls += "CSTICK_RIGHT"
+        }
         return controls
     }
 

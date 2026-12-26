@@ -32,6 +32,18 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
         <service
+            android:name=".MotionTouchAccessibilityService"
+            android:label="@string/motion_touch_accessibility_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/motion_touch_accessibility_service" />
+        </service>
+        <service
             android:name=".ControllerKeyboardService"
             android:label="@string/controller_keyboard_name"
             android:permission="android.permission.BIND_INPUT_METHOD"

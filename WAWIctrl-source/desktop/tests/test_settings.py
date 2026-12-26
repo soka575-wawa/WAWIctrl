@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from wawictrl_desktop.motion import MotionControlSettings
 from wawictrl_desktop.settings import DEFAULT_KEY_MAP, DEFAULT_MACRO_MAP, SettingsStore, defaults
 
 
@@ -11,6 +12,21 @@ class SettingsStoreTests(unittest.TestCase):
     def _store_in(self, directory: str) -> SettingsStore:
         with patch("wawictrl_desktop.settings.config_directory", return_value=Path(directory)):
             return SettingsStore()
+
+    def test_motion_defaults_to_gravity_referenced_tilt(self):
+        self.assertEqual(defaults()["motion_mode"], "tilt")
+        self.assertEqual(MotionControlSettings().mode, "tilt")
+        self.assertEqual(MotionControlSettings.from_mapping({}).mode, "tilt")
+        self.assertEqual(
+            MotionControlSettings.from_mapping({"motion_mode": "invalid"}).mode,
+            "tilt",
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "settings.json"
+            path.write_text(json.dumps({"motion_mode": "invalid"}), encoding="utf-8")
+            store = self._store_in(directory)
+            self.assertEqual(store.data["motion_mode"], "tilt")
 
     def test_controller_type_is_persisted_and_invalid_values_fall_back(self):
         with tempfile.TemporaryDirectory() as directory:

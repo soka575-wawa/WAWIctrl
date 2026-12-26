@@ -55,3 +55,22 @@ it is unavailable; the preferred UserService backend remains unaffected.
 
 The Infinix + Shizuku 13.6.0 fallback test is complete; the two regression
 combinations above have not yet been repeated on this branch.
+
+
+## Experimental Android motion input
+
+The motion branch can register a second virtual Linux input device through
+`/system/bin/uinput`, using Shizuku's shell identity. The device advertises
+`INPUT_PROP_ACCELEROMETER`, the six mapped sensor axes, and `MSC_TIMESTAMP`.
+Android's InputReader can then expose accelerometer and gyroscope instances
+through `InputDevice.getSensorManager()` on Android 12+ builds that include the
+standard DualShock 4 sensor key layout and configuration.
+
+This is separate from the normal WAWIctrl gamepad HID device. It does not add
+motion values to the system-wide `SensorManager` returned by
+`getSystemService`, and not every game enumerates per-controller sensors.
+The ROM must include `/system/bin/uinput`, allow the Shizuku shell identity to
+open `/dev/uinput`, and retain the Sony VID/PID sensor mapping. The Android
+Inputs page reports whether the virtual input device and its sensor types were
+actually enumerated. If this path is unavailable, the existing app broadcast
+contract remains available to companion applications.

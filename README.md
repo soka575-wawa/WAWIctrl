@@ -2,7 +2,7 @@
 
 **Turn a Nintendo 3DS into a configurable wireless controller for Android or a Windows/Linux PC.**
 
-**Latest stable release: [WAWIctrl 1.3](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3).** The next release is being prepared on `release/2.0`: Android `versionName 2.0` / `versionCode 22`, Nintendo 3DS CIA metadata `2.0.0`, and Windows/Linux Desktop package and in-app version `2.0`. These are unreleased development builds; use the 1.3 downloads below until 2.0 is published.
+**Latest stable release: [WAWIctrl 1.3](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3).** WAWIctrl version 2.0 is being prepared on the `2.0` development branch: Android `versionName 2.0` / `versionCode 22`, Nintendo 3DS CIA metadata `2.0.0`, and Windows/Linux Desktop package and in-app version `2.0`. These are unreleased development builds; use the 1.3 downloads below until 2.0 is published.
 
 WAWIctrl sends controller state over a local Wi-Fi network using UDP port **4950**. The Nintendo 3DS is the controller/sender; Android or the desktop application is the receiver.
 
@@ -21,7 +21,7 @@ The permanent downloads are available in the [WAWIctrl 1.3 GitHub Release](https
 
 **Verification and signing:** the published Android APK was signed with the same certificate as v1.2, so it can update that installation without uninstalling it. Windows is not Authenticode-signed and Linux has no publisher signature; neither is required for ordinary direct distribution, although the operating systems may display trust warnings. The 3DS CIA/3DSX are homebrew packages, not Nintendo-authorized software. SHA-256 checksums detect accidental corruption but are not digital signatures.
 
-The standalone GitHub assets, combined ZIP and `SHA256SUMS.txt` use the same canonical executable filenames: `WAWIctrlDesktop` (Linux) and `WAWIctrlDesktop.exe` (Windows). Downloading and extracting the ZIP is still the simplest way to verify the complete package with `sha256sum --check SHA256SUMS.txt`.
+The published 1.3 assets retain their historical executable names `WAWIctrlDesktop` (Linux) and `WAWIctrlDesktop.exe` (Windows). Version 2.0 changes these to `wawictrlforlinux` and `wawictrlforwindows.exe`; the new names will be used for the 2.0 release assets.
 
 ## Features
 
@@ -154,7 +154,7 @@ cd .\WAWIctrl-source\desktop
 .\build.ps1
 ```
 
-Creates `dist\WAWIctrlDesktop.exe`. ViGEmBus is a runtime requirement for virtual gamepad output only, not for building or keyboard mode.
+Creates `dist\wawictrlforwindows.exe`. ViGEmBus is a runtime requirement for virtual gamepad output only, not for building or keyboard mode.
 
 ### Linux Desktop
 
@@ -173,7 +173,7 @@ sudo apt install -y python3 python3-venv python3-dev build-essential \
 bash build.sh
 ```
 
-Creates `dist/WAWIctrlDesktop`. PyInstaller output is not a universal static binary; it still depends on compatible system GLIBC/Qt/X11 libraries. Build on the oldest supported Ubuntu base to preserve compatibility.
+Creates `dist/wawictrlforlinux`. PyInstaller output is not a universal static binary; it still depends on compatible system GLIBC/Qt/X11 libraries. Build on the oldest supported Ubuntu base to preserve compatibility.
 
 ## CI and known limitations
 

@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.IBinder
 import android.os.RemoteException
@@ -23,9 +24,11 @@ import android.view.InputDevice
 import android.hardware.input.InputManager
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.SeekBar
+import android.widget.Spinner
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -34,11 +37,21 @@ import android.widget.Toast
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import rikka.shizuku.Shizuku
 
-class MainActivity : Activity(), ControllerPacketRouter.Listener {
+class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRouter.Listener {
     private var languageCode = "es"
+    private lateinit var motionEnabledSwitch: Switch
     private val touchpadMotionScaler = RelativeMotionScaler()
+    private val motionMouseScaler = RelativeMotionScaler()
+    private val motionControlEngine = MotionControlEngine()
+    private val motionKeyMapperTriggerTracker = KeyMapperTriggerTracker()
+    @Volatile private var latestMotionFrame = MotionControlFrame()
+    private val pendingMotionMouseLock = Any()
+    private var pendingMotionMouseX = 0
+    private var pendingMotionMouseY = 0
 
     private val englishText = mapOf(
         "WAWICTRL FOR ANDROID" to "WAWIctrl for Android",
@@ -54,6 +67,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "AJUSTAR CIRCLE PAD" to "TUNE CIRCLE PAD",
         "AJUSTAR JOYSTICKS" to "TUNE STICKS",
         "TUTORIAL" to "TUTORIAL",
+        "Controles por movimiento" to "Motion controls",
         "GUIAS" to "MORE GUIDES",
         "TUTORIALES ADICIONALES" to "ADDITIONAL GUIDES",
         "Modo Gamepad y Shizuku" to "Gamepad mode and Shizuku",
@@ -65,7 +79,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "El modo Gamepad registra un mando HID virtual. Inicia Shizuku, concede el permiso a WAWIctrl y conecta el mando virtual desde esta aplicación. Shizuku no convierte automáticamente la app en root: los privilegios dependen de cómo se inicie el servicio y de lo que permita tu ROM. Si /system/bin/hid no está disponible, el modo puede no funcionar en ese dispositivo." to "Gamepad mode registers a virtual HID controller. Start Shizuku, grant WAWIctrl permission and connect the virtual gamepad in this app. Shizuku does not automatically make the app root: privileges depend on how the service is started and what your ROM permits. If /system/bin/hid is unavailable, this mode may not work on that device.",
         "Shizuku Next es una alternativa mantenida con métodos de inicio y recuperación adicionales. Conserva la API compatible con Shizuku, pero usa una firma distinta: para instalarlo sobre Shizuku oficial tendrás que desinstalar primero la versión anterior. Comprueba siempre la información del proyecto antes de cambiar." to "Shizuku Next is an enhanced alternative with additional start and recovery methods. It keeps the Shizuku-compatible API but uses a different signing key: to install it over official Shizuku, you must uninstall the previous version first. Review the project information before switching.",
         "El modo Teclado no requiere Shizuku. Habilita WAWIctrl Keyboard en los ajustes de métodos de entrada y selecciónalo como teclado activo. Después entra en Mapear teclas y asigna una tecla a cada control; usa NONE para dejarlo sin asignación. Prueba primero con un campo de texto para confirmar que Android recibe las pulsaciones." to "Keyboard mode does not require Shizuku. Enable WAWIctrl Keyboard in Android input-method settings and select it as the active keyboard. Then open Map Keys and assign a key to each control; use NONE to leave a control unassigned. Test in a text field first to confirm Android receives the key events.",
-        "Cada macro de WAWIctrl puede activar una acción configurada en Key Mapper. En Key Mapper habilita «Allow other apps to trigger this key map» en la macro correspondiente. Copia su UUID en la configuración de WAWIctrl y prueba cada M1-M4 por separado." to "Each WAWIctrl macro can trigger an action configured in Key Mapper. In Key Mapper, enable “Allow other apps to trigger this key map” for the relevant macro. Copy its UUID into WAWIctrl settings and test M1-M4 separately.",
+        "Activa la integración con el interruptor general y configura un UUID por control o dirección de movimiento. En Key Mapper habilita «Allow other apps to trigger this key map» en cada macro que quieras lanzar. Para movimiento puedes asignar UUID a las direcciones ↑/↓/←/→." to "Enable the integration with the single global switch and configure one UUID per control or motion direction. In Key Mapper, enable “Allow other apps to trigger this key map” for each macro. Motion UUIDs can be assigned to ↑/↓/←/→.",
         "Los perfiles conservan asignaciones y ajustes para distintos juegos. Guarda el estado actual antes de cambiar de juego y carga el perfil correspondiente. La zona muerta elimina pequeños movimientos involuntarios; la sensibilidad modifica cuánto responde cada stick. Circle Pad y stick derecho se ajustan por separado." to "Profiles preserve mappings and tuning for different games. Save the current state before switching games and load the relevant profile. Dead zone removes small unintended movements; sensitivity changes how strongly each stick responds. Circle Pad and right stick are tuned independently.",
         "Las macros M1-M4 envían combinaciones de botones configuradas en la 3DS. Los gatillos analógicos envían presión gradual; los digitales solo envían pulsado/liberado. Un juego puede interpretar cada tipo de forma distinta, así que prueba el modo que espere ese juego." to "Macros M1-M4 send button combinations configured on the 3DS. Analog triggers send gradual pressure; digital triggers send only pressed/released. Games may interpret each mode differently, so choose the mode expected by the game.",
         "Ambos dispositivos deben estar en la misma red local y usar el mismo puerto UDP. Diagnóstico permite comprobar paquetes recibidos, pérdidas, secuencias, latencia estimada y estado HID/Shizuku. Si no llegan paquetes, revisa aislamiento del hotspot, firewall y la IP del receptor." to "Both devices must be on the same local network and use the same UDP port. Diagnostics lets you inspect received packets, losses, sequences, estimated latency and HID/Shizuku state. If packets do not arrive, check hotspot isolation, firewall and receiver IP.",
@@ -73,6 +87,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "No se pudo abrir el repositorio." to "Could not open the repository.",
         "Toca una guía para ver sus instrucciones." to "Choose a guide to view its instructions.",
         "Siguiente" to "Next",
+        "Anterior" to "Previous",
         "Finalizar" to "Finish",
         "Cerrar" to "Close",
         "CONEXIÓN" to "CONNECTION",
@@ -81,6 +96,117 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         "Gamepad requiere Shizuku activo y autorizado, además de que la ROM permita /system/bin/hid. Teclado requiere habilitar y seleccionar WAWIctrl Keyboard en los ajustes de métodos de entrada. Key Mapper es una integración opcional." to "Gamepad requires Shizuku to be running and authorized, plus a ROM that supports /system/bin/hid. Keyboard requires enabling and selecting WAWIctrl Keyboard in Android input-method settings. Key Mapper integration is optional.",
         "ENTRADAS" to "INPUTS",
         "ENTRADAS NEW 3DS" to "NEW 3DS INPUTS",
+        "SENSORES DE MOVIMIENTO · 3DMS" to "MOTION SENSORS · 3DMS",
+        "CONTROLES POR MOVIMIENTO" to "MOTION CONTROLS",
+        "Activa el movimiento y elige qué entrada virtual debe recibirlo." to "Enable motion and choose which virtual input should receive it.",
+        "CONFIGURACIÓN DE CONTROLES POR MOVIMIENTO" to "MOTION CONTROL CONFIGURATION",
+        "Activar controles por movimiento" to "Enable motion controls",
+        "Salida por joystick" to "Gamepad stick output",
+        "Salida por cruceta del mando" to "Gamepad D-pad output",
+        "Salida por ratón" to "Mouse output",
+        "Modo de movimiento" to "Motion mode",
+        "Giroscopio · velocidad angular" to "Gyroscope · angular rate",
+        "Inclinación · acelerómetro" to "Tilt · accelerometer",
+        "Giroscopio · relativo (velocidad angular)" to "Gyroscope · relative (angular rate)",
+        "Inclinación · gravedad (roll/pitch)" to "Gravity-referenced tilt (roll/pitch)",
+        "Eje horizontal de inclinación" to "Horizontal tilt axis",
+        "Eje vertical de inclinación" to "Vertical tilt axis",
+        "ROLL" to "ROLL",
+        "PITCH" to "PITCH",
+        "Joystick de destino" to "Target stick",
+        "JOYSTICK IZQUIERDO" to "LEFT STICK",
+        "JOYSTICK DERECHO" to "RIGHT STICK",
+        "Eje horizontal del giroscopio" to "Gyroscope horizontal axis",
+        "Eje vertical del giroscopio" to "Gyroscope vertical axis",
+        "Invertir eje horizontal" to "Invert horizontal axis",
+        "Invertir eje vertical" to "Invert vertical axis",
+        "Sensibilidad del movimiento" to "Motion sensitivity",
+        "Sensibilidad del ratón" to "Mouse sensitivity",
+        "Zona muerta del movimiento" to "Motion dead zone",
+        "Umbral de direcciones" to "Direction threshold",
+        "Calibrar giroscopio" to "Calibrate gyroscope",
+        "Centrar inclinación" to "Recenter tilt",
+        "Mantén la 3DS quieta mientras se recogen 64 muestras." to "Keep the 3DS still while 64 samples are collected.",
+        "Inclinación usa la gravedad para centrar la posición. No proporciona rumbo absoluto." to "Tilt uses gravity to reference position. It does not provide absolute heading.",
+        "Ratón usa movimiento relativo. Key Mapper puede lanzar la acción o macro configurada para cada dirección." to "Mouse uses relative movement. Key Mapper can trigger the action or macro configured for each direction.",
+        "Para integrar las direcciones, activa Key Mapper y asigna UUID a Movimiento ↑/↓/←/→." to "To integrate motion directions, enable Key Mapper and assign UUIDs to Motion Up/Down/Left/Right.",
+        "Mantén activado al menos un tipo de salida." to "Keep at least one output type enabled.",
+        "Las salidas de movimiento por joystick, cruceta o ratón requieren Shizuku y sus dispositivos virtuales correspondientes." to "Motion joystick, D-pad and mouse outputs require Shizuku and their corresponding virtual devices.",
+        "El movimiento puede alimentar varias salidas a la vez. Para evitar órdenes duplicadas, activa solo las que el juego necesite." to "Motion can feed several outputs at once. To avoid duplicate input, enable only the outputs needed by the game.",
+        "El ratón usa desplazamiento relativo. La inclinación toma la gravedad como referencia y no ofrece rumbo absoluto (yaw)." to "The mouse uses relative movement. Tilt uses gravity-referenced roll/pitch and cannot provide absolute heading (yaw).",
+        "El giroscopio produce control relativo por velocidad angular. La inclinación usa roll/pitch respecto a la gravedad; puede recentrarse, pero no mide rumbo/yaw absoluto." to "Gyroscope mode is relative angular-rate control. Tilt uses gravity-referenced roll/pitch; it can be recentered but cannot measure absolute heading/yaw.",
+        "Para cada dirección, configura en Key Mapper la acción o macro, activa «Allow other apps to trigger this key map», copia su UUID y pégalo en Configurar UUID de Key Mapper." to "For each direction, configure its Key Mapper action or macro, enable “Allow other apps to trigger this key map”, then paste its UUID into Configure Key Mapper UUIDs.",
+        "CONTROLES POR MOVIMIENTO" to "MOTION CONTROLS",
+        "CONFIGURAR" to "CONFIGURE",
+        "OCULTAR AJUSTES" to "HIDE SETTINGS",
+        "CALIBRACIÓN" to "CALIBRATION",
+        "SALIDAS" to "OUTPUTS",
+        "MODO Y DESTINO" to "MODE AND TARGET",
+        "EJES Y ORIENTACIÓN" to "AXES AND ORIENTATION",
+        "SENSIBILIDAD Y UMBRALES" to "SENSITIVITY AND THRESHOLDS",
+        "Realiza primero ambas calibraciones. Para el giroscopio mantén la 3DS inmóvil." to "Perform both calibration steps first. Keep the 3DS still while calibrating the gyroscope.",
+        "Selecciona qué entrada virtual responderá al movimiento." to "Choose which virtual input should respond to motion.",
+        "El giroscopio usa componentes X/Y/Z. La inclinación selecciona ROLL/PITCH respecto a la gravedad." to "Gyroscope uses X/Y/Z components. Tilt selects ROLL/PITCH relative to gravity.",
+        "Sensibilidad del puntero / toque" to "Pointer / touch sensitivity",
+        "ENTRADAS NEW 3DS: DESACTIVADO" to "NEW 3DS INPUTS: DISABLED",
+        "ENTRADAS NEW 3DS: ACTIVADO" to "NEW 3DS INPUTS: ENABLED",
+        "UUID DE MOVIMIENTO" to "MOTION UUIDs",
+        "UUID DE CONTROLES" to "CONTROL UUIDs",
+        "En modo Gamepad se muestran solo las cuatro direcciones que pueden activar Key Mapper." to "In Gamepad mode, only the four directions that can trigger Key Mapper are shown.",
+        "Asigna un UUID a cada control físico. Las entradas New 3DS aparecen solo cuando están activadas en la consola." to "Assign a UUID to each physical control. New 3DS entries appear only when enabled on the console.",
+        "Pega aquí el UUID de Key Mapper" to "Paste the Key Mapper UUID here",
+        "UUID inválido. Usa el identificador completo de Key Mapper." to "Invalid UUID. Use the full Key Mapper identifier.",
+        "UUID guardados." to "UUIDs saved.",
+        "GUARDAR" to "SAVE",
+        "CANCELAR" to "CANCEL",
+        "Configura la conversión de sensores a movimientos y entradas." to "Configure how sensor data becomes movement and input.",
+        "Toque táctil continuo (Accesibilidad)" to "Continuous touchscreen touch (Accessibility)",
+        "Mostrar punto de contacto" to "Show touch indicator",
+        "Accesibilidad activa: el toque táctil está disponible." to "Accessibility enabled: touchscreen output is available.",
+        "Accesibilidad no activada: habilita WAWIctrl Motion Touch para usar el toque continuo." to "Accessibility is off: enable WAWIctrl Motion Touch to use continuous touch.",
+        "ABRIR AJUSTES DE ACCESIBILIDAD" to "OPEN ACCESSIBILITY SETTINGS",
+        "No se pudieron abrir los ajustes de Accesibilidad." to "Could not open Accessibility settings.",
+        "El ratón mueve el puntero relativamente y no hace clic. El toque continuo mantiene un dedo virtual en la pantalla de Android mediante Accesibilidad. El punto es solo un indicador opcional." to "Mouse moves the pointer relatively and does not click. Continuous touch holds a virtual finger on the Android screen through Accessibility. The dot is only an optional indicator.",
+        "Activa WAWIctrl Motion Touch en Ajustes de Accesibilidad para usar el toque continuo." to "Enable WAWIctrl Motion Touch in Accessibility settings to use continuous touch.",
+        "CONFIGURAR UUID" to "CONFIGURE UUIDS",
+        "Integración con Key Mapper" to "Key Mapper integration",
+        "Calibración" to "Calibration",
+        "Realiza primero ambas calibraciones. Para el giroscopio mantén la 3DS inmóvil." to "Perform both calibrations first. Keep the 3DS still while calibrating the gyroscope.",
+        "Selecciona qué entrada virtual responderá al movimiento." to "Choose which virtual input responds to motion.",
+        "Calibrar giroscopio" to "Calibrate gyroscope",
+        "Centrar inclinación" to "Recenter tilt",
+        "Calibración iniciada: mantén la 3DS quieta hasta recibir el aviso de finalización." to "Calibration started: keep the 3DS still until the completion notice appears.",
+        "Calibración del giroscopio completada correctamente." to "Gyroscope calibration completed successfully.",
+        "Inclinación calibrada correctamente." to "Tilt calibrated successfully.",
+        "Activa CONTROLES POR MOVIMIENTO y abre CONFIGURAR. RAW son las lecturas enteras originales del sensor: no son grados ni coordenadas de pantalla. X, Y y Z identifican los tres ejes físicos del sensor. El giroscopio mide velocidad angular, es decir, cuánto y qué tan rápido gira cada eje; por eso responde al girar y necesita calibración para calcular y restar el sesgo que puede registrar incluso estando quieto. La calibración promedia 64 muestras con la 3DS inmóvil. El acelerómetro mide aceleración, incluida la gravedad. ROLL es la inclinación lateral alrededor del eje longitudinal; PITCH es la inclinación hacia delante o atrás; YAW es el rumbo o giro horizontal como una brújula. El acelerómetro por sí solo no puede determinar el YAW absoluto porque no sabe hacia dónde apunta el dispositivo en el plano horizontal. Centrar inclinación guarda el ROLL/PITCH actual como posición neutra. SALIDAS: joystick mueve un stick virtual; cruceta mantiene direcciones; ratón mueve el puntero con desplazamiento relativo, pero no hace clic ni simula un dedo. Para tocar y arrastrar sobre la pantalla de Android se usa la salida táctil continua, que requiere activar WAWIctrl Motion Touch en Ajustes de Accesibilidad. El punto visible es un indicador opcional y no forma parte del toque. SENSIBILIDAD amplifica la respuesta (25-400 %); ZONA MUERTA descarta ruido cerca del centro (0-50 %); UMBRAL define cuándo se activa una dirección (20-90 %). Los ejes seleccionan X/Y/Z del giroscopio o ROLL/PITCH de la inclinación; INVERTIR cambia el sentido. El C-Stick y ZL/ZR tienen asignaciones de teclado propias cuando la fuente New 3DS está activada en la consola." to "Enable MOTION CONTROLS and open CONFIGURE. RAW means the original integer sensor readings; they are not degrees or screen coordinates. X, Y and Z identify the sensor's three physical axes. The gyroscope measures angular velocity: how much and how fast each axis rotates. It responds while turning and needs calibration to estimate and subtract bias that may appear even while the device is still. Calibration averages 64 samples while the 3DS is still. The accelerometer measures acceleration, including gravity. ROLL is side-to-side tilt around the device's length; PITCH is forward/backward tilt; YAW is horizontal heading, like a compass. An accelerometer alone cannot determine absolute YAW because it cannot tell which direction the device faces on the horizontal plane. Recenter tilt stores the current ROLL/PITCH as neutral. OUTPUTS: joystick moves a virtual stick; D-pad holds directions; mouse moves the pointer relatively but does not click or simulate a finger. To touch and drag on Android, use continuous touch output, which requires enabling WAWIctrl Motion Touch in Accessibility settings. The visible dot is optional feedback and is not itself the touch. SENSITIVITY amplifies response (25–400%); DEAD ZONE filters noise near center (0–50%); THRESHOLD controls when a direction activates (20–90%). Axes select gyroscope X/Y/Z or tilt ROLL/PITCH; INVERT reverses direction. C-Stick and ZL/ZR have dedicated keyboard mappings when New 3DS inputs are enabled on the console.",
+        "Centrado pendiente: se completará al recibir la primera muestra válida." to "Recenter pending: it will complete when the first valid sample arrives.",
+        "Salida por joystick" to "Joystick output",
+        "Salida por cruceta del mando" to "Controller D-pad output",
+        "Salida por ratón" to "Mouse output",
+        "Modo de movimiento" to "Motion mode",
+        "Joystick de destino" to "Target joystick",
+        "Eje horizontal del giroscopio" to "Gyroscope horizontal axis",
+        "Eje vertical del giroscopio" to "Gyroscope vertical axis",
+        "Eje horizontal de inclinación" to "Tilt horizontal axis",
+        "Eje vertical de inclinación" to "Tilt vertical axis",
+        "Invertir eje horizontal" to "Invert horizontal axis",
+        "Invertir eje vertical" to "Invert vertical axis",
+        "Sensibilidad del movimiento" to "Motion sensitivity",
+        "Zona muerta del movimiento" to "Motion dead zone",
+        "Umbral de direcciones" to "Direction threshold",
+        "Sensibilidad del ratón" to "Mouse sensitivity",
+        "Ajustes de movimiento guardados." to "Motion settings saved.",
+        "Calibración del giroscopio iniciada. Mantén la 3DS quieta." to "Gyroscope calibration started. Keep the 3DS still.",
+        "Inclinación centrada en la posición actual." to "Tilt recentered at the current position.",
+        "Movimiento ↑" to "Motion Up",
+        "Movimiento ↓" to "Motion Down",
+        "Movimiento ←" to "Motion Left",
+        "Movimiento →" to "Motion Right",
+        "CANCELAR" to "CANCEL",
+        "CONTINUAR" to "CONTINUE",
+        "Conecta primero el mando virtual mediante Shizuku UserService." to "Connect the virtual gamepad using Shizuku UserService first.",
+        "Inicia el receptor y activa el acelerómetro y giroscopio en la 3DS antes de probar." to "Start the receiver and enable the 3DS accelerometer and gyroscope before testing.",
+        "CERRAR" to "CLOSE",
         "NEW 3DS: NO ACTIVADO" to "NEW 3DS: NOT ENABLED",
         "NEW 3DS: DATOS NO DISPONIBLES" to "NEW 3DS: DATA NOT AVAILABLE",
         "La sección Entradas muestra el Circle Pad, joystick derecho, botones, gatillos y estado táctil recibido. L2/R2 pueden ser analógicos (presión gradual) o digitales (pulsado/liberado). Las coordenadas táctiles son telemetría: Android no convierte esa pantalla táctil de 3DS en toques de pantalla." to "The Inputs section shows the Circle Pad, right stick, buttons, triggers and received touch state. L2/R2 can be analog (gradual pressure) or digital (pressed/released). Touch coordinates are telemetry: Android does not convert the 3DS touchscreen into Android screen taps.",
@@ -338,6 +464,17 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private val activeColor: Int get() = currentPalette.active
     private val accentColor: Int get() = currentPalette.accent
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val hidOutputThread = HandlerThread("WAWIctrl-HID-Output").apply { start() }
+    private val hidOutputHandler = Handler(hidOutputThread.looper)
+    @Volatile private var hidOutputGeneration = 0L
+    private val hidOutputGenerationLock = Any()
+    private data class PendingHidReport(
+        val report: ByteArray,
+        val deduplicate: Boolean,
+        val generation: Long
+    )
+    private val latestGamepadReport = AtomicReference<PendingHidReport?>(null)
+    private val gamepadDrainScheduled = AtomicBoolean(false)
 
     private lateinit var statusView: TextView
     private lateinit var addressView: TextView
@@ -368,6 +505,17 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private lateinit var rightStickView: CirclePadView
     private lateinit var rightStickAxisView: TextView
     private lateinit var new3dsCStickView: TextView
+    private lateinit var new3dsCStickPadView: CirclePadView
+    private lateinit var new3dsCStickAxisView: TextView
+    private lateinit var motionSensorDiagramView: MotionSensorDiagramView
+    private lateinit var motionSettingsPanel: LinearLayout
+    private lateinit var keyMapperConfigPanel: LinearLayout
+    private lateinit var motionConfigureButton: Button
+    private var lastKeyMapperNew3dsEnabled = false
+    private lateinit var motionStatusView: TextView
+    private lateinit var motionAccelView: TextView
+    private lateinit var motionGyroView: TextView
+    private lateinit var motionOutputView: TextView
     private lateinit var touchPanelView: TouchPanelView
 
     private val indicators = linkedMapOf<String, TextView>()
@@ -382,6 +530,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         lastMouseButtons = heldMouseButtons
         if (hidActive) sendHidReport(byteArrayOf(heldMouseButtons.toByte(), 0, 0), deduplicate = false)
     }
+    private val motionInputReleaseTask = Runnable { releaseMotionOutputsAfterTimeout() }
+    private var lastPersistedMotionSettings = MotionControlSettings()
+    private val motionSettingsPersistTask = Runnable { persistPendingMotionSettings() }
     @Volatile private var packetCount = 0L
     private var invalidCount = 0L
     private var staleCount = 0L
@@ -394,7 +545,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private var addressText = "Buscando dirección IPv4…"
     private var currentStatusText = "INICIANDO RECEPTOR…"
     private var currentStatusMuted = true
-    private var lastPacket: ControllerPacket? = null
+    @Volatile private var lastPacket: ControllerPacket? = null
     private var lastPacketSource = "Ningún paquete recibido"
 
     private enum class ControlMode { GAMEPAD, KEYBOARD }
@@ -434,6 +585,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         }
 
         override fun onInputDeviceRemoved(deviceId: Int) {
+            handleHidInputDeviceUpdate()
             if (hidDeviceId == deviceId && hidActive) {
                 hidDeviceId = null
                 stopHidController("ERROR HID: Android dejó de detectar el mando.")
@@ -448,7 +600,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     private val hidUserServiceArgs by lazy {
         Shizuku.UserServiceArgs(
             ComponentName(packageName, HidUserService::class.java.name)
-        ).daemon(false).tag("3ds-controller-hid").processNameSuffix("hid").debuggable(false).version(3)
+        ).daemon(false).tag("3ds-controller-hid").processNameSuffix("hid").debuggable(false).version(9)
     }
 
     private val hidServiceConnection = object : ServiceConnection {
@@ -566,6 +718,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                 intervalView.text = if (lastInterPacketIntervalMs > 0L) "${lastInterPacketIntervalMs} ms" else "—"
                 staleCountView.text = staleCount.toString()
             }
+            if (::motionStatusView.isInitialized) updateMotionInputMonitor(now)
             mainHandler.postDelayed(this, 500L)
         }
     }
@@ -578,6 +731,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             ControlMode.GAMEPAD
         }
         ControllerTuningStore.load(this)
+        lastPersistedMotionSettings = MotionControlSettingsStore.load(this)
         themeIndex = getPreferences(MODE_PRIVATE).getInt("theme_palette", 0).coerceIn(themePalettes.indices)
         languageCode = getPreferences(MODE_PRIVATE).getString("ui_language", "es")?.takeIf { it == "en" } ?: "es"
         udpPort = getPreferences(MODE_PRIVATE).getInt("udp_port", 4950).takeIf { it in 1024..65535 } ?: 4950
@@ -586,14 +740,22 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         buildScreen()
         mainHandler.postDelayed({
             if (!isFinishing && !isDestroyed) {
-                val completed = getPreferences(MODE_PRIVATE).getBoolean("tutorial_completed", false)
-                if (completed) showBatteryOptimizationWarningIfNeeded()
-                else showTutorialStep(0, firstRun = true)
+                val preferences = getPreferences(MODE_PRIVATE)
+                val completed = preferences.getBoolean("tutorial_completed", false)
+                if (completed) {
+                    showBatteryOptimizationWarningIfNeeded()
+                } else {
+                    // Mark first-run onboarding as shown before presenting it. Closing it
+                    // early must not cause the same automatic tutorial to reappear forever.
+                    preferences.edit().putBoolean("tutorial_completed", true).apply()
+                    showTutorialStep(0, firstRun = true)
+                }
             }
         }, 700L)
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
         refreshLocalAddresses()
         ControllerPacketRouter.register(this)
+        MotionPacketRouter.register(this)
         startReceiver()
         mainHandler.post(statusTicker)
         mainHandler.postDelayed({ attemptAutoStartLastMode() }, 1800L)
@@ -603,7 +765,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         super.onResume()
         if (::modeStatusView.isInitialized) updateControlModeUi()
 
-        if (autoStartWaitingForShizuku && controlMode == ControlMode.GAMEPAD) {
+        if (autoStartWaitingForShizuku && (controlMode == ControlMode.GAMEPAD || motionNeedsHid())) {
             mainHandler.postDelayed({
                 if (autoStartWaitingForShizuku && Shizuku.pingBinder()) {
                     autoStartWaitingForShizuku = false
@@ -623,13 +785,18 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(statusTicker)
+        flushPendingMotionSettings()
         ControllerPacketRouter.unregister(this)
+        MotionPacketRouter.unregister(this)
+        mainHandler.removeCallbacks(motionInputReleaseTask)
         listening = false
         // The foreground service owns the UDP socket and intentionally survives Activity
         // destruction. Only UI/HID resources belong to this Activity.
         releaseAllControls()
+        MotionTouchAccessibilityService.stopTouch()
         Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
         cleanupHidController()
+        hidOutputHandler.post { hidOutputThread.quitSafely() }
         super.onDestroy()
     }
 
@@ -900,6 +1067,70 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         }
         modeCard.addView(modeStatusView)
 
+        val motionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        motionEnabledSwitch = Switch(this).apply {
+            text = tr("CONTROLES POR MOVIMIENTO")
+            setTextColor(Color.WHITE)
+            isChecked = MotionControlSettingsStore.current.enabled
+            setOnCheckedChangeListener { _, enabled -> setMotionControlsEnabled(enabled) }
+        }
+        motionConfigureButton = Button(this).apply {
+            text = tr("CONFIGURAR")
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            maxLines = 2
+            isSingleLine = false
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showMotionControlsDialog() }
+        }
+        motionRow.addView(motionEnabledSwitch, LinearLayout.LayoutParams(0, -2, 1f))
+        motionRow.addView(motionConfigureButton, LinearLayout.LayoutParams(dp(136), dp(56)))
+        modeCard.addView(motionRow, verticalParams(top = 5))
+
+        motionSettingsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = tintBackground(cardColor, 14)
+            visibility = android.view.View.GONE
+        }
+        modeCard.addView(motionSettingsPanel, verticalParams(top = 6))
+
+        val keyMapperSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        keyMapperSection.addView(label("INTEGRACIÓN CON KEY MAPPER", 11f, mutedColor, true).apply {
+            setPadding(0, dp(7), 0, dp(2))
+        })
+        val keyMapperRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val keyMapperSwitch = Switch(this).apply {
+            text = tr("Integración con Key Mapper")
+            setTextColor(Color.WHITE)
+            isChecked = KeyMapperIntegrationStore.isEnabled(this@MainActivity)
+            setOnCheckedChangeListener { _, enabled -> KeyMapperIntegrationStore.setEnabled(this@MainActivity, enabled) }
+        }
+        val keyMapperConfigButton = Button(this).apply {
+            text = tr("CONFIGURAR UUID")
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            maxLines = 2
+            isSingleLine = false
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            setBackground(tintBackground(cardColor, 14))
+            setOnClickListener { showKeyMapperConfigurationDialog() }
+        }
+        keyMapperRow.addView(keyMapperSwitch, LinearLayout.LayoutParams(0, -2, 1f))
+        keyMapperRow.addView(keyMapperConfigButton, LinearLayout.LayoutParams(dp(144), dp(56)))
+        keyMapperSection.addView(keyMapperRow)
+        keyMapperConfigPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = tintBackground(cardColor, 14)
+            visibility = android.view.View.GONE
+        }
+        keyMapperSection.addView(keyMapperConfigPanel, verticalParams(top = 6))
+        modeCard.addView(keyMapperSection, verticalParams(top = 4))
+
         keyboardActionsView = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         configureKeyboardButton = Button(this).apply {
             text = "CONFIGURAR"
@@ -917,28 +1148,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         keyboardSetupRow.addView(configureKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
         keyboardSetupRow.addView(selectKeyboardButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
         keyboardActionsView.addView(keyboardSetupRow)
-        keyboardActionsView.addView(label("INTEGRACIÓN CON KEY MAPPER", 11f, mutedColor, true).apply {
-            setPadding(0, dp(7), 0, dp(2))
-        })
-        val keyMapperSwitch = Switch(this).apply {
-            text = tr("Integración con Key Mapper")
-            setTextColor(Color.WHITE)
-            isChecked = KeyMapperIntegrationStore.isEnabled(this@MainActivity)
-            setOnCheckedChangeListener { _, enabled ->
-                KeyMapperIntegrationStore.setEnabled(this@MainActivity, enabled)
-            }
-        }
-        keyboardActionsView.addView(keyMapperSwitch, verticalParams(top = 3))
-        keyboardActionsView.addView(label("Envía una señal a Key Mapper al presionar un control. Requiere habilitar «Allow other apps to trigger this key map» en cada macro.", 11f, mutedColor, false).apply {
-            setPadding(0, dp(2), 0, dp(5))
-        })
-        val keyMapperConfigButton = Button(this).apply {
-            text = tr("CONFIGURAR UUID DE KEY MAPPER")
-            setTextColor(Color.WHITE)
-            setBackground(tintBackground(cardColor, 14))
-            setOnClickListener { showKeyMapperConfigurationDialog() }
-        }
-        keyboardActionsView.addView(keyMapperConfigButton, verticalParams(top = 3))
         modeCard.addView(keyboardActionsView, verticalParams(top = 6))
 
         val controllerSettingsCard = card()
@@ -1051,7 +1260,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             setOnClickListener { toggleHidController() }
         }
         hidCard.addView(hidButton)
-        hidCard.addView(label("Necesita Shizuku activo y permiso concedido. Android lo reconocerá como un mando HID.", 11f, mutedColor, false).apply {
+        hidCard.addView(label("Necesita Shizuku activo y permiso concedido. Registra un mando y un ratón HID virtuales.", 11f, mutedColor, false).apply {
             setPadding(0, dp(7), 0, 0)
         })
         connectionPage.addView(hidCard, verticalParams(bottom = 12))
@@ -1131,14 +1340,58 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         inputCard.addView(sectionTitle("MACROS"))
         addIndicatorRow(inputCard, listOf("M1", "M2", "M3", "M4"), compact = true)
 
-        inputCard.addView(sectionTitle("ENTRADAS NEW 3DS"))
-        addIndicatorRow(inputCard, listOf("ZL", "ZR"), compact = true)
-        new3dsCStickView = label("NEW 3DS: NO ACTIVADO", 12f, mutedColor, true).apply {
-            gravity = android.view.Gravity.CENTER
-            typeface = Typeface.MONOSPACE
-            setPadding(0, dp(4), 0, dp(8))
-        }
+        new3dsCStickView = sectionTitle("ENTRADAS NEW 3DS: DESACTIVADO")
+        // The section title itself carries the live enabled/disabled state.
+        // Avoid rendering a second, redundant status line below the title.
         inputCard.addView(new3dsCStickView)
+        addIndicatorRow(inputCard, listOf("ZL", "ZR"), compact = true)
+        val cStickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val cStickColumn = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+        }
+        cStickColumn.addView(label("C-STICK", 11f, mutedColor, true).apply {
+            gravity = android.view.Gravity.CENTER
+        })
+        new3dsCStickPadView = CirclePadView(this).apply {
+            setThemeColors(cardColor, mutedColor, accentColor)
+        }
+        cStickColumn.addView(new3dsCStickPadView, LinearLayout.LayoutParams(dp(118), dp(118)))
+        cStickRow.addView(cStickColumn)
+        new3dsCStickAxisView = label("X: 0   Y: 0", 11f, mutedColor, true).apply {
+            typeface = Typeface.MONOSPACE
+            gravity = android.view.Gravity.CENTER
+        }
+        cStickRow.addView(new3dsCStickAxisView, LinearLayout.LayoutParams(0, -2, 1f))
+        inputCard.addView(cStickRow, verticalParams(bottom = 8))
+
+        inputCard.addView(sectionTitle("SENSORES DE MOVIMIENTO · 3DMS"))
+        motionStatusView = label("3DMS: ESPERANDO PAQUETES", 12f, mutedColor, true).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(3), 0, dp(4))
+        }
+        motionAccelView = label("ACC RAW · X: —  Y: —  Z: —", 11f, mutedColor, true).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        motionGyroView = label("GYRO RAW · X: —  Y: —  Z: —", 11f, mutedColor, true).apply {
+            typeface = Typeface.MONOSPACE
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        motionOutputView = label("RX: 0 pkt · 0 muestras · broadcast app: 0", 10f, mutedColor, false).apply {
+            setPadding(0, dp(3), 0, dp(8))
+        }
+        inputCard.addView(motionStatusView)
+        motionSensorDiagramView = MotionSensorDiagramView(this).apply {
+            setThemeColors(cardColor, mutedColor, accentColor, activeColor)
+        }
+        inputCard.addView(motionSensorDiagramView, LinearLayout.LayoutParams(-1, dp(174)))
+        inputCard.addView(motionAccelView)
+        inputCard.addView(motionGyroView)
+        inputCard.addView(motionOutputView)
 
         // Los dos sticks comparten una fila con columnas del mismo ancho y vistas de igual altura.
         val sticksRow = LinearLayout(this).apply {
@@ -1224,7 +1477,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         lastPacket?.let { showPacket(lastPacketSource, it) }
         setStatus(currentStatusText, currentStatusMuted)
         translateViewTree(content)
-        updateConnectionIndicator(android.os.SystemClock.elapsedRealtime())
+        val initialNow = android.os.SystemClock.elapsedRealtime()
+        updateConnectionIndicator(initialNow)
+        updateMotionInputMonitor(initialNow)
     }
 
     private fun showThemePicker() {
@@ -1441,11 +1696,128 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                 showPacket(source, packet)
             }
         }
+        lastPacket = packet
+        val motionSettings = MotionControlSettingsStore.current
         when (controlMode) {
-            ControlMode.GAMEPAD -> sendHidReport(HidReportEncoder.encode(packet))
-            ControlMode.KEYBOARD -> KeyboardInputBridge.dispatch(packet)
+            ControlMode.GAMEPAD -> {
+                val frame = latestMotionFrame
+                if (motionSettings.enabled && (motionSettings.gamepadEnabled || motionSettings.gamepadDpadEnabled)) {
+                    sendHidReport(
+                        HidReportEncoder.encodeWithMotion(
+                            packet,
+                            if (motionSettings.gamepadEnabled) frame.stickX else 0,
+                            if (motionSettings.gamepadEnabled) frame.stickY else 0,
+                            motionSettings.targetStick,
+                            motionDirections = if (motionSettings.gamepadDpadEnabled) frame.directions else emptySet()
+                        )
+                    )
+                } else {
+                    sendHidReport(HidReportEncoder.encode(packet))
+                }
+            }
+            ControlMode.KEYBOARD -> {
+                KeyboardInputBridge.dispatch(packet)
+                if (motionSettings.enabled &&
+                    (motionSettings.gamepadEnabled || motionSettings.gamepadDpadEnabled) && hidActive
+                ) {
+                    val frame = latestMotionFrame
+                    sendHidReport(
+                        HidReportEncoder.encodeMotionOnly(
+                            if (motionSettings.gamepadEnabled) frame.stickX else 0,
+                            if (motionSettings.gamepadEnabled) frame.stickY else 0,
+                            motionSettings.targetStick,
+                            motionDirections = if (motionSettings.gamepadDpadEnabled) frame.directions else emptySet()
+                        )
+                    )
+                }
+            }
         }
         sendTouchpadMouse(packet)
+    }
+
+    override fun onMotionPacket(packet: MotionPacket) {
+        if (!listening) return
+        val settings = MotionControlSettingsStore.current
+        val frame = motionControlEngine.process(packet, settings)
+        latestMotionFrame = frame
+        if (motionControlEngine.consumeGyroCalibrationCompleted()) {
+            mainHandler.post { Toast.makeText(this, tr("Calibración del giroscopio completada correctamente."), Toast.LENGTH_LONG).show() }
+        }
+        if (motionControlEngine.consumeTiltRecenterCompleted()) {
+            mainHandler.post { Toast.makeText(this, tr("Inclinación calibrada correctamente."), Toast.LENGTH_SHORT).show() }
+        }
+        if (!settings.enabled) {
+            mainHandler.removeCallbacks(motionInputReleaseTask)
+            motionKeyMapperTriggerTracker.newlyPressed(emptySet())
+            MotionTouchAccessibilityService.stopTouch()
+            synchronized(pendingMotionMouseLock) { pendingMotionMouseX = 0; pendingMotionMouseY = 0 }
+            motionMouseScaler.reset()
+            return
+        }
+        mainHandler.removeCallbacks(motionInputReleaseTask)
+        mainHandler.postDelayed(motionInputReleaseTask, 300L)
+        if (settings.touchEnabled && MotionTouchAccessibilityService.isAccessibilityEnabled(this)) {
+            MotionTouchAccessibilityService.updateFromMotion(
+                frame.mouseDx, frame.mouseDy, settings.mouseSensitivityPercent, settings.touchIndicatorEnabled
+            )
+        } else {
+            MotionTouchAccessibilityService.stopTouch()
+        }
+        if (settings.mouseEnabled && hidActive && (frame.mouseDx != 0 || frame.mouseDy != 0)) {
+            val scaled = motionMouseScaler.scale(frame.mouseDx, frame.mouseDy, settings.mouseSensitivityPercent)
+            accumulateMotionMouse(scaled.first, scaled.second)
+        }
+        val enabled = KeyMapperIntegrationStore.isEnabled(this)
+        val newlyPressed = if (enabled) motionKeyMapperTriggerTracker.newlyPressed(frame.directions)
+            else motionKeyMapperTriggerTracker.newlyPressed(emptySet())
+        if (enabled) newlyPressed.forEach { KeyMapperIntegrationStore.trigger(this, it) }
+        if (hidActive && (settings.gamepadEnabled || settings.gamepadDpadEnabled)) {
+            val physical = lastPacket
+            val report = if (controlMode == ControlMode.GAMEPAD && physical != null) {
+                HidReportEncoder.encodeWithMotion(
+                    physical, if (settings.gamepadEnabled) frame.stickX else 0,
+                    if (settings.gamepadEnabled) frame.stickY else 0, settings.targetStick,
+                    motionDirections = if (settings.gamepadDpadEnabled) frame.directions else emptySet()
+                )
+            } else {
+                HidReportEncoder.encodeMotionOnly(
+                    if (settings.gamepadEnabled) frame.stickX else 0,
+                    if (settings.gamepadEnabled) frame.stickY else 0, settings.targetStick,
+                    motionDirections = if (settings.gamepadDpadEnabled) frame.directions else emptySet()
+                )
+            }
+            sendHidReport(report)
+        }
+    }
+
+    private fun accumulateMotionMouse(dx: Int, dy: Int) {
+        if (dx == 0 && dy == 0) return
+        synchronized(pendingMotionMouseLock) {
+            pendingMotionMouseX = (pendingMotionMouseX + dx).coerceIn(-8192, 8192)
+            pendingMotionMouseY = (pendingMotionMouseY + dy).coerceIn(-8192, 8192)
+        }
+    }
+
+    private fun consumeMotionMouse(): Pair<Int, Int> = synchronized(pendingMotionMouseLock) {
+        val result = pendingMotionMouseX to pendingMotionMouseY
+        pendingMotionMouseX = 0
+        pendingMotionMouseY = 0
+        result
+    }
+
+    private fun releaseMotionOutputsAfterTimeout() {
+        if (!MotionControlSettingsStore.current.enabled) return
+        val settings = MotionControlSettingsStore.current
+        latestMotionFrame = MotionControlFrame()
+        motionKeyMapperTriggerTracker.newlyPressed(emptySet())
+        MotionTouchAccessibilityService.stopTouch()
+        if (hidActive && (settings.gamepadEnabled || settings.gamepadDpadEnabled)) {
+            val physical = lastPacket
+            sendHidReport(if (controlMode == ControlMode.GAMEPAD && physical != null) HidReportEncoder.encode(physical) else HidReportEncoder.neutral())
+        }
+        synchronized(pendingMotionMouseLock) { pendingMotionMouseX = 0; pendingMotionMouseY = 0 }
+        motionMouseScaler.reset()
+        motionControlEngine.clearOutputState()
     }
 
     override fun onInvalidPacket(source: String, length: Int) {
@@ -1488,6 +1860,13 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
     private fun showPacket(source: String, packet: ControllerPacket) {
         lastPacket = packet
+        val new3dsActive = packet.protocolVersion >= 4 && packet.new3dsInputsEnabled
+        if (lastKeyMapperNew3dsEnabled != new3dsActive) {
+            lastKeyMapperNew3dsEnabled = new3dsActive
+            if (::keyMapperConfigPanel.isInitialized && keyMapperConfigPanel.visibility == android.view.View.VISIBLE) {
+                renderKeyMapperConfigurationPanel()
+            }
+        }
         lastPacketSource = source
         updateConnectionIndicator(android.os.SystemClock.elapsedRealtime())
         packetCountView.text = packetCount.toString()
@@ -1512,17 +1891,19 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
         paint("L3", (packet.buttons and (1L shl 12)) != 0L)
         paint("R3", (packet.buttons and (1L shl 13)) != 0L)
-        paint("ZL", packet.protocolVersion >= 5 && packet.new3dsZlPressed)
-        paint("ZR", packet.protocolVersion >= 5 && packet.new3dsZrPressed)
-        new3dsCStickView.text = when {
-            !packet.new3dsInputsEnabled -> tr("NEW 3DS: NO ACTIVADO")
-            packet.protocolVersion >= 5 ->
-                "C-STICK · X: ${packet.new3dsCStickX}     Y: ${packet.new3dsCStickY}"
-            else -> tr("NEW 3DS: DATOS NO DISPONIBLES")
-        }
-        val cStickColor = if (packet.new3dsInputsEnabled) Color.WHITE else mutedColor
-        if (new3dsCStickView.currentTextColor != cStickColor) {
-            new3dsCStickView.setTextColor(cStickColor)
+        paint("ZL", new3dsActive && packet.protocolVersion >= 5 && packet.new3dsZlPressed)
+        paint("ZR", new3dsActive && packet.protocolVersion >= 5 && packet.new3dsZrPressed)
+        new3dsCStickView.text = tr(
+            if (new3dsActive) "ENTRADAS NEW 3DS: ACTIVADO"
+            else "ENTRADAS NEW 3DS: DESACTIVADO"
+        )
+        val cStickX = if (new3dsActive && packet.protocolVersion >= 5) packet.new3dsCStickX else 0
+        val cStickY = if (new3dsActive && packet.protocolVersion >= 5) packet.new3dsCStickY else 0
+        new3dsCStickPadView.setAxes(cStickX, cStickY)
+        new3dsCStickAxisView.text = if (new3dsActive && packet.protocolVersion >= 5) {
+            "X: $cStickX   Y: $cStickY"
+        } else {
+            "X: —   Y: —"
         }
 
         for (index in 0..3) {
@@ -1575,6 +1956,52 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         if (touchValueView.text.toString() != touchText) touchValueView.text = touchText
     }
 
+    private fun updateMotionInputMonitor(nowMs: Long) {
+        if (!::motionStatusView.isInitialized) return
+        val snapshot = ControllerDiagnostics.motionSnapshot(nowMs)
+        val english = languageCode == "en"
+        val age = snapshot.lastPacketAgeMs
+        val recent = age != null && age <= 1_800L
+
+        motionStatusView.text = when {
+            snapshot.packets == 0L -> if (english) {
+                "3DMS: WAITING FOR SENSOR DATA"
+            } else {
+                "3DMS: ESPERANDO DATOS DE SENSORES"
+            }
+            recent -> if (english) {
+                "3DMS RECEIVED · ${snapshot.packetsPerSecond} pkt/s · seq ${snapshot.sequence}"
+            } else {
+                "3DMS RECIBIDO · ${snapshot.packetsPerSecond} pkt/s · sec ${snapshot.sequence}"
+            }
+            else -> if (english) {
+                "3DMS STALE · last packet ${age} ms ago"
+            } else {
+                "3DMS SIN ACTUALIZAR · ultimo paquete hace ${age} ms"
+            }
+        }
+
+        motionSensorDiagramView.setSamples(snapshot.latestAccel, snapshot.latestGyro, english)
+        val accel = snapshot.latestAccel
+        motionAccelView.text = if (accel != null) {
+            "ACC RAW · X:${accel.x}  Y:${accel.y}  Z:${accel.z} · ${if (snapshot.accelCalibrated) "CAL OK" else "CAL..."}"
+        } else {
+            if (english) "ACC · NO SAMPLES" else "ACC · SIN MUESTRAS"
+        }
+        val gyro = snapshot.latestGyro
+        motionGyroView.text = if (gyro != null) {
+            "GYRO RAW · X:${gyro.x}  Y:${gyro.y}  Z:${gyro.z} · ${if (snapshot.gyroCalibrated) "CAL OK" else "CAL..."}"
+        } else {
+            if (english) "GYRO · NO SAMPLES" else "GYRO · SIN MUESTRAS"
+        }
+
+        motionOutputView.text = if (english) {
+            "RX ${snapshot.packets} packets / ${snapshot.samples} samples · ${snapshot.packetsPerSecond} pkt/s · seq ${snapshot.sequence ?: "—"} · app broadcasts ${snapshot.broadcastPackets} calls / ${snapshot.broadcastErrors} errors"
+        } else {
+            "RX ${snapshot.packets} paquetes / ${snapshot.samples} muestras · ${snapshot.packetsPerSecond} pkt/s · sec ${snapshot.sequence ?: "—"} · broadcasts app ${snapshot.broadcastPackets} llamadas / ${snapshot.broadcastErrors} errores"
+        }
+    }
+
     private fun sendTouchpadMouse(packet: ControllerPacket) {
         if (!hidActive) return
 
@@ -1588,8 +2015,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             packet.mouseDy,
             ControllerTuningStore.current.touchpadSensitivityPercent
         )
-        var dx = scaled.first
-        var dy = scaled.second
+        val motionDelta = consumeMotionMouse()
+        var dx = scaled.first + motionDelta.first
+        var dy = scaled.second + motionDelta.second
         val moved = dx != 0 || dy != 0
         if (moved) {
             // Motion reports carry the held-button mask so the OS keeps dragging.
@@ -1623,14 +2051,108 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             mainHandler.postDelayed(mouseReleaseTask, 45L)
         }
     }
-    @Synchronized
     private fun resetHidReportDeduplication() {
-        lastSentHidReport = null
-        lastSentMouseReport = null
+        synchronized(hidOutputGenerationLock) { hidOutputGeneration++ }
+        latestGamepadReport.set(null)
+        hidOutputHandler.post {
+            lastSentHidReport = null
+            lastSentMouseReport = null
+        }
+    }
+
+    /**
+     * Queue HID writes away from UDP/UI threads. Gamepad reports are state
+     * reports, so only the newest pending state is retained; mouse deltas stay FIFO.
+     */
+    private fun sendHidReport(report: ByteArray, deduplicate: Boolean = true) {
+        if (!hidActive) return
+        val generation = synchronized(hidOutputGenerationLock) { hidOutputGeneration }
+        val pending = PendingHidReport(report.copyOf(), deduplicate, generation)
+        when (report.size) {
+            HidDeviceProtocol.REPORT_SIZE -> enqueueLatestHidReport(
+                latestGamepadReport, gamepadDrainScheduled, pending
+            )
+            else -> hidOutputHandler.post { sendHidReportNow(pending) }
+        }
+    }
+
+    private fun enqueueLatestHidReport(
+        slot: AtomicReference<PendingHidReport?>,
+        scheduled: AtomicBoolean,
+        pending: PendingHidReport
+    ) {
+        slot.set(pending)
+        if (scheduled.compareAndSet(false, true)) {
+            hidOutputHandler.post { drainLatestHidReports(slot, scheduled) }
+        }
+    }
+
+    private fun drainLatestHidReports(
+        slot: AtomicReference<PendingHidReport?>,
+        scheduled: AtomicBoolean
+    ) {
+        while (true) {
+            val pending = slot.getAndSet(null)
+            if (pending != null) sendHidReportNow(pending)
+            scheduled.set(false)
+            if (slot.get() == null || !scheduled.compareAndSet(false, true)) return
+        }
+    }
+
+    private fun sendHidReportNow(pending: PendingHidReport) {
+        val report = pending.report
+        val currentGeneration = synchronized(hidOutputGenerationLock) { hidOutputGeneration }
+        if (pending.generation != currentGeneration || !hidActive) return
+        val cached = when (report.size) {
+            HidDeviceProtocol.REPORT_SIZE -> lastSentHidReport
+            HidDeviceProtocol.MOUSE_REPORT_SIZE -> lastSentMouseReport
+            else -> null
+        }
+        if (pending.deduplicate && cached?.contentEquals(report) == true) return
+
+        val remoteProcess = hidRemoteProcessController
+        val remote = hidService
+        if (remoteProcess == null && remote == null) return
+        val writeStartedAt = SystemClock.elapsedRealtime()
+        try {
+            if (remoteProcess != null) remoteProcess.sendReport(report)
+            else remote!!.sendReport(report)
+            rememberHidReport(report, pending.deduplicate)
+        } catch (error: Exception) {
+            clearHidReportCache(report.size)
+            runOnUiThread {
+                if (remoteProcess != null) {
+                    stopHidController("HID: se perdió el proceso remoto: ${error.message ?: error.javaClass.simpleName}")
+                } else if (error is RemoteException) {
+                    hidActive = false
+                    hidService = null
+                    if (Shizuku.pingBinder()) {
+                        startRemoteProcessFallback("Se perdió el binder del UserService mientras el mando estaba activo.")
+                    } else {
+                        if (::hidButton.isInitialized) hidButton.text = tr("CONECTAR MANDO VIRTUAL")
+                        setHidStatus("HID: se perdió la conexión con Shizuku", muted = true)
+                    }
+                } else {
+                    ControllerDiagnostics.recordEvent(
+                        "HID report failed: ${error.javaClass.simpleName}: ${error.message}"
+                    )
+                }
+            }
+        } finally {
+            recordSlowHidWrite(writeStartedAt)
+        }
+    }
+
+    private fun recordSlowHidWrite(startedAtMs: Long) {
+        val now = SystemClock.elapsedRealtime()
+        val duration = now - startedAtMs
+        if (duration >= 16L && now - lastSlowHidWriteEventAtMs >= 1_000L) {
+            lastSlowHidWriteEventAtMs = now
+            ControllerDiagnostics.recordEvent("Escritura HID lenta: ${duration} ms")
+        }
     }
 
     private fun toggleHidController() {
-        if (controlMode != ControlMode.GAMEPAD) return
         if (hidActive || hidStarting || hidBound) {
             stopHidController()
             return
@@ -1655,9 +2177,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                 setHidStatus("Solicitando permiso de Shizuku…", muted = true)
                 Shizuku.requestPermission(shizukuRequestCode)
             }
-        } catch (e: Exception) {
+        } catch (error: Exception) {
             hidStarting = false
-            setHidStatus("SHIZUKU: ${e.message ?: e.javaClass.simpleName}", muted = true)
+            setHidStatus("SHIZUKU: ${error.message ?: error.javaClass.simpleName}", muted = true)
         }
     }
 
@@ -1670,13 +2192,13 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             Shizuku.bindUserService(hidUserServiceArgs, hidServiceConnection)
             mainHandler.removeCallbacks(hidUserServiceBindTimeout)
             mainHandler.postDelayed(hidUserServiceBindTimeout, 7_000L)
-        } catch (e: Exception) {
+        } catch (error: Exception) {
             hidBound = false
             hidStarting = false
             hidWaitingForDevice = false
             unregisterHidInputListener()
             startRemoteProcessFallback(
-                "No se pudo enlazar UserService: ${e.message ?: e.javaClass.simpleName}"
+                "No se pudo enlazar UserService: ${error.message ?: error.javaClass.simpleName}"
             )
         }
     }
@@ -1696,8 +2218,8 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                 return
             }
             registerHidInputListener()
-        } catch (e: Exception) {
-            stopHidController("ERROR HID: no se pudo preparar el proceso remoto: ${e.message}")
+        } catch (error: Exception) {
+            stopHidController("ERROR HID: no se pudo preparar el proceso remoto: ${error.message}")
             return
         }
 
@@ -1726,79 +2248,18 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                         }
                     }
                 }
-            } catch (e: Exception) {
+            } catch (error: Exception) {
                 controller.stopDevice()
                 runOnUiThread {
                     if (hidRemoteProcessController === controller) {
                         hidRemoteProcessController = null
                         stopHidController(
-                            "ERROR HID: fallaron UserService y el proceso remoto ($reason): ${e.message ?: e.javaClass.simpleName}"
+                            "ERROR HID: fallaron UserService y el proceso remoto ($reason): ${error.message ?: error.javaClass.simpleName}"
                         )
                     }
                 }
             }
         }, "3DS-HID-RemoteProcess").start()
-    }
-
-    private fun recordSlowHidWrite(startedAtMs: Long) {
-        val now = SystemClock.elapsedRealtime()
-        val duration = now - startedAtMs
-        if (duration >= 16L && now - lastSlowHidWriteEventAtMs >= 1_000L) {
-            lastSlowHidWriteEventAtMs = now
-            ControllerDiagnostics.recordEvent("Escritura HID lenta: ${duration} ms")
-        }
-    }
-
-    @Synchronized
-    private fun sendHidReport(report: ByteArray, deduplicate: Boolean = true) {
-        if (!hidActive) return
-        val cached = when (report.size) {
-            HidDeviceProtocol.REPORT_SIZE -> lastSentHidReport
-            HidDeviceProtocol.MOUSE_REPORT_SIZE -> lastSentMouseReport
-            else -> null
-        }
-        if (deduplicate && cached?.contentEquals(report) == true) return
-
-        val remoteProcess = hidRemoteProcessController
-        if (remoteProcess != null) {
-            val writeStartedAt = SystemClock.elapsedRealtime()
-            try {
-                remoteProcess.sendReport(report)
-                rememberHidReport(report, deduplicate)
-            } catch (e: Exception) {
-                clearHidReportCache(report.size)
-                runOnUiThread {
-                    stopHidController("HID: se perdió el proceso remoto: ${e.message ?: e.javaClass.simpleName}")
-                }
-            } finally {
-                recordSlowHidWrite(writeStartedAt)
-            }
-            return
-        }
-
-        val remote = hidService ?: return
-        val writeStartedAt = SystemClock.elapsedRealtime()
-        try {
-            remote.sendReport(report)
-            rememberHidReport(report, deduplicate)
-        } catch (_: RemoteException) {
-            clearHidReportCache(report.size)
-            hidActive = false
-            runOnUiThread {
-                hidService = null
-                if (Shizuku.pingBinder()) {
-                    startRemoteProcessFallback("Se perdió el binder del UserService mientras el mando estaba activo.")
-                } else {
-                    if (::hidButton.isInitialized) hidButton.text = tr("CONECTAR MANDO VIRTUAL")
-                    setHidStatus("HID: se perdió la conexión con Shizuku", muted = true)
-                }
-            }
-        } catch (_: Exception) {
-            clearHidReportCache(report.size)
-            // The connection/status callback reports the failure; avoid interrupting UDP reception.
-        } finally {
-            recordSlowHidWrite(writeStartedAt)
-        }
     }
 
     private fun rememberHidReport(report: ByteArray, deduplicate: Boolean) {
@@ -1838,8 +2299,10 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
 
         Thread({
             try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
+            try { remote?.sendReport(byteArrayOf(0, 0, 0)) } catch (_: Exception) {}
             try { remote?.stopDevice() } catch (_: Exception) {}
             try { remoteProcess?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
+            try { remoteProcess?.sendReport(byteArrayOf(0, 0, 0)) } catch (_: Exception) {}
             try { remoteProcess?.stopDevice() } catch (_: Exception) {}
             try {
                 if (Shizuku.pingBinder() && hadUserServiceBinding) {
@@ -1869,22 +2332,26 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         val hadUserServiceBinding = hidBound
         hidBound = false
 
-        try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-        try { remote?.stopDevice() } catch (_: Exception) {}
-        try { remoteProcess?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-        try { remoteProcess?.stopDevice() } catch (_: Exception) {}
-        try {
-            if (Shizuku.pingBinder() && hadUserServiceBinding) {
-                Shizuku.unbindUserService(hidUserServiceArgs, hidServiceConnection, true)
-            }
-        } catch (_: Exception) {
-        }
+        Thread({
+            try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
+            try { remote?.sendReport(byteArrayOf(0, 0, 0)) } catch (_: Exception) {}
+            try { remote?.stopDevice() } catch (_: Exception) {}
+            try { remoteProcess?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
+            try { remoteProcess?.sendReport(byteArrayOf(0, 0, 0)) } catch (_: Exception) {}
+            try { remoteProcess?.stopDevice() } catch (_: Exception) {}
+            try {
+                if (Shizuku.pingBinder() && hadUserServiceBinding) {
+                    Shizuku.unbindUserService(hidUserServiceArgs, hidServiceConnection, true)
+                }
+            } catch (_: Exception) {}
+        }, "WAWIctrl-HID-Cleanup").start()
     }
 
     private fun registerHidInputListener() {
         if (hidInputListenerRegistered) return
         inputManager.registerInputDeviceListener(hidInputDeviceListener, mainHandler)
         hidInputListenerRegistered = true
+        handleHidInputDeviceUpdate()
     }
 
     private fun unregisterHidInputListener() {
@@ -1899,13 +2366,16 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     }
 
     private fun handleHidInputDeviceUpdate() {
-        if (!hidWaitingForDevice || hidActive) return
-        val device = inputManager.inputDeviceIds
+        val devices = inputManager.inputDeviceIds
             .asSequence()
             .mapNotNull { InputDevice.getDevice(it) }
-            .firstOrNull { it.name == virtualGamepadName }
-            ?: return
-
+            .toList()
+        if (hidActive) {
+            updateVirtualHidStatus()
+            return
+        }
+        if (!hidWaitingForDevice) return
+        val device = devices.firstOrNull { it.name == virtualGamepadName } ?: return
         hidDeviceId = device.id
         ControllerDiagnostics.setHidRecognized(true)
         hidWaitingForDevice = false
@@ -1914,7 +2384,23 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         hidActive = true
         mainHandler.removeCallbacks(hidRegistrationTimeout)
         if (::hidButton.isInitialized) hidButton.text = tr("DETENER MANDO VIRTUAL")
-        setHidStatus("ANDROID DETECTA EL MANDO · ${device.name} (ID ${device.id})", muted = false)
+        updateVirtualHidStatus()
+    }
+
+    private fun updateVirtualHidStatus() {
+        val devices = inputManager.inputDeviceIds
+            .asSequence()
+            .mapNotNull { InputDevice.getDevice(it) }
+            .map { it.name }
+            .toSet()
+        val gamepad = virtualGamepadName in devices
+        val mouse = "WAWIctrl Mouse" in devices
+        val summary = if (languageCode == "en") {
+            "HID · GAMEPAD " + (if (gamepad) "OK" else "NO") + " · MOUSE " + (if (mouse) "OK" else "NO")
+        } else {
+            "HID · MANDO " + (if (gamepad) "OK" else "NO") + " · RATÓN " + (if (mouse) "OK" else "NO")
+        }
+        setHidStatus(summary, muted = !gamepad || !mouse)
     }
 
     private fun setHidStatus(message: String, muted: Boolean) {
@@ -1933,8 +2419,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             return
         }
         KeyboardInputBridge.releaseAll()
-        if (mode == ControlMode.KEYBOARD && (hidActive || hidStarting || hidBound)) {
-            stopHidController()
+        if (mode == ControlMode.KEYBOARD && hidActive) {
+            // Keep virtual devices alive because motion may still target the gamepad or mouse.
+            sendHidReport(HidReportEncoder.neutral())
         }
         controlMode = mode
         getPreferences(MODE_PRIVATE).edit().putString("control_mode", mode.name).apply()
@@ -1942,13 +2429,18 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         if (listening) updateControllerStatusService()
     }
 
+    private fun motionNeedsHid(): Boolean {
+        val settings = MotionControlSettingsStore.current
+        return settings.enabled && (settings.gamepadEnabled || settings.gamepadDpadEnabled || settings.mouseEnabled)
+    }
+
     private fun updateControlModeUi() {
         if (!::modeStatusView.isInitialized) return
         val isGamepad = controlMode == ControlMode.GAMEPAD
         gamepadModeButton.setBackground(tintBackground(if (isGamepad) accentColor else cardColor, 14))
         keyboardModeButton.setBackground(tintBackground(if (!isGamepad) accentColor else cardColor, 14))
-        hidButton.isEnabled = isGamepad
-        hidButton.alpha = if (isGamepad) 1f else 0.45f
+        hidButton.isEnabled = true
+        hidButton.alpha = 1f
         modeStatusView.text = tr(if (isGamepad) {
             "Mando HID real para Android. Requiere Shizuku activo y conectar el mando virtual."
         } else {
@@ -1958,10 +2450,13 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                 !info.second -> "Método habilitado. Pulsa SELECCIONAR y elige «WAWIctrl Keyboard»."
                 else -> "Teclado 3DS seleccionado. La app destino debe aceptar eventos de un método de entrada."
             }
-            "$setup\nLas teclas se pueden personalizar con MAPEAR TECLAS. Cruceta y Circle Pad comparten asignación. Usa PERFILES en AJUSTES para guardar configuraciones."
+            "$setup\nLas teclas se pueden personalizar con MAPEAR TECLAS. Cruceta y Circle Pad comparten asignación. Usa PERFILES en AJUSTES para guardar configuraciones. Las salidas de movimiento por joystick, cruceta o ratón requieren conectar el mando y/o ratón virtual."
         })
         modeStatusView.setTextColor(if (isGamepad) mutedColor else activeColor)
         keyboardActionsView.visibility = if (isGamepad) android.view.View.GONE else android.view.View.VISIBLE
+        if (::keyMapperConfigPanel.isInitialized && keyMapperConfigPanel.visibility == android.view.View.VISIBLE) {
+            renderKeyMapperConfigurationPanel()
+        }
         if (isGamepad) {
             configureKeyboardButton.isEnabled = false
             selectKeyboardButton.isEnabled = false
@@ -1980,65 +2475,105 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     }
 
     private fun showKeyMapperConfigurationDialog() {
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+        if (keyMapperConfigPanel.visibility == android.view.View.VISIBLE) {
+            keyMapperConfigPanel.visibility = android.view.View.GONE
+            return
+        }
+        renderKeyMapperConfigurationPanel()
+    }
+
+    private fun renderKeyMapperConfigurationPanel() {
+        keyMapperConfigPanel.removeAllViews()
+        val isGamepad = controlMode == ControlMode.GAMEPAD
+        val new3dsActive = lastPacket?.let {
+            it.protocolVersion >= 5 && it.new3dsInputsEnabled
+        } == true
+        keyMapperConfigPanel.addView(
+            label(
+                tr(if (isGamepad) "UUID DE MOVIMIENTO" else "UUID DE CONTROLES"),
+                11f, activeColor, true
+            ), verticalParams(bottom = 3)
+        )
+        keyMapperConfigPanel.addView(label(
+            tr(if (isGamepad) {
+                "En modo Gamepad se muestran solo las cuatro direcciones que pueden activar Key Mapper."
+            } else {
+                "Asigna un UUID a cada control físico. Las entradas New 3DS aparecen solo cuando están activadas en la consola."
+            }), 10f, mutedColor, false
+        ).apply { setPadding(0, 0, 0, dp(7)) })
+
+        val entries = if (isGamepad) {
+            KeyMapperIntegrationStore.motionEntries
+        } else {
+            (KeyboardMappingStore.entries.filterNot { it.id.startsWith("MOTION_") } +
+                KeyMapperIntegrationStore.motionEntries).filterNot { entry ->
+                entry.id in setOf("ZL", "ZR", "CSTICK_UP", "CSTICK_DOWN", "CSTICK_LEFT", "CSTICK_RIGHT") &&
+                    !new3dsActive
+            }
         }
         val editors = linkedMapOf<String, EditText>()
-        KeyboardMappingStore.entries.forEach { entry ->
-            list.addView(label(tr(entry.label), 12f, Color.WHITE, true).apply {
-                setPadding(0, dp(7), 0, dp(3))
-            })
+        entries.forEach { entry ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(9), dp(6), dp(9), dp(6))
+                background = tintBackground(bgColor, 10)
+            }
+            row.addView(label(tr(entry.label), 11f, Color.WHITE, true))
             val editor = EditText(this).apply {
                 setSingleLine(true)
                 inputType = InputType.TYPE_CLASS_TEXT
-                hint = tr("Identificador UUID de la macro")
+                textSize = 12f
+                setTextColor(Color.WHITE)
+                setHintTextColor(mutedColor)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = tintBackground(cardColor, 8)
+                hint = tr("Pega aquí el UUID de Key Mapper")
                 setText(KeyMapperIntegrationStore.getUuid(this@MainActivity, entry.id))
             }
             editors[entry.id] = editor
             editor.addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     KeyMapperIntegrationStore.saveUuidDraft(
-                        this@MainActivity,
-                        entry.id,
-                        s?.toString().orEmpty()
+                        this@MainActivity, entry.id, s?.toString().orEmpty()
                     )
                 }
-
                 override fun afterTextChanged(s: android.text.Editable?) = Unit
             })
-            list.addView(editor, verticalParams(bottom = 3))
+            row.addView(editor, verticalParams(top = 3))
+            keyMapperConfigPanel.addView(row, verticalParams(bottom = 5))
         }
-        val scroll = ScrollView(this).apply {
-            addView(list)
-            layoutParams = LinearLayout.LayoutParams(-1, dp(420))
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val cancel = Button(this).apply {
+            text = tr("CANCELAR")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 12))
+            setOnClickListener { keyMapperConfigPanel.visibility = android.view.View.GONE }
         }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(tr("CONFIGURAR UUID DE KEY MAPPER"))
-            .setMessage(tr("Pega el UUID de cada Key Map. Deja vacío un control para no asignarle una macro. Los cambios se guardan automáticamente al escribir."))
-            .setView(scroll)
-            .setNegativeButton(tr("Cancelar"), null)
-            .setPositiveButton(tr("Guardar"), null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+        val save = Button(this).apply {
+            text = tr("GUARDAR")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(accentColor, 12))
+            setOnClickListener {
                 for ((_, editor) in editors) {
                     val value = editor.text.toString().trim()
                     if (value.isNotEmpty() && !KeyMapperIntegrationStore.isValidUuid(value)) {
                         editor.error = tr("UUID inválido. Usa el identificador completo de Key Mapper.")
+                        editor.requestFocus()
                         return@setOnClickListener
                     }
                 }
                 editors.forEach { (id, editor) ->
-                    KeyMapperIntegrationStore.setUuid(this, id, editor.text.toString().trim())
+                    KeyMapperIntegrationStore.setUuid(this@MainActivity, id, editor.text.toString().trim())
                 }
-                Toast.makeText(this, tr("UUID guardados."), Toast.LENGTH_SHORT).show()
-                dialog.dismiss()
+                Toast.makeText(this@MainActivity, tr("UUID guardados."), Toast.LENGTH_SHORT).show()
+                keyMapperConfigPanel.visibility = android.view.View.GONE
             }
         }
-        dialog.show()
+        actions.addView(cancel, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(4) })
+        actions.addView(save, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(4) })
+        keyMapperConfigPanel.addView(actions, verticalParams(top = 5))
+        keyMapperConfigPanel.visibility = android.view.View.VISIBLE
     }
 
     private fun showKeyboardMappingDialog() {
@@ -2054,7 +2589,10 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             .setNeutralButton(tr("Restaurar"), null)
             .create()
 
-        KeyboardMappingStore.entries.forEach { entry ->
+        val new3dsActive = lastPacket?.let { it.protocolVersion >= 5 && it.new3dsInputsEnabled } == true
+        KeyboardMappingStore.entries.filterNot { entry ->
+            entry.id in setOf("ZL", "ZR", "CSTICK_UP", "CSTICK_DOWN", "CSTICK_LEFT", "CSTICK_RIGHT") && !new3dsActive
+        }.forEach { entry ->
             val current = KeyboardMappingStore.get(this, entry.id)
             val row = Button(this).apply {
                 text = "${tr(entry.label)}  →  ${KeyboardMappingStore.keyName(current)}"
@@ -2142,6 +2680,281 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             }
         }
         dialog.show()
+    }
+
+    private fun setMotionControlsEnabled(enabled: Boolean) {
+        val old = MotionControlSettingsStore.current
+        if (old.enabled == enabled) return
+        lastPersistedMotionSettings = MotionControlSettingsStore.save(this, old.copy(
+            enabled = enabled
+        ))
+        if (!enabled) {
+            mainHandler.removeCallbacks(motionInputReleaseTask)
+            MotionTouchAccessibilityService.stopTouch()
+            latestMotionFrame = MotionControlFrame()
+            motionControlEngine.clearOutputState()
+            motionKeyMapperTriggerTracker.newlyPressed(emptySet())
+            synchronized(pendingMotionMouseLock) { pendingMotionMouseX = 0; pendingMotionMouseY = 0 }
+            motionMouseScaler.reset()
+            if (hidActive) sendHidReport(if (controlMode == ControlMode.GAMEPAD && lastPacket != null) HidReportEncoder.encode(lastPacket!!) else HidReportEncoder.neutral())
+        } else if (motionNeedsHid() && !hidActive && !hidStarting && !hidBound) toggleHidController()
+        Toast.makeText(this, tr(if (enabled) "Controles por movimiento activados." else "Controles por movimiento desactivados."), Toast.LENGTH_SHORT).show()
+    }
+
+    private fun previewMotionSettings(
+        settings: MotionControlSettings,
+        previous: MotionControlSettings = MotionControlSettingsStore.current
+    ) {
+        val preview = MotionControlSettingsStore.preview(settings)
+        if (
+            previous.outputMode != preview.outputMode ||
+            previous.tiltXAxis != preview.tiltXAxis ||
+            previous.tiltYAxis != preview.tiltYAxis ||
+            previous.invertX != preview.invertX ||
+            previous.invertY != preview.invertY
+        ) motionControlEngine.resetTiltReference()
+
+        if (previous.mouseEnabled && !preview.mouseEnabled) {
+            synchronized(pendingMotionMouseLock) {
+                pendingMotionMouseX = 0
+                pendingMotionMouseY = 0
+            }
+            motionMouseScaler.reset()
+        }
+        if (
+            (previous.gamepadEnabled || previous.gamepadDpadEnabled) &&
+            !preview.gamepadEnabled && !preview.gamepadDpadEnabled && hidActive
+        ) {
+            val physical = lastPacket
+            sendHidReport(
+                if (controlMode == ControlMode.GAMEPAD && physical != null) {
+                    HidReportEncoder.encode(physical)
+                } else {
+                    HidReportEncoder.neutral()
+                }
+            )
+        }
+        if (!preview.touchEnabled) {
+            MotionTouchAccessibilityService.stopTouch()
+        } else if (!previous.touchEnabled && !MotionTouchAccessibilityService.isAccessibilityEnabled(this)) {
+            Toast.makeText(
+                this,
+                tr("Activa WAWIctrl Motion Touch en Ajustes de Accesibilidad para usar el toque continuo."),
+                Toast.LENGTH_LONG
+            ).show()
+        }
+
+        mainHandler.removeCallbacks(motionSettingsPersistTask)
+        mainHandler.postDelayed(motionSettingsPersistTask, 450L)
+        if (motionNeedsHid() && !hidActive && !hidStarting && !hidBound) {
+            toggleHidController()
+        }
+    }
+
+    private fun persistPendingMotionSettings() {
+        mainHandler.removeCallbacks(motionSettingsPersistTask)
+        val current = MotionControlSettingsStore.current
+        lastPersistedMotionSettings = MotionControlSettingsStore.save(this, current)
+    }
+
+    private fun flushPendingMotionSettings() {
+        mainHandler.removeCallbacks(motionSettingsPersistTask)
+        if (MotionControlSettingsStore.current != lastPersistedMotionSettings) {
+            persistPendingMotionSettings()
+        }
+    }
+
+    private fun showMotionControlsDialog() {
+        if (motionSettingsPanel.visibility == android.view.View.VISIBLE) {
+            motionSettingsPanel.visibility = android.view.View.GONE
+            motionConfigureButton.text = tr("CONFIGURAR")
+            return
+        }
+        buildMotionControlsPanel()
+        motionSettingsPanel.visibility = android.view.View.VISIBLE
+        motionConfigureButton.text = tr("OCULTAR AJUSTES")
+    }
+
+    private fun buildMotionControlsPanel() {
+        motionSettingsPanel.removeAllViews()
+        val current = MotionControlSettingsStore.current
+        var onSettingsChanged: (() -> Unit)? = null
+        fun section(title: String, description: String? = null) {
+            motionSettingsPanel.addView(label(tr(title), 11f, activeColor, true), verticalParams(top = 9, bottom = 2))
+            if (description != null) motionSettingsPanel.addView(
+                label(tr(description), 10f, mutedColor, false), verticalParams(bottom = 3)
+            )
+        }
+        fun toggle(title: String, checked: Boolean): Switch {
+            val value = Switch(this).apply {
+                text = tr(title)
+                setTextColor(Color.WHITE)
+                isChecked = checked
+                setOnCheckedChangeListener { _, _ -> onSettingsChanged?.invoke() }
+            }
+            motionSettingsPanel.addView(value, verticalParams(top = 3, bottom = 2))
+            return value
+        }
+        fun combo(title: String, options: List<String>, selected: Int): Spinner {
+            motionSettingsPanel.addView(label(tr(title), 12f, Color.WHITE, true), verticalParams(top = 7, bottom = 2))
+            val spinner = Spinner(this)
+            spinner.adapter = ArrayAdapter(
+                this, android.R.layout.simple_spinner_item, options.map { tr(it) }
+            ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+            spinner.setSelection(selected.coerceIn(options.indices))
+            spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                    onSettingsChanged?.invoke()
+                }
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            }
+            motionSettingsPanel.addView(spinner, verticalParams(bottom = 2))
+            return spinner
+        }
+        fun slider(title: String, min: Int, max: Int, value: Int): SeekBar {
+            val valueLabel = label("${tr(title)}: $value%", 12f, Color.WHITE, true)
+            motionSettingsPanel.addView(valueLabel, verticalParams(top = 6, bottom = 1))
+            val bar = SeekBar(this).apply { this.max = max - min; progress = value.coerceIn(min, max) - min }
+            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    valueLabel.text = "${tr(title)}: ${progress + min}%"
+                    if (fromUser) onSettingsChanged?.invoke()
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+            motionSettingsPanel.addView(bar, verticalParams(bottom = 3))
+            return bar
+        }
+
+        motionSettingsPanel.addView(label(
+            tr("Configura la conversión de sensores a movimientos y entradas."),
+            10f, mutedColor, false
+        ), verticalParams(bottom = 3))
+        section("CALIBRACIÓN", "Realiza primero ambas calibraciones. Para el giroscopio mantén la 3DS inmóvil.")
+        val calibrationRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val gyroButton = Button(this).apply {
+            text = tr("Calibrar giroscopio")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 12))
+            maxLines = 2
+            isSingleLine = false
+            gravity = android.view.Gravity.CENTER
+            setTextSize(13f)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setOnClickListener {
+                motionControlEngine.beginGyroCalibration(64)
+                Toast.makeText(this@MainActivity, tr("Calibración del giroscopio iniciada. Mantén la 3DS quieta."), Toast.LENGTH_LONG).show()
+            }
+        }
+        val tiltButton = Button(this).apply {
+            text = tr("Centrar inclinación")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 12))
+            maxLines = 2
+            isSingleLine = false
+            gravity = android.view.Gravity.CENTER
+            setTextSize(13f)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setOnClickListener {
+                val immediate = motionControlEngine.recenterTilt()
+                Toast.makeText(
+                    this@MainActivity,
+                    tr(if (immediate) "Inclinación centrada en la posición actual." else "Centrado pendiente: se completará al recibir la primera muestra válida."),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+        calibrationRow.addView(gyroButton, LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginEnd = dp(4) })
+        calibrationRow.addView(tiltButton, LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginStart = dp(4) })
+        motionSettingsPanel.addView(calibrationRow, verticalParams(top = 3))
+
+        section("SALIDAS", "Selecciona qué entrada virtual responderá al movimiento.")
+        val joystick = toggle("Salida por joystick", current.gamepadEnabled)
+        val dpad = toggle("Salida por cruceta del mando", current.gamepadDpadEnabled)
+        val mouse = toggle("Salida por ratón", current.mouseEnabled)
+        val touch = toggle("Toque táctil continuo (Accesibilidad)", current.touchEnabled)
+        val touchIndicator = toggle("Mostrar punto de contacto", current.touchIndicatorEnabled)
+        val accessibilityEnabled = MotionTouchAccessibilityService.isAccessibilityEnabled(this)
+        val accessibilityStatus = label(
+            tr(if (accessibilityEnabled) "Accesibilidad activa: el toque táctil está disponible." else "Accesibilidad no activada: habilita WAWIctrl Motion Touch para usar el toque continuo."),
+            10f, if (accessibilityEnabled) activeColor else mutedColor, false
+        )
+        accessibilityStatus.setPadding(0, dp(3), 0, dp(3))
+        motionSettingsPanel.addView(accessibilityStatus)
+        val accessibilityButton = Button(this).apply {
+            text = tr("ABRIR AJUSTES DE ACCESIBILIDAD")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(cardColor, 12))
+            setOnClickListener {
+                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    .onFailure { Toast.makeText(this@MainActivity, tr("No se pudieron abrir los ajustes de Accesibilidad."), Toast.LENGTH_SHORT).show() }
+            }
+        }
+        motionSettingsPanel.addView(accessibilityButton, verticalParams(bottom = 4))
+
+        section("MODO Y DESTINO")
+        val mode = combo(
+            "Modo de movimiento",
+            listOf("Giroscopio · relativo (velocidad angular)", "Inclinación · gravedad (roll/pitch)"),
+            if (current.outputMode == MotionOutputMode.GYROSCOPE) 0 else 1
+        )
+        val target = combo(
+            "Joystick de destino", listOf("JOYSTICK DERECHO", "JOYSTICK IZQUIERDO"),
+            if (current.targetStick == MotionTargetStick.RIGHT) 0 else 1
+        )
+
+        section("EJES Y ORIENTACIÓN", "El giroscopio usa componentes X/Y/Z. La inclinación selecciona ROLL/PITCH respecto a la gravedad.")
+        val gyroX = combo("Eje horizontal del giroscopio", listOf("X", "Y", "Z"), current.xAxis)
+        val gyroY = combo("Eje vertical del giroscopio", listOf("X", "Y", "Z"), current.yAxis)
+        val tiltX = combo("Eje horizontal de inclinación", listOf("ROLL", "PITCH"), current.tiltXAxis)
+        val tiltY = combo("Eje vertical de inclinación", listOf("ROLL", "PITCH"), current.tiltYAxis)
+        val invertX = toggle("Invertir eje horizontal", current.invertX)
+        val invertY = toggle("Invertir eje vertical", current.invertY)
+
+        section("SENSIBILIDAD Y UMBRALES")
+        val sensitivity = slider("Sensibilidad del movimiento", 25, 400, current.sensitivityPercent)
+        val deadzone = slider("Zona muerta del movimiento", 0, 50, current.deadzonePercent)
+        val threshold = slider("Umbral de direcciones", 20, 90, current.buttonThresholdPercent)
+        val mouseSensitivity = slider("Sensibilidad del puntero / toque", 25, 400, current.mouseSensitivityPercent)
+        motionSettingsPanel.addView(label(
+            tr("El ratón mueve el puntero relativamente y no hace clic. El toque continuo mantiene un dedo virtual en la pantalla de Android mediante Accesibilidad. El punto es solo un indicador opcional."),
+            10f, mutedColor, false
+        ), verticalParams(top = 8, bottom = 5))
+
+        onSettingsChanged = {
+            val before = MotionControlSettingsStore.current
+            val draft = before.copy(
+                gamepadEnabled = joystick.isChecked,
+                gamepadDpadEnabled = dpad.isChecked,
+                mouseEnabled = mouse.isChecked,
+                touchEnabled = touch.isChecked,
+                touchIndicatorEnabled = touchIndicator.isChecked,
+                outputMode = if (mode.selectedItemPosition == 0) MotionOutputMode.GYROSCOPE else MotionOutputMode.TILT,
+                targetStick = if (target.selectedItemPosition == 0) MotionTargetStick.RIGHT else MotionTargetStick.LEFT,
+                xAxis = gyroX.selectedItemPosition, yAxis = gyroY.selectedItemPosition,
+                tiltXAxis = tiltX.selectedItemPosition, tiltYAxis = tiltY.selectedItemPosition,
+                invertX = invertX.isChecked, invertY = invertY.isChecked,
+                sensitivityPercent = sensitivity.progress + 25,
+                deadzonePercent = deadzone.progress,
+                buttonThresholdPercent = threshold.progress + 20,
+                mouseSensitivityPercent = mouseSensitivity.progress + 25
+            )
+            previewMotionSettings(draft, before)
+        }
+
+        val closeButton = Button(this).apply {
+            text = tr("Cerrar")
+            setTextColor(Color.WHITE)
+            setBackground(tintBackground(accentColor, 12))
+            setOnClickListener {
+                flushPendingMotionSettings()
+                motionSettingsPanel.visibility = android.view.View.GONE
+                motionConfigureButton.text = tr("CONFIGURAR")
+            }
+        }
+        motionSettingsPanel.addView(closeButton, verticalParams(top = 7))
+
     }
 
     private fun showTouchpadSensitivityDialog() {
@@ -2255,11 +3068,19 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
         mainHandler.removeCallbacks(mouseReleaseTask)
         heldMouseButtons = 0
         lastMouseButtons = 0
-        if (controlMode == ControlMode.GAMEPAD) {
-            sendHidReport(HidReportEncoder.neutral())
-
-            sendHidReport(byteArrayOf(0, 0, 0), deduplicate = false)
+        mainHandler.removeCallbacks(motionInputReleaseTask)
+        latestMotionFrame = MotionControlFrame()
+        synchronized(pendingMotionMouseLock) {
+            pendingMotionMouseX = 0
+            pendingMotionMouseY = 0
         }
+        motionMouseScaler.reset()
+        motionControlEngine.clearOutputState()
+        motionKeyMapperTriggerTracker.newlyPressed(emptySet())
+        if (controlMode == ControlMode.GAMEPAD || motionNeedsHid()) {
+            sendHidReport(HidReportEncoder.neutral())
+        }
+        if (hidActive) sendHidReport(byteArrayOf(0, 0, 0), deduplicate = false)
         KeyboardInputBridge.releaseAll()
     }
 
@@ -2316,7 +3137,8 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
             tr("Integración con Key Mapper"),
             tr("Perfiles y ajuste de joysticks"),
             tr("Macros y gatillos"),
-            tr("Conexión y diagnóstico")
+            tr("Conexión y diagnóstico"),
+            tr("Controles por movimiento")
         )
         AlertDialog.Builder(this)
             .setTitle(tr("TUTORIALES ADICIONALES"))
@@ -2326,10 +3148,14 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
     }
 
     private fun showAdditionalTutorial(index: Int) {
+        if (index == 6) {
+            showMotionGuideStep(0)
+            return
+        }
         val topics = listOf(
             tr("Modo Gamepad y Shizuku") to tr("El modo Gamepad registra un mando HID virtual. Inicia Shizuku, concede el permiso a WAWIctrl y conecta el mando virtual desde esta aplicación. Shizuku no convierte automáticamente la app en root: los privilegios dependen de cómo se inicie el servicio y de lo que permita tu ROM. Si /system/bin/hid no está disponible, el modo puede no funcionar en ese dispositivo."),
             tr("Modo Teclado y asignación de teclas") to tr("El modo Teclado no requiere Shizuku. Habilita WAWIctrl Keyboard en los ajustes de métodos de entrada y selecciónalo como teclado activo. Después entra en Mapear teclas y asigna una tecla a cada control; usa NONE para dejarlo sin asignación. Prueba primero con un campo de texto para confirmar que Android recibe las pulsaciones."),
-            tr("Integración con Key Mapper") to tr("Cada macro de WAWIctrl puede activar una acción configurada en Key Mapper. En Key Mapper habilita «Allow other apps to trigger this key map» en la macro correspondiente. Copia su UUID en la configuración de WAWIctrl y prueba cada M1-M4 por separado."),
+            tr("Integración con Key Mapper") to tr("Activa o desactiva la integración con el interruptor general. Después configura un UUID por control o dirección de movimiento. En Key Mapper habilita «Allow other apps to trigger this key map» en cada acción o macro que quieras lanzar. Los UUID de las direcciones ↑/↓/←/→ permiten asociar acciones al movimiento."),
             tr("Perfiles y ajuste de joysticks") to tr("Los perfiles conservan asignaciones y ajustes para distintos juegos. Guarda el estado actual antes de cambiar de juego y carga el perfil correspondiente. La zona muerta elimina pequeños movimientos involuntarios; la sensibilidad modifica cuánto responde cada stick. Circle Pad y stick derecho se ajustan por separado."),
             tr("Macros y gatillos") to tr("Las macros M1-M4 envían combinaciones de botones configuradas en la 3DS. Los gatillos analógicos envían presión gradual; los digitales solo envían pulsado/liberado. Un juego puede interpretar cada tipo de forma distinta, así que prueba el modo que espere ese juego."),
             tr("Conexión y diagnóstico") to tr("Ambos dispositivos deben estar en la misma red local y usar el mismo puerto UDP. Diagnóstico permite comprobar paquetes recibidos, pérdidas, secuencias, latencia estimada y estado HID/Shizuku. Si no llegan paquetes, revisa aislamiento del hotspot, firewall y la IP del receptor.")
@@ -2351,6 +3177,38 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                     Toast.makeText(this, tr("No se pudo abrir el repositorio."), Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+        builder.show()
+    }
+
+    private fun showMotionGuideStep(pageIndex: Int) {
+        val english = languageCode == "en"
+        val pages = if (!english) {
+            listOf(
+                "1/4 · Datos RAW y sensores" to "RAW son las cuentas numéricas originales que entrega el sensor antes de convertirlas a unidades físicas. No son grados, píxeles ni una posición de pantalla. X, Y y Z son los tres ejes del sensor, no los ejes de la pantalla. El acelerómetro mide aceleración; cuando la consola está quieta también detecta la gravedad y permite deducir cómo está inclinada. El giroscopio mide velocidad angular: cuánto y con qué rapidez gira la consola en cada eje. No mide directamente el ángulo. Por eso puede seguir un giro suave con buena respuesta, pero acumula error si se integra durante mucho tiempo. La calibración toma 64 muestras con la 3DS inmóvil y estima el sesgo: una lectura pequeña que el giroscopio puede producir aunque no se esté moviendo. Ese sesgo se resta de las muestras posteriores.",
+                "2/4 · ROLL, PITCH, YAW y centrar" to "ROLL es la inclinación lateral, como inclinar la consola hacia un hombro. PITCH es la inclinación hacia delante o hacia atrás, como mirar hacia abajo o levantar la parte frontal. YAW es el giro de rumbo sobre el plano horizontal, como girar una brújula. El acelerómetro puede estimar ROLL y PITCH usando la gravedad, pero no puede conocer el YAW absoluto: al girar horizontalmente, la gravedad no cambia de dirección. Para medir rumbo absoluto haría falta otra referencia, por ejemplo un magnetómetro. «Centrar inclinación» guarda la orientación actual como posición neutra; úsalo con la consola colocada como quieres que sea el centro. No calibra el giroscopio ni corrige su sesgo: son operaciones distintas.",
+                "3/4 · Modos, ejes y salidas" to "Modo Giroscopio: el giro de la consola produce movimiento relativo; deja de mover cuando dejas de girar. Modo Inclinación: la inclinación respecto a la gravedad determina la posición del stick; al volver a la orientación neutra, la salida vuelve al centro. Ejes X/Y del giroscopio eligen qué componente física alimenta el eje horizontal y el vertical de salida. ROLL/PITCH eligen qué inclinaciones controlan esos ejes. «Invertir» cambia el signo si el movimiento sale al revés. «Joystick de destino» decide si se mueve el stick izquierdo o el derecho. La salida Joystick envía ejes analógicos; Cruceta convierte el movimiento en direcciones digitales al superar el umbral; Ratón envía desplazamiento relativo del puntero. El ratón no hace clic y no simula un dedo. El toque táctil continuo es otra salida: Android mantiene un contacto virtual mediante el permiso de Accesibilidad.",
+                "4/4 · Sensibilidad, zona muerta y umbrales" to "Sensibilidad (25–400 %) multiplica la respuesta: más porcentaje significa más desplazamiento con el mismo movimiento físico. Zona muerta (0–50 %) elimina lecturas pequeñas cerca del centro para evitar deriva o vibración; una zona demasiado alta hace que los movimientos suaves no se registren. Umbral de direcciones (20–90 %) decide cuánta inclinación o giro se necesita antes de activar una dirección de la cruceta o Key Mapper; un umbral alto evita diagonales involuntarias, pero exige mover más la consola. Sensibilidad del puntero/toque (25–400 %) escala el desplazamiento del ratón o del toque continuo. El punto de contacto es solo un marcador visual opcional: mostrarlo o esconderlo no cambia el gesto enviado. Calibra primero, ajusta una opción a la vez y prueba con movimientos pequeños antes de subir la sensibilidad."
+            )
+        } else {
+            listOf(
+                "1/4 · RAW data and sensors" to "RAW means the sensor's original numeric counts before conversion into physical units. They are not degrees, pixels or screen coordinates. X, Y and Z are the sensor's three physical axes, not screen axes. The accelerometer measures acceleration; while the console is still, it also detects gravity and lets the receiver estimate tilt. The gyroscope measures angular velocity: how much and how quickly the console rotates on each axis. It does not directly measure angle. It follows smooth rotations well, but integrating it for a long time accumulates drift. Calibration averages 64 samples while the 3DS is still and estimates bias: a small reading the gyroscope may produce even when it is not moving. That bias is subtracted from subsequent samples.",
+                "2/4 · ROLL, PITCH, YAW and recentering" to "ROLL is side-to-side tilt, as if leaning the console toward one shoulder. PITCH is forward/backward tilt, as if looking down or raising the front edge. YAW is horizontal heading rotation, like turning a compass. An accelerometer can estimate ROLL and PITCH from gravity, but cannot determine absolute YAW: gravity does not change direction when the console turns horizontally. Absolute heading needs another reference, such as a magnetometer. «Recenter tilt» stores the current orientation as neutral; place the console in the desired resting position first. This does not calibrate the gyroscope or remove its bias: those are separate operations.",
+                "3/4 · Modes, axes and outputs" to "Gyroscope mode: rotation produces relative movement; output stops when you stop rotating. Tilt mode: orientation relative to gravity determines the stick position; returning to neutral recenters the output. Gyroscope X/Y axes choose which physical component drives the horizontal and vertical output axes. ROLL/PITCH choose which tilt angles drive those axes. «Invert» reverses an axis when movement goes the wrong way. «Target stick» selects the left or right stick. Joystick output sends analog axes; D-pad converts motion into digital directions after the threshold is crossed; Mouse sends relative pointer movement. Mouse does not click or simulate a finger. Continuous touchscreen touch is a separate output: Android holds a virtual contact using the Accessibility permission.",
+                "4/4 · Sensitivity, dead zone and thresholds" to "Sensitivity (25–400%) multiplies response: a higher percentage means more movement for the same physical motion. Dead zone (0–50%) ignores small readings near center to prevent drift or vibration; a value that is too high hides gentle movements. Direction threshold (20–90%) decides how much tilt or rotation is required before a D-pad direction or Key Mapper action activates; a high threshold prevents accidental diagonals but requires more movement. Pointer/touch sensitivity (25–400%) scales relative mouse or continuous-touch movement. The touch marker is an optional visual dot only: showing or hiding it does not change the gesture. Calibrate first, change one setting at a time, and test small movements before raising sensitivity."
+            )
+        }
+        if (pageIndex !in pages.indices) return
+        val (title, body) = pages[pageIndex]
+        val builder = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(body)
+            .setNegativeButton(tr("Cerrar"), null)
+            .setPositiveButton(if (pageIndex == pages.lastIndex) tr("Finalizar") else tr("Siguiente")) { _, _ ->
+                if (pageIndex < pages.lastIndex) showMotionGuideStep(pageIndex + 1)
+            }
+        if (pageIndex > 0) {
+            builder.setNeutralButton(tr("Anterior")) { _, _ -> showMotionGuideStep(pageIndex - 1) }
         }
         builder.show()
     }
@@ -2489,7 +3347,12 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener {
                         Toast.makeText(this, tr("Para iniciar el modo teclado, selecciona WAWIctrl Keyboard."), Toast.LENGTH_LONG).show()
                         showKeyboardPicker()
                     }
-                    else -> updateControlModeUi()
+                    else -> {
+                        updateControlModeUi()
+                        if (motionNeedsHid() && Shizuku.pingBinder() && !hidActive && !hidStarting && !hidBound) {
+                            toggleHidController()
+                        }
+                    }
                 }
             }
         }

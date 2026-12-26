@@ -9,7 +9,7 @@ endif
 TOPDIR ?= $(CURDIR)
 
 TARGET := WAWIctrl
-APP_TITLE := WAWIctrl 2.0 for 3DS
+APP_TITLE := WAWIctrl for Nintendo 3DS
 APP_AUTHOR := soka575-wawa
 APP_DESCRIPTION := UDP gamepad controller for Android
 ICON := assets/icon.png

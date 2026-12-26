@@ -4,8 +4,8 @@
 
 ## Unified version metadata
 - [x] Android build metadata set to versionName 2.0 / versionCode 22.
-- [x] Nintendo 3DS CIA metadata set to 2.0.0 and SMDH title set to WAWIctrl 2.0 for 3DS.
-- [x] Windows/Linux Desktop package and in-app version set to 2.0.
+- [x] Nintendo 3DS CIA metadata set to 2.0.0; SMDH application title is WAWIctrl for Nintendo 3DS.
+- [x] Windows/Linux Desktop package and in-app version set to 2.0; application labels are WAWIctrl for Windows / WAWIctrl for Linux.
 - [ ] Re-run Platform CI and Desktop CI on the version-bumped branch head.
 
 ## Feature baseline

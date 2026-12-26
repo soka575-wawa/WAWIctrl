@@ -2,7 +2,7 @@ name: Desktop CI
 
 on:
   push:
-    branches: [main, "release/2.0"]
+    branches: [main, "2.0"]
     paths:
       - "WAWIctrl-source/desktop/**"
       - ".github/workflows/desktop.yml"
@@ -83,22 +83,22 @@ jobs:
 
       - name: Smoke-test packaged executable (Linux/X11)
         if: runner.os == 'Linux'
-        run: xvfb-run -a ./dist/WAWIctrlDesktop --smoke-test
+        run: xvfb-run -a ./dist/wawictrlforlinux --smoke-test
 
       - name: Smoke-test packaged executable (Windows)
         if: runner.os == 'Windows'
         env:
           QT_QPA_PLATFORM: offscreen
           VGAMEPAD_SKIP_VIGEMBUS_INSTALL: "true"
-        run: .\dist\WAWIctrlDesktop.exe --smoke-test
+        run: .\dist\wawictrlforwindows.exe --smoke-test
 
       - name: Upload Windows/Linux executable
         uses: actions/upload-artifact@v4
         with:
           name: wawictrl-desktop-${{ runner.os }}-${{ github.sha }}
-          path: WAWIctrl-source/desktop/dist/WAWIctrlDesktop*
+          path: WAWIctrl-source/desktop/dist/wawictrlfor*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
   linux-forward-compatibility:
     name: Test Ubuntu 22.04 build on Ubuntu 24.04
@@ -126,5 +126,5 @@ jobs:
 
       - name: Smoke-test same executable on Ubuntu 24.04
         run: |
-          chmod +x ./linux-artifact/WAWIctrlDesktop
-          xvfb-run -a ./linux-artifact/WAWIctrlDesktop --smoke-test
+          chmod +x ./linux-artifact/wawictrlforlinux
+          xvfb-run -a ./linux-artifact/wawictrlforlinux --smoke-test

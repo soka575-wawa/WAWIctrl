@@ -1,6 +1,6 @@
-# WAWIctrl for Nintendo 3DS 2.0 (development build)
+# WAWIctrl for Nintendo 3DS
 
-Nintendo 3DS homebrew for the upcoming WAWIctrl 2.0 release. This branch builds CIA metadata 2.0.0; the currently published stable release remains 1.3.
+Nintendo 3DS homebrew for WAWIctrl version 2.0 (development build). The CIA metadata is 2.0.0; the currently published stable release remains 1.3.
 
 ## Features
 

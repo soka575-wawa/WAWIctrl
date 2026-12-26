@@ -64,7 +64,13 @@ data class ControllerPacket(
             mouseRightHeld == other.mouseRightHeld
 
     fun hasSameKeyboardInput(other: ControllerPacket): Boolean =
-        buttons == other.buttons && circleX == other.circleX && circleY == other.circleY
+        buttons == other.buttons &&
+            circleX == other.circleX && circleY == other.circleY &&
+            new3dsInputsEnabled == other.new3dsInputsEnabled &&
+            new3dsCStickX == other.new3dsCStickX &&
+            new3dsCStickY == other.new3dsCStickY &&
+            new3dsZlPressed == other.new3dsZlPressed &&
+            new3dsZrPressed == other.new3dsZrPressed
 
     companion object {
         const val SIZE = 20

@@ -6,7 +6,7 @@ WAWIctrl 2.0 consolidates the Android receiver, Nintendo 3DS controller and Wind
 
 ## Unified version identifiers
 - Android: versionName **2.0**, versionCode **22**.
-- Nintendo 3DS: CIA metadata **2.0.0**; SMDH title **WAWIctrl 2.0 for 3DS**.
+- Nintendo 3DS: CIA metadata **2.0.0**; SMDH application title **WAWIctrl for Nintendo 3DS**.
 - Windows/Linux Desktop: package and in-app version **2.0**.
 
 ## Main changes

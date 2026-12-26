@@ -121,3 +121,125 @@ python3 scripts/verify_ime_manifest.py
 
 Physical testing has verified the Android receiver and HID operation with a Xiaomi device running Android 15 (API 35), and the Shizuku compatibility fallback with an Infinix X6855 running Shizuku 13.6.0. The local JVM tests do not replace device testing. Other Android versions, ROMs and games still require independent compatibility testing.
 
+
+
+## Experimental IMU receiver API
+
+The experimental receiver accepts separate \`3DMS v1\` UDP batches alongside the existing \`3DCP v5\` controller packets. It does not change the gamepad report or 3DCP ACK behavior.
+
+While the foreground receiver service is running, WAWIctrl sends validated motion batches to active companion applications using the broadcast action:
+
+\`com.wiwi.wawictrl.android.ACTION_MOTION_SAMPLE\`
+
+Register a dynamic receiver while the game/application is in the foreground. On Android 13 and newer, specify \`Context.RECEIVER_EXPORTED\` when registering so the broadcast from WAWIctrl can be received. The intent extras are arrays with matching indices: \`timestamps_us\`, \`sensor_types\`, \`x\`, \`y\` and \`z\`, plus packet sequence, flags and scale metadata. Sensor type 1 is accelerometer; type 2 is gyroscope. Timestamps are monotonic microseconds from the 3DS and should be used for sample deltas, not wall-clock time.
+
+Convert physical units using the packet scales:
+- Accelerometer in g: raw axis / \`accel_raw_per_g\`.
+- Gyroscope in degrees/second: raw axis * 1000 / \`gyro_raw_per_dps_x1000\`.
+
+The first 64 gyroscope samples estimate zero-rate bias while the console is held still; those samples are not forwarded. The accelerometer scale is estimated from the magnitude of the first 100 stable gravity samples, so WAWIctrl does not assume one raw-counts-per-g value across every 3DS revision. Keep the console still during startup calibration. Accelerometer samples are withheld until that scale passes the stability check; afterward the samples remain raw and include gravity, and the packet carries the measured `accel_raw_per_g` scale. The `flags` extra includes bit 3 when accelerometer scale calibration is ready and bit 2 when gyro bias calibration is ready.
+
+**Android limitation:** this public app-to-app API is not a system \`SensorManager\` virtual sensor. Normal third-party applications cannot assume the privileged \`CREATE_VIRTUAL_DEVICE\` permission required by Android's VirtualDeviceManager sensor API. Games that want to use this stream must explicitly integrate the broadcast contract (or run in a system image where privileged sensor injection is available).
+
+
+### Kotlin receiver example
+
+The following example is self-contained for a third-party Android app: copy the local constants and receiver into an Activity or small integration service. It receives batches while the Activity is active, converts raw values using the scales carried in every packet, and preserves the 3DS timestamps.
+
+\`\`\`kotlin
+import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.Bundle
+
+private const val WAWI_MOTION_ACTION =
+    "com.wiwi.wawictrl.android.ACTION_MOTION_SAMPLE"
+private const val WAWI_SENSOR_ACCELEROMETER = 1
+private const val WAWI_SENSOR_GYROSCOPE = 2
+private const val WAWI_EXTRA_FLAGS = "flags"
+private const val WAWI_FLAG_ACCELEROMETER_CALIBRATED = 8
+private const val WAWI_FLAG_GYROSCOPE_CALIBRATED = 4
+private const val WAWI_EXTRA_TIMESTAMPS_US = "timestamps_us"
+private const val WAWI_EXTRA_SENSOR_TYPES = "sensor_types"
+private const val WAWI_EXTRA_X = "x"
+private const val WAWI_EXTRA_Y = "y"
+private const val WAWI_EXTRA_Z = "z"
+private const val WAWI_EXTRA_ACCEL_RAW_PER_G = "accel_raw_per_g"
+private const val WAWI_EXTRA_GYRO_RAW_PER_DPS_X1000 = "gyro_raw_per_dps_x1000"
+
+class GameActivity : Activity() {
+    private val wawiMotionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != WAWI_MOTION_ACTION) return
+
+            val flags = intent.getIntExtra(WAWI_EXTRA_FLAGS, 0)
+            val timestamps = intent.getLongArrayExtra(WAWI_EXTRA_TIMESTAMPS_US) ?: return
+            val types = intent.getIntArrayExtra(WAWI_EXTRA_SENSOR_TYPES) ?: return
+            val x = intent.getIntArrayExtra(WAWI_EXTRA_X) ?: return
+            val y = intent.getIntArrayExtra(WAWI_EXTRA_Y) ?: return
+            val z = intent.getIntArrayExtra(WAWI_EXTRA_Z) ?: return
+            val accelScale = intent.getIntExtra(WAWI_EXTRA_ACCEL_RAW_PER_G, 0)
+            val gyroScaleX1000 = intent.getIntExtra(
+                WAWI_EXTRA_GYRO_RAW_PER_DPS_X1000, 0
+            )
+
+            if (accelScale <= 0 || gyroScaleX1000 <= 0) return
+            if (types.size != timestamps.size || x.size != timestamps.size ||
+                y.size != timestamps.size || z.size != timestamps.size) return
+
+            for (i in timestamps.indices) {
+                when (types[i]) {
+                    WAWI_SENSOR_ACCELEROMETER -> {
+                        if (flags and WAWI_FLAG_ACCELEROMETER_CALIBRATED == 0) continue
+                        val axG = x[i].toFloat() / accelScale
+                        val ayG = y[i].toFloat() / accelScale
+                        val azG = z[i].toFloat() / accelScale
+                        onWawiAccelerometer(axG, ayG, azG, timestamps[i])
+                    }
+                    WAWI_SENSOR_GYROSCOPE -> {
+                        if (flags and WAWI_FLAG_GYROSCOPE_CALIBRATED == 0) continue
+                        val scale = 1000f / gyroScaleX1000
+                        val gxDps = x[i] * scale
+                        val gyDps = y[i] * scale
+                        val gzDps = z[i] * scale
+                        onWawiGyroscope(gxDps, gyDps, gzDps, timestamps[i])
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val filter = IntentFilter(WAWI_MOTION_ACTION)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(wawiMotionReceiver, filter, Context.RECEIVER_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(wawiMotionReceiver, filter)
+        }
+    }
+
+    override fun onStop() {
+        unregisterReceiver(wawiMotionReceiver)
+        super.onStop()
+    }
+
+    private fun onWawiAccelerometer(
+        xG: Float, yG: Float, zG: Float, timestampUs: Long
+    ) {
+        // Feed acceleration into your app/game's motion input layer.
+    }
+
+    private fun onWawiGyroscope(
+        xDps: Float, yDps: Float, zDps: Float, timestampUs: Long
+    ) {
+        // Integrate angular velocity using timestampUs, not wall-clock time.
+    }
+}
+\`\`\`
+
+Implement \`onWawiAccelerometer\` and \`onWawiGyroscope\` in the game/app, and use the supplied monotonic timestamps to calculate deltas and filter motion. Do not integrate gyro values using wall-clock time. A game/app that does not register this receiver will not see the broadcast. This broadcast is an app-to-app data contract, not a protected system sensor channel; treat the extras as external input and validate them.

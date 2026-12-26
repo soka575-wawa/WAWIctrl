@@ -1,4 +1,4 @@
-WAWIctrl DESKTOP 2.0 - BUILD INSTRUCTIONS
+WAWIctrl for Windows and Linux - BUILD INSTRUCTIONS
 ==========================================
 
 Build on the target operating system. PyInstaller does not cross-compile
@@ -38,7 +38,7 @@ Run tests:
 
 Run the result:
 
-    ./dist/WAWIctrlDesktop
+    ./dist/wawictrlforlinux
 
 Linux virtual gamepad and keyboard output require permission to access
 /dev/uinput. On Mint/Ubuntu, a possible setup is:
@@ -72,7 +72,7 @@ Run checks:
 
 Run:
 
-    .\dist\WAWIctrlDesktop.exe
+    .\dist\wawictrlforwindows.exe
 
 Keyboard output uses Windows SendInput and does not need a driver. Virtual
 gamepad output requires the separate ViGEmBus 1.22.0 system driver. Use the
@@ -98,8 +98,8 @@ does not bundle the ViGEmBus system driver.
 BUILD OUTPUTS
 -------------
 
-- Linux: dist/WAWIctrlDesktop
-- Windows: dist/WAWIctrlDesktop.exe
+- Linux: dist/wawictrlforlinux
+- Windows: dist/wawictrlforwindows.exe
 
 The Linux app uses /dev/uinput for gamepad and keyboard output. The Windows
 gamepad app uses ViGEmBus. Keyboard mode uses the OS keyboard injection

@@ -2,7 +2,7 @@ name: Platform CI
 
 on:
   push:
-    branches: [main, "release/2.0"]
+    branches: [main, "2.0"]
   pull_request:
   workflow_dispatch:
 
@@ -53,6 +53,13 @@ jobs:
         working-directory: WAWIctrl-source/android
         run: ./gradlew assembleRelease --no-daemon
 
+      - name: Verify Android APK version labels
+        working-directory: WAWIctrl-source/android
+        run: |
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "versionName='2.0'"
+          "$aapt" dump badging app/build/outputs/apk/release/app-release-unsigned.apk | grep -F "versionName='2.0'"
+
       - name: Upload Android APKs
         uses: actions/upload-artifact@v4
         with:
@@ -61,7 +68,7 @@ jobs:
             WAWIctrl-source/android/app/build/outputs/apk/debug/*.apk
             WAWIctrl-source/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
   nintendo-3ds:
     name: Nintendo 3DS tests and native builds
