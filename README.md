@@ -154,7 +154,7 @@ cd .\WAWIctrl-source\desktop
 .\build.ps1
 ```
 
-Creates `dist\WAWIctrlDesktop.exe`. ViGEmBus is a runtime requirement for virtual gamepad output only, not for building or keyboard mode.
+Creates `dist\wawictrlforwindows.exe`. ViGEmBus is a runtime requirement for virtual gamepad output only, not for building or keyboard mode.
 
 ### Linux Desktop
 
@@ -173,7 +173,7 @@ sudo apt install -y python3 python3-venv python3-dev build-essential \
 bash build.sh
 ```
 
-Creates `dist/WAWIctrlDesktop`. PyInstaller output is not a universal static binary; it still depends on compatible system GLIBC/Qt/X11 libraries. Build on the oldest supported Ubuntu base to preserve compatibility.
+Creates `dist/wawictrlforlinux`. PyInstaller output is not a universal static binary; it still depends on compatible system GLIBC/Qt/X11 libraries. Build on the oldest supported Ubuntu base to preserve compatibility.
 
 ## CI and known limitations
 

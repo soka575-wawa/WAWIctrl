@@ -72,7 +72,7 @@ Run checks:
 
 Run:
 
-    .\dist\WAWIctrlDesktop.exe
+    .\dist\wawictrlforwindows.exe
 
 Keyboard output uses Windows SendInput and does not need a driver. Virtual
 gamepad output requires the separate ViGEmBus 1.22.0 system driver. Use the
