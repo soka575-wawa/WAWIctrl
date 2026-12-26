@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import __version__
+from .motion import MOTION_SENSOR_ACCEL, MOTION_SENSOR_GYRO, MotionPacket
 from .protocol import BUTTON_NAMES, MACRO_NAMES, ControllerPacket
 
 
@@ -47,6 +48,23 @@ class Diagnostics:
         self._intervals: deque[float] = deque(maxlen=64)
         self._packet_times: deque[float] = deque()
         self._last_packet: ControllerPacket | None = None
+        self._motion_packet_times: deque[float] = deque()
+        self._motion_packets = 0
+        self._motion_samples = 0
+        self._motion_last_packet_at: float | None = None
+        self._motion_sequence: int | None = None
+        self._motion_accel_enabled = False
+        self._motion_gyro_enabled = False
+        self._motion_accel_calibrated = False
+        self._motion_gyro_calibrated = False
+        self._motion_accel_scale_raw_per_g = 0
+        self._motion_gyro_scale_raw_per_dps_x1000 = 0
+        self._motion_latest_accel = None
+        self._motion_latest_gyro = None
+        self._motion_output_attempts = 0
+        self._motion_output_samples = 0
+        self._motion_output_errors = 0
+        self._motion_output_status = "Esperando salida de sensores"
         self.last_socket_error: str | None = None
         self.last_ack_error: str | None = None
         self.last_backend_error: str | None = None
@@ -92,6 +110,23 @@ class Diagnostics:
             self._packet_times.clear()
             self._last_packet = None
             self._sequence_baseline = None
+            self._motion_packet_times.clear()
+            self._motion_packets = 0
+            self._motion_samples = 0
+            self._motion_last_packet_at = None
+            self._motion_sequence = None
+            self._motion_accel_enabled = False
+            self._motion_gyro_enabled = False
+            self._motion_accel_calibrated = False
+            self._motion_gyro_calibrated = False
+            self._motion_accel_scale_raw_per_g = 0
+            self._motion_gyro_scale_raw_per_dps_x1000 = 0
+            self._motion_latest_accel = None
+            self._motion_latest_gyro = None
+            self._motion_output_attempts = 0
+            self._motion_output_samples = 0
+            self._motion_output_errors = 0
+            self._motion_output_status = "Esperando salida de sensores"
             self._event(f"Inicio de receptor UDP en puerto {port}")
 
     def receiver_listening(self) -> None:
@@ -189,6 +224,40 @@ class Diagnostics:
             self._packet_times.append(now)
             self._trim_packet_times(now)
 
+    def motion_packet_received(self, packet: MotionPacket) -> None:
+        now = time.monotonic()
+        with self._lock:
+            self._motion_packets += 1
+            self._motion_samples += len(packet.samples)
+            self._motion_last_packet_at = now
+            self._motion_sequence = packet.sequence
+            self._motion_accel_enabled = packet.accelerometer_enabled
+            self._motion_gyro_enabled = packet.gyroscope_enabled
+            self._motion_accel_calibrated = packet.accelerometer_calibrated
+            self._motion_gyro_calibrated = packet.gyro_calibrated
+            self._motion_accel_scale_raw_per_g = packet.accel_raw_per_g
+            self._motion_gyro_scale_raw_per_dps_x1000 = packet.gyro_raw_per_dps_x1000
+            for sample in packet.samples:
+                if sample.sensor_type == MOTION_SENSOR_ACCEL:
+                    self._motion_latest_accel = sample
+                elif sample.sensor_type == MOTION_SENSOR_GYRO:
+                    self._motion_latest_gyro = sample
+            self._motion_packet_times.append(now)
+            self._trim_motion_packet_times(now)
+
+    def motion_output(self, sent_samples: int, status: str, *, error: bool = False) -> None:
+        with self._lock:
+            self._motion_output_attempts += 1
+            self._motion_output_samples += max(0, int(sent_samples))
+            if error:
+                self._motion_output_errors += 1
+            self._motion_output_status = str(status)[:180]
+            self._event(f"Salida IMU: {self._motion_output_status}")
+
+    def _trim_motion_packet_times(self, now: float) -> None:
+        while self._motion_packet_times and now - self._motion_packet_times[0] > 1.0:
+            self._motion_packet_times.popleft()
+
     def _trim_packet_times(self, now: float) -> None:
         while self._packet_times and now - self._packet_times[0] > 1.0:
             self._packet_times.popleft()
@@ -197,7 +266,9 @@ class Diagnostics:
         now = time.monotonic()
         with self._lock:
             self._trim_packet_times(now)
+            self._trim_motion_packet_times(now)
             age = None if self.last_packet_at is None else max(0.0, now - self.last_packet_at)
+            motion_age = None if self._motion_last_packet_at is None else max(0.0, now - self._motion_last_packet_at)
             denominator = self.sequence_progress_packets + self.lost_packets
             loss_percent = 100.0 * self.lost_packets / denominator if denominator else 0.0
             return {
@@ -240,6 +311,23 @@ class Diagnostics:
                 "backend_status": self.backend_status,
                 "mode": self.mode,
                 "last_controller_packet": self._last_packet,
+                "motion_packets": self._motion_packets,
+                "motion_samples": self._motion_samples,
+                "motion_packets_per_second": len(self._motion_packet_times),
+                "motion_last_packet_age_ms": None if motion_age is None else int(motion_age * 1000),
+                "motion_sequence": self._motion_sequence,
+                "motion_accel_enabled": self._motion_accel_enabled,
+                "motion_gyro_enabled": self._motion_gyro_enabled,
+                "motion_accel_calibrated": self._motion_accel_calibrated,
+                "motion_gyro_calibrated": self._motion_gyro_calibrated,
+                "motion_accel_scale_raw_per_g": self._motion_accel_scale_raw_per_g,
+                "motion_gyro_scale_raw_per_dps_x1000": self._motion_gyro_scale_raw_per_dps_x1000,
+                "motion_latest_accel": self._motion_latest_accel,
+                "motion_latest_gyro": self._motion_latest_gyro,
+                "motion_output_attempts": self._motion_output_attempts,
+                "motion_output_samples": self._motion_output_samples,
+                "motion_output_errors": self._motion_output_errors,
+                "motion_output_status": self._motion_output_status,
                 "recent_events": list(self._events),
             }
 
@@ -311,6 +399,16 @@ class Diagnostics:
             f"Last network event: {snap['last_network_event'] or 'none'}",
             f"Protocol version (last accepted): {packet.protocol_version if packet else 'n/a'}",
             f"Pressed controls: {','.join(pressed) if pressed else ('none' if packet else 'n/a')}",
+            f"Motion datagrams received: {snap['motion_packets']}",
+            f"Motion samples received: {snap['motion_samples']} at {snap['motion_packets_per_second']} packets/s",
+            f"Motion last packet age ms: {snap['motion_last_packet_age_ms'] if snap['motion_last_packet_age_ms'] is not None else 'n/a'}",
+            f"Motion sequence: {snap['motion_sequence'] if snap['motion_sequence'] is not None else 'n/a'}",
+            f"Accelerometer enabled/calibrated: {snap['motion_accel_enabled']}/{snap['motion_accel_calibrated']} · scale raw/g: {snap['motion_accel_scale_raw_per_g']}",
+            f"Gyroscope enabled/calibrated: {snap['motion_gyro_enabled']}/{snap['motion_gyro_calibrated']} · scale raw/(dps*1000): {snap['motion_gyro_scale_raw_per_dps_x1000']}",
+            f"Latest accelerometer raw XYZ: {snap['motion_latest_accel']}",
+            f"Latest gyroscope raw XYZ: {snap['motion_latest_gyro']}",
+            f"Motion output attempts/samples/errors: {snap['motion_output_attempts']}/{snap['motion_output_samples']}/{snap['motion_output_errors']}",
+            f"Motion output status: {snap['motion_output_status']}",
             f"Controller buttons mask: {hex(packet.buttons) if packet else 'n/a'}",
             f"Circle Pad: {(packet.circle_x, packet.circle_y) if packet else 'n/a'}",
             f"Right stick: {(packet.right_stick_x, packet.right_stick_y) if packet else 'n/a'}",

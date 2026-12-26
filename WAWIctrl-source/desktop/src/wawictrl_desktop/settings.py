@@ -64,6 +64,22 @@ def defaults() -> dict[str, Any]:
         "right_deadzone": 8,
         "right_sensitivity": 100,
         "touchpad_sensitivity": 100,
+        "motion_enabled": False,
+        "motion_gamepad": True,
+        "motion_dpad": False,
+        "motion_mouse": False,
+        "motion_mode": "gyroscope",
+        "motion_target_stick": "right",
+        "motion_x_axis": 2,
+        "motion_y_axis": 1,
+        "motion_tilt_x_axis": 0,
+        "motion_tilt_y_axis": 1,
+        "motion_invert_x": False,
+        "motion_invert_y": False,
+        "motion_sensitivity": 100,
+        "motion_deadzone": 5,
+        "motion_button_threshold": 55,
+        "motion_mouse_sensitivity": 100,
         "keyboard_mapping": dict(DEFAULT_KEY_MAP),
         "macro_mapping": dict(DEFAULT_MACRO_MAP),
         "profiles": {"1": None, "2": None, "3": None},
@@ -117,6 +133,28 @@ class SettingsStore:
                 base["right_deadzone"] = min(50, max(0, int(base["right_deadzone"])))
                 base["right_sensitivity"] = min(150, max(50, int(base["right_sensitivity"])))
                 base["touchpad_sensitivity"] = min(400, max(25, int(base["touchpad_sensitivity"])))
+                motion_ints = {
+                    "motion_x_axis": (2, 0, 2), "motion_y_axis": (1, 0, 2),
+                    "motion_tilt_x_axis": (0, 0, 1), "motion_tilt_y_axis": (1, 0, 1),
+                    "motion_sensitivity": (100, 25, 400), "motion_deadzone": (5, 0, 50),
+                    "motion_button_threshold": (55, 20, 90),
+                    "motion_mouse_sensitivity": (100, 25, 400),
+                }
+                for key, (fallback, low, high) in motion_ints.items():
+                    value = base.get(key, fallback)
+                    if isinstance(value, bool):
+                        value = fallback
+                    try:
+                        base[key] = min(high, max(low, int(value)))
+                    except (TypeError, ValueError, OverflowError):
+                        base[key] = fallback
+                for key in ("motion_enabled", "motion_gamepad", "motion_dpad", "motion_mouse",
+                            "motion_invert_x", "motion_invert_y"):
+                    base[key] = bool(base.get(key, False if key != "motion_gamepad" else True))
+                if base.get("motion_mode") not in ("gyroscope", "tilt"):
+                    base["motion_mode"] = "gyroscope"
+                if base.get("motion_target_stick") not in ("left", "right"):
+                    base["motion_target_stick"] = "right"
                 if base["mode"] not in ("gamepad", "keyboard"):
                     base["mode"] = "gamepad"
                 if base["gamepad_type"] not in ("playstation", "xbox360"):
