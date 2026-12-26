@@ -1,5 +1,6 @@
 package com.wiwi.wawictrl.android
 
+import android.content.Context
 import java.io.BufferedWriter
 import java.io.File
 import java.io.InputStreamReader
@@ -9,13 +10,24 @@ import java.util.concurrent.TimeUnit
 
 /**
  * This class is instantiated by Shizuku as a shell-identity UserService.
- * It keeps /system/bin/hid alive and streams HID reports to its stdin.
+ * It keeps /system/bin/hid alive, streams HID reports and hosts optional sensor injection.
  */
 class HidUserService : IHidUserService.Stub() {
+    @Volatile private var serviceContext: Context? = null
     @Volatile private var hidProcess: Process? = null
     @Volatile private var hidWriter: BufferedWriter? = null
     @Volatile private var lastOutput: String = ""
     @Volatile private var motionUinputDevice: MotionUinputDevice? = null
+    @Volatile private var globalMotionInjection: GlobalMotionSensorInjection? = null
+
+    // Shizuku's UserService factory prefers this constructor and supplies a package Context
+    // while the process itself keeps the shell UID. The shell process has no hidden-API block.
+    constructor(context: Context) {
+        serviceContext = context
+    }
+
+    // Retain a no-arg constructor for older Shizuku launchers; global injection stays unavailable.
+    constructor()
 
     @Synchronized
     override fun startDevice(): String {
@@ -113,6 +125,46 @@ class HidUserService : IHidUserService.Stub() {
     }
 
     @Synchronized
+    override fun startGlobalMotionInjection(): String {
+        val existing = globalMotionInjection
+        if (existing != null) return existing.start()
+        val context = serviceContext
+            ?: throw IllegalStateException(
+                "El UserService se inició sin Contexto. Actualiza Shizuku y vuelve a conectar el mando."
+            )
+        val injector = GlobalMotionSensorInjection(context)
+        return try {
+            val result = injector.start()
+            globalMotionInjection = injector
+            result
+        } catch (error: Exception) {
+            try { injector.stop() } catch (_: Exception) {}
+            globalMotionInjection = null
+            throw error
+        }
+    }
+
+    @Synchronized
+    override fun sendGlobalMotionSamples(
+        sequence: Int, flags: Int, accelRawPerG: Int, gyroRawPerDpsX1000: Int,
+        timestampsUs: LongArray, sensorTypes: IntArray, x: IntArray, y: IntArray, z: IntArray
+    ) {
+        val injector = globalMotionInjection
+            ?: throw IllegalStateException("La inyección global no está iniciada.")
+        injector.sendSamples(
+            flags, accelRawPerG, gyroRawPerDpsX1000,
+            timestampsUs, sensorTypes, x, y, z
+        )
+    }
+
+    @Synchronized
+    override fun stopGlobalMotionInjection(): String {
+        val injector = globalMotionInjection
+        globalMotionInjection = null
+        return injector?.stop() ?: "No había una inyección global activa."
+    }
+
+    @Synchronized
     override fun sendReport(report: ByteArray) {
         require(report.size == HidDeviceProtocol.REPORT_SIZE ||
             report.size == HidDeviceProtocol.MOUSE_REPORT_SIZE) {
@@ -132,6 +184,7 @@ class HidUserService : IHidUserService.Stub() {
 
     @Synchronized
     override fun stopDevice() {
+        try { stopGlobalMotionInjection() } catch (_: Exception) {}
         stopMotionDevice()
         val writer = hidWriter
         val process = hidProcess
