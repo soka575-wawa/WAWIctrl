@@ -26,3 +26,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "WAWIctrl for Android"
 include(":app")
+include(":motion-probe")
