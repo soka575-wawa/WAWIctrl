@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.IBinder
 import android.os.RemoteException
@@ -42,6 +43,7 @@ import rikka.shizuku.Shizuku
 
 class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRouter.Listener {
     private var languageCode = "es"
+    private lateinit var motionEnabledSwitch: Switch
     private val touchpadMotionScaler = RelativeMotionScaler()
     private val motionMouseScaler = RelativeMotionScaler()
     private val motionControlEngine = MotionControlEngine()

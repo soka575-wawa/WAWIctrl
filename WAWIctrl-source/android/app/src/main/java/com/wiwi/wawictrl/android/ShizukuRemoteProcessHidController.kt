@@ -133,10 +133,6 @@ internal class ShizukuRemoteProcessHidController {
         }
     }
 
- through its explicit remote-binder methods.
-     * The inherited Process helpers call exitValue(), which can propagate
-     * "process hasn't exited" across Binder instead of returning local state.
-     */
     private fun isRemoteProcessAlive(process: Process): Boolean {
         return invokeRemoteProcessMethod(
             process,
