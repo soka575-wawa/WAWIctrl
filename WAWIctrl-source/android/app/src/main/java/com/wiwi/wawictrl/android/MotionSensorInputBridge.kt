@@ -4,11 +4,13 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.atomic.AtomicLong
 import java.util.Locale
 
-/** Non-blocking bridge from the UDP worker to the Android per-InputDevice sensor stream. */
+/** Non-blocking bridge from the UDP worker to Android input-device and global sensor paths. */
 internal object MotionSensorInputBridge {
     private val queue = ArrayBlockingQueue<MotionPacket>(64)
     private val sentPackets = AtomicLong(0)
     private val droppedPackets = AtomicLong(0)
+    private val globalSentPackets = AtomicLong(0)
+    private val globalFailedPackets = AtomicLong(0)
     private val androidAccelEvents = AtomicLong(0)
     private val androidGyroEvents = AtomicLong(0)
     @Volatile private var lastAndroidAccel = "—"
@@ -18,6 +20,8 @@ internal object MotionSensorInputBridge {
     @Volatile private var active = false
     @Volatile private var androidDeviceReady = false
     @Volatile private var sender: ((MotionPacket) -> Unit)? = null
+    @Volatile private var globalSender: ((MotionPacket) -> Unit)? = null
+    @Volatile private var globalStatus = "inyección global apagada"
     @Volatile private var worker: Thread? = null
     @Volatile private var spanishStatus = "Sensores virtuales desconectados"
     @Volatile private var englishStatus = "Virtual sensors disconnected"
@@ -51,6 +55,29 @@ internal object MotionSensorInputBridge {
     }
 
     @Synchronized
+    fun enableGlobalInjection(remote: IHidUserService) {
+        globalSender = { packet ->
+            remote.sendGlobalMotionSamples(
+                packet.sequence, packet.flags, packet.accelRawPerG, packet.gyroRawPerDpsX1000,
+                LongArray(packet.samples.size) { packet.samples[it].timestampUs },
+                IntArray(packet.samples.size) { packet.samples[it].sensorType },
+                IntArray(packet.samples.size) { packet.samples[it].x },
+                IntArray(packet.samples.size) { packet.samples[it].y },
+                IntArray(packet.samples.size) { packet.samples[it].z }
+            )
+        }
+        globalSentPackets.set(0)
+        globalFailedPackets.set(0)
+        globalStatus = "inyección global ACTIVA (reemplaza temporalmente sensores físicos)"
+    }
+
+    @Synchronized
+    fun disableGlobalInjection(status: String = "inyección global apagada") {
+        globalSender = null
+        globalStatus = status
+    }
+
+    @Synchronized
     private fun attach(backend: String, send: (MotionPacket) -> Unit) {
         detachWorker()
         queue.clear()
@@ -65,14 +92,32 @@ internal object MotionSensorInputBridge {
             while (active) {
                 try {
                     val packet = queue.take()
-                    if (!active || !androidDeviceReady) continue
-                    val currentSender = sender ?: continue
-                    try {
-                        currentSender(packet)
-                        sentPackets.incrementAndGet()
-                    } catch (error: Exception) {
-                        setError("No se pudieron enviar muestras al dispositivo Android: ${error.message ?: error.javaClass.simpleName}")
-                        active = false
+                    if (!active) continue
+
+                    if (androidDeviceReady) {
+                        val currentSender = sender
+                        if (currentSender != null) {
+                            try {
+                                currentSender(packet)
+                                sentPackets.incrementAndGet()
+                            } catch (error: Exception) {
+                                setError("No se pudieron enviar muestras al InputDevice: ${error.message ?: error.javaClass.simpleName}")
+                                active = false
+                            }
+                        }
+                    }
+
+                    val currentGlobalSender = globalSender
+                    if (active && currentGlobalSender != null) {
+                        try {
+                            currentGlobalSender(packet)
+                            globalSentPackets.incrementAndGet()
+                        } catch (error: Exception) {
+                            globalFailedPackets.incrementAndGet()
+                            disableGlobalInjection(
+                                "inyección global DETENIDA: ${error.message ?: error.javaClass.simpleName}"
+                            )
+                        }
                     }
                 } catch (_: InterruptedException) {
                     if (!active) break
@@ -138,7 +183,7 @@ internal object MotionSensorInputBridge {
     }
 
     fun publish(packet: MotionPacket) {
-        if (!active || !androidDeviceReady) return
+        if (!active || (!androidDeviceReady && globalSender == null)) return
         if (!queue.offer(packet)) {
             queue.poll()
             if (queue.offer(packet)) droppedPackets.incrementAndGet()
@@ -162,6 +207,8 @@ internal object MotionSensorInputBridge {
         active = false
         androidDeviceReady = false
         sender = null
+        globalSender = null
+        globalStatus = "inyección global apagada"
         queue.clear()
         detachWorker()
         spanishStatus = "Sensores virtuales desconectados"
@@ -175,7 +222,7 @@ internal object MotionSensorInputBridge {
         } else {
             "Callbacks Android A:${androidAccelEvents.get()} G:${androidGyroEvents.get()} · ult A:$lastAndroidAccel G:$lastAndroidGyro"
         }
-        return "$base · TX ${sentPackets.get()} / drops ${droppedPackets.get()} · $androidValues · devices:$inputDeviceScanSummary"
+        return "$base · TX ${sentPackets.get()} / drops ${droppedPackets.get()} · Global TX ${globalSentPackets.get()} / errors ${globalFailedPackets.get()} · $globalStatus · $androidValues · devices:$inputDeviceScanSummary"
     }
 
     private fun detachWorker() {
