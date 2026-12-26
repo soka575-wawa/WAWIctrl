@@ -22,9 +22,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 internal class ShizukuRemoteProcessHidController {
     @Volatile private var hidProcess: Process? = null
-    @Volatile private var hidWriter: BufferedWriter? = null
-    private val lastOutput = AtomicReference("")
-
+    @Volatile private var hidWriter: BufferedWriter? = null    private val lastOutput = AtomicReference("")
     @Synchronized
     fun startDevice(): String {
         val existing = hidProcess
@@ -61,7 +59,7 @@ internal class ShizukuRemoteProcessHidController {
     }
 
     @Suppress("DEPRECATION")
-    private fun createRemoteProcess(): Process {
+    private fun createRemoteProcess(command: Array<String> = arrayOf("/system/bin/hid", "-")): Process {
         try {
             // newProcess is deprecated and may be non-public in newer API builds.
             // Reflection keeps the app compilable while limiting this legacy path
@@ -75,7 +73,7 @@ internal class ShizukuRemoteProcessHidController {
             method.isAccessible = true
             val result = method.invoke(
                 null,
-                arrayOf("/system/bin/hid", "-"),
+                command,
                 null,
                 null
             )

@@ -109,7 +109,7 @@ internal object HidDeviceProtocol {
                 1
             }
             MOUSE_REPORT_SIZE -> 2
-            else -> throw IllegalArgumentException("Longitud de informe HID no reconocida: ${report.size}.")
+else -> throw IllegalArgumentException("Longitud de informe HID no reconocida: ${report.size}.")
         }
         val values = report.joinToString(",") { (it.toInt() and 0xFF).toString() }
         return """{"id":$deviceId,"command":"report","report":[$values]}"""
