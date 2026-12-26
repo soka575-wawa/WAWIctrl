@@ -22,7 +22,11 @@ import java.util.concurrent.atomic.AtomicReference
  */
 internal class ShizukuRemoteProcessHidController {
     @Volatile private var hidProcess: Process? = null
-    @Volatile private var hidWriter: BufferedWriter? = null    private val lastOutput = AtomicReference("")
+    @Volatile private var hidWriter: BufferedWriter? = null
+    @Volatile private var keyboardRegistered = false
+    private val lastOutput = AtomicReference("")
+    @Volatile private var motionUinputDevice: MotionUinputDevice? = null
+
     @Synchronized
     fun startDevice(): String {
         val existing = hidProcess
@@ -131,6 +135,66 @@ internal class ShizukuRemoteProcessHidController {
         }
     }
 
+    @Synchronized
+    fun registerMotionKeyboard(): String {
+        if (keyboardRegistered) return "El teclado HID de movimiento ya está registrado."
+        val process = hidProcess
+        val writer = hidWriter
+        if (process == null || !isRemoteProcessAlive(process) || writer == null) {
+            throw IllegalStateException("El mando HID remoto no está activo.")
+        }
+        synchronized(writer) {
+            writer.write(HidDeviceProtocol.keyboardRegistrationCommand())
+            writer.newLine()
+            writer.flush()
+        }
+        Thread.sleep(180)
+        if (!isRemoteProcessAlive(process)) {
+            throw IllegalStateException("hid terminó al registrar el teclado: ${lastOutput.get().ifBlank { "sin diagnóstico" }}")
+        }
+        keyboardRegistered = true
+        return "Registro del teclado HID solicitado a Android."
+    }
+
+    @Synchronized
+    fun startMotionDevice(): String {
+        val existing = motionUinputDevice
+        if (existing != null) return existing.startDevice()
+        val device = MotionUinputDevice(
+            processFactory = { createRemoteProcess(arrayOf("/system/bin/uinput", "-")) },
+            processIsAlive = { isRemoteProcessAlive(it) },
+            processWaitFor = { process, timeout, unit -> waitForRemoteProcess(process, timeout, unit) },
+            processDestroy = { it.destroy() }
+        )
+        motionUinputDevice = device
+        return try {
+            device.startDevice()
+        } catch (error: Exception) {
+            motionUinputDevice = null
+            throw error
+        }
+    }
+
+    @Synchronized
+    fun sendMotionSamples(
+        sequence: Int, flags: Int, accelRawPerG: Int, gyroRawPerDpsX1000: Int,
+        timestampsUs: LongArray, sensorTypes: IntArray, x: IntArray, y: IntArray, z: IntArray
+    ) {
+        val device = motionUinputDevice
+            ?: throw IllegalStateException("El dispositivo de sensores uinput remoto no está iniciado.")
+        device.sendSamples(
+            sequence, flags, accelRawPerG, gyroRawPerDpsX1000,
+            timestampsUs, sensorTypes, x, y, z
+        )
+    }
+
+    @Synchronized
+    fun stopMotionDevice() {
+        val device = motionUinputDevice
+        motionUinputDevice = null
+        device?.stopDevice()
+    }
+
     /**
      * Query ShizukuRemoteProcess through its explicit remote-binder methods.
      * The inherited Process helpers call exitValue(), which can propagate
@@ -192,10 +256,12 @@ internal class ShizukuRemoteProcessHidController {
 
     @Synchronized
     fun stopDevice() {
+        stopMotionDevice()
         val writer = hidWriter
         val process = hidProcess
         hidWriter = null
         hidProcess = null
+        keyboardRegistered = false
 
         try {
             if (writer != null) synchronized(writer) { writer.close() } // EOF asks hid to unregister the virtual device.

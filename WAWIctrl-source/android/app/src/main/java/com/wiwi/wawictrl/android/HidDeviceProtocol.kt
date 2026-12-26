@@ -7,6 +7,7 @@ package com.wiwi.wawictrl.android
 internal object HidDeviceProtocol {
     const val REPORT_SIZE = 10
     const val MOUSE_REPORT_SIZE = 3
+    const val KEYBOARD_REPORT_SIZE = 9
 
     private val descriptor = intArrayOf(
         0x05, 0x01,       // Usage Page (Generic Desktop)
@@ -102,6 +103,27 @@ internal object HidDeviceProtocol {
     }
 
 
+    private val keyboardDescriptor = intArrayOf(
+        0x05, 0x01, 0x09, 0x06, 0xA1, 0x01, // Keyboard application
+        0x85, 0x03,                         // Report ID 3
+        0x05, 0x07,                         // Keyboard/keypad usage page
+        0x19, 0xE0, 0x29, 0xE7,             // Left Ctrl .. Right GUI
+        0x15, 0x00, 0x25, 0x01,             // Logical range 0..1
+        0x75, 0x01, 0x95, 0x08,             // Eight modifier bits
+        0x81, 0x02,                         // Input (Data, Variable, Absolute)
+        0x75, 0x08, 0x95, 0x01, 0x81, 0x01, // Reserved byte
+        0x05, 0x07, 0x19, 0x00, 0x29, 0x65, // Key usages 0..101
+        0x15, 0x00, 0x25, 0x65,
+        0x75, 0x08, 0x95, 0x06,             // Six-key rollover array
+        0x81, 0x00,
+        0xC0
+    )
+
+    fun keyboardRegistrationCommand(): String {
+        val descriptorJson = keyboardDescriptor.joinToString(",") { "0x${it.toString(16)}" }
+        return """{"id":3,"command":"register","name":"WAWIctrl Motion Keyboard","vid":0x18d1,"pid":0x3d03,"bus":"bluetooth","descriptor":[$descriptorJson]}"""
+    }
+
     fun reportCommand(report: ByteArray): String {
         val deviceId = when (report.size) {
             REPORT_SIZE -> {
@@ -109,7 +131,11 @@ internal object HidDeviceProtocol {
                 1
             }
             MOUSE_REPORT_SIZE -> 2
-else -> throw IllegalArgumentException("Longitud de informe HID no reconocida: ${report.size}.")
+            KEYBOARD_REPORT_SIZE -> {
+                require((report[0].toInt() and 0xFF) == 3) { "ID de informe de teclado no reconocido." }
+                3
+            }
+            else -> throw IllegalArgumentException("Longitud de informe HID no reconocida: ${report.size}.")
         }
         val values = report.joinToString(",") { (it.toInt() and 0xFF).toString() }
         return """{"id":$deviceId,"command":"report","report":[$values]}"""

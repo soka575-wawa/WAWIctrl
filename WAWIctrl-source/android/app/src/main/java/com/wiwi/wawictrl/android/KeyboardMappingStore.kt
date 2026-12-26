@@ -22,7 +22,11 @@ object KeyboardMappingStore {
         Entry("UP", "Cruceta ↑ / Circle Pad ↑", KeyEvent.KEYCODE_W),
         Entry("DOWN", "Cruceta ↓ / Circle Pad ↓", KeyEvent.KEYCODE_S),
         Entry("LEFT", "Cruceta ← / Circle Pad ←", KeyEvent.KEYCODE_A),
-        Entry("RIGHT", "Cruceta → / Circle Pad →", KeyEvent.KEYCODE_D)
+        Entry("RIGHT", "Cruceta → / Circle Pad →", KeyEvent.KEYCODE_D),
+        Entry("MOTION_UP", "Movimiento ↑", KeyEvent.KEYCODE_W),
+        Entry("MOTION_DOWN", "Movimiento ↓", KeyEvent.KEYCODE_S),
+        Entry("MOTION_LEFT", "Movimiento ←", KeyEvent.KEYCODE_A),
+        Entry("MOTION_RIGHT", "Movimiento →", KeyEvent.KEYCODE_D)
     )
 
     fun load(context: Context): Map<String, Int> {

@@ -15,17 +15,6 @@ object KeyMapperIntegrationStore {
     const val EXTRA_KEYMAP_UID = "io.github.sds100.keymapper.EXTRA_KEYMAP_UID"
     const val RECEIVER_CLASS = "io.github.sds100.keymapper.api.TriggerKeyMapsBroadcastReceiver"
 
-    val motionEntries = listOf(
-        KeyboardMappingStore.Entry("MOTION_UP", "Movimiento ↑", 0),
-        KeyboardMappingStore.Entry("MOTION_DOWN", "Movimiento ↓", 0),
-        KeyboardMappingStore.Entry("MOTION_LEFT", "Movimiento ←", 0),
-        KeyboardMappingStore.Entry("MOTION_RIGHT", "Movimiento →", 0)
-    )
-
-    private fun isSupportedControl(controlId: String): Boolean =
-        controlId in KeyboardMappingStore.entries.map { it.id } ||
-            controlId in motionEntries.map { it.id }
-
     fun isEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_ENABLED, false)
 
@@ -37,7 +26,7 @@ object KeyMapperIntegrationStore {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("uuid_$controlId", "")?.trim().orEmpty()
 
     fun setUuid(context: Context, controlId: String, value: String) {
-        require(isSupportedControl(controlId))
+        require(controlId in KeyboardMappingStore.entries.map { it.id })
         val normalized = value.trim()
         require(normalized.isEmpty() || isValidUuid(normalized))
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -49,7 +38,7 @@ object KeyMapperIntegrationStore {
      * Invalid drafts are harmless: trigger() validates the UUID before broadcasting.
      */
     fun saveUuidDraft(context: Context, controlId: String, value: String) {
-        require(isSupportedControl(controlId))
+        require(controlId in KeyboardMappingStore.entries.map { it.id })
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("uuid_$controlId", value.trim()).apply()
     }
