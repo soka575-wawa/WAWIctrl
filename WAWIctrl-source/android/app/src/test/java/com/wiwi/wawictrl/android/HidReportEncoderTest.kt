@@ -248,6 +248,15 @@ class HidReportEncoderTest {
         assertEquals(-81, stickOnly[4].toInt())
         assertEquals(81, stickOnly[5].toInt())
 
+        val bothSticks = HidReportEncoder.encode(
+            packet(0L, circleX = 100, circleY = 100).copy(
+                protocolVersion = 2, rightStickX = 100, rightStickY = 100
+            ),
+            inverted.copy(invertDpadX = false, invertDpadY = false)
+        )
+        assertEquals(-81, bothSticks[6].toInt())
+        assertEquals(81, bothSticks[7].toInt())
+
         val dpadOnly = HidReportEncoder.encode(
             packet((1L shl 8) or (1L shl 11)),
             inverted.copy(invertStickX = false, invertStickY = false)
