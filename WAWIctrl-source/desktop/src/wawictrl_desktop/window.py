@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QLineEdit, QMainWindow, QMessageBox, QPushButton, QSpinBox, QSlider,
     QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
     QHeaderView, QAbstractItemView, QSizePolicy, QSpacerItem, QGroupBox,
-    QFormLayout, QDialog, QDialogButtonBox, QListWidget,
+    QFormLayout, QDialog, QDialogButtonBox, QListWidget, QScrollArea,
 )
 
 from . import __version__
@@ -21,6 +21,7 @@ from .backends import KeyboardBackend, create_gamepad_backend, create_mouse_back
 from .windows_driver import download_vigem_installer, launch_vigem_installer
 from .diagnostics import Diagnostics
 from .protocol import ControllerPacket
+from .motion import MotionControlEngine, MotionControlSettings, MotionFrame
 from .receiver import UdpReceiver
 from .settings import PALETTES, SettingsStore
 from .network import available_ipv4_interfaces
@@ -59,6 +60,7 @@ TEXT = {
         "guide_macros": "Macros M1-M4",
         "guide_sticks": "Zona muerta y sensibilidad",
         "guide_diagnostics": "Conexion y diagnostico",
+        "guide_motion": "Controles por movimiento",
         "reset_confirm": "Se restaurarán los ajustes predeterminados y se borrarán los tres perfiles guardados. ¿Continuar?",
         "reset_done": "Configuración restablecida.", "github": "GITHUB", "instagram": "INSTAGRAM",
         "language": "Idioma", "theme": "Paleta de colores",
@@ -155,6 +157,7 @@ TEXT = {
         "guide_macros": "M1-M4 macros",
         "guide_sticks": "Dead zone and sensitivity",
         "guide_diagnostics": "Connection and diagnostics",
+        "guide_motion": "Motion controls",
         "reset_confirm": "Default settings will be restored and all three saved profiles will be deleted. Continue?",
         "reset_done": "Configuration restored.", "github": "GITHUB", "instagram": "INSTAGRAM",
         "language": "Language", "theme": "Color palette",
@@ -229,6 +232,7 @@ def tr(language: str, key: str) -> str:
 class UiBridge(QObject):
     packet = Signal(object)
     status = Signal(str)
+    motion_calibrated = Signal(str)
 
 
 def card(title: str, body: QWidget | None = None) -> QFrame:
@@ -259,13 +263,18 @@ class MainWindow(QMainWindow):
         self.bridge = UiBridge()
         self.bridge.packet.connect(self._display_packet)
         self.bridge.status.connect(self._display_receiver_status)
+        self.bridge.motion_calibrated.connect(self._display_motion_calibration)
+        self._motion_engine = MotionControlEngine()
+        self._latest_motion_frame = MotionFrame()
         self.receiver = UdpReceiver(
             self.diagnostics,
             self._process_packet,
             self.bridge.status.emit,
+            self._process_motion,
         )
         self._backend: Any = None
         self._mouse_backend: Any = None
+        self._motion_gamepad_backend: Any = None
         self._backend_lock = threading.RLock()
         self._last_connected = False
         self._latest_packet: ControllerPacket | None = None
@@ -628,6 +637,21 @@ class MainWindow(QMainWindow):
         self.mode_form_label = QLabel(tr(self.data["language"], "mode"))
         form.addRow(self.mode_form_label, self.mode_combo)
 
+        motion_row = QHBoxLayout()
+        self.motion_enabled_checkbox = QCheckBox(
+            "Controles por movimiento" if self.data["language"] == "es" else "Motion controls"
+        )
+        self.motion_enabled_checkbox.setChecked(bool(self.data.get("motion_enabled", False)))
+        self.motion_enabled_checkbox.toggled.connect(self._motion_enabled_changed)
+        self.motion_configure_button = QPushButton(
+            "Configurar" if self.data["language"] == "es" else "Configure"
+        )
+        self.motion_configure_button.clicked.connect(self._show_motion_controls_dialog)
+        motion_row.addWidget(self.motion_enabled_checkbox)
+        motion_row.addStretch(1)
+        motion_row.addWidget(self.motion_configure_button)
+        form.addRow(motion_row)
+
         self.gamepad_type_combo = QComboBox()
         self.gamepad_type_combo.addItem(
             tr(self.data["language"], "controller_playstation"), "playstation"
@@ -988,6 +1012,10 @@ class MainWindow(QMainWindow):
         self.language_form_label.setText(tr(language, "language"))
         self.theme_form_label.setText(tr(language, "theme"))
         self.mode_form_label.setText(tr(language, "mode"))
+        self.motion_enabled_checkbox.setText(
+            "Controles por movimiento" if language == "es" else "Motion controls"
+        )
+        self.motion_configure_button.setText("Configurar" if language == "es" else "Configure")
         self.gamepad_type_form_label.setText(tr(language, "controller_type"))
         self.tutorial_button.setText(tr(language, "tutorial"))
         self.additional_tutorial_button.setText(tr(language, "more_guides"))
@@ -1030,7 +1058,7 @@ class MainWindow(QMainWindow):
         language = self.data.get("language", "es")
         topic_keys = [
             "guide_gamepad", "guide_keyboard", "guide_profiles",
-            "guide_macros", "guide_sticks", "guide_diagnostics",
+            "guide_macros", "guide_sticks", "guide_diagnostics", "guide_motion",
         ]
         labels = [tr(language, key) for key in topic_keys]
         dialog = QDialog(self)
@@ -1097,6 +1125,11 @@ class MainWindow(QMainWindow):
                 "Conecta PC y 3DS a la misma red, introduce en la 3DS la IP que muestra Conexion y permite el puerto UDP en el firewall. Diagnostico muestra paquetes, secuencias, ACK, intervalo, jitter y estado del backend. Si no hay entradas, revisa la IP, el puerto, el firewall y el aislamiento del hotspot."
                 if language == "es" else
                 "Connect the PC and 3DS to the same network, enter the IP shown on the Connection page in the 3DS, and allow the UDP port through the firewall. Diagnostics shows packets, sequences, ACKs, interval, jitter and backend state. If no input arrives, check the IP, port, firewall and hotspot isolation."
+            ),
+            (
+                "Activa Controles por movimiento junto al selector Gamepad/Teclado y abre Configurar. Calibra primero el giroscopio manteniendo la 3DS quieta: se promedian 64 muestras. Centrar inclinacion toma la posicion actual como neutra; si aun no hay muestras, se completa al llegar la primera valida. Salidas: joystick mueve el stick elegido, cruceta pulsa direcciones y raton genera desplazamiento relativo. Modo: Giroscopio responde a velocidad angular; Inclinacion usa la gravedad (ROLL/PITCH) y no puede obtener rumbo absoluto YAW. Joystick de destino selecciona el stick izquierdo o derecho. Ejes X/Y del giroscopio eligen componentes X/Y/Z; en inclinacion se eligen ROLL/PITCH. Invertir cambia el sentido de cada eje. Sensibilidad del movimiento amplifica la respuesta (25-400 %), zona muerta filtra movimiento pequeno (0-50 %), umbral define cuando se pulsa una direccion (20-90 %) y sensibilidad del raton ajusta el desplazamiento (25-400 %). Key Mapper tiene una sola activacion global y un editor UUID para controles fisicos y las cuatro direcciones."
+                if language == "es" else
+                "Enable Motion controls beside the Gamepad/Keyboard selector and open Configure. Calibrate the gyroscope first while keeping the 3DS still; 64 samples are averaged. Recenter tilt to make the current position neutral; if no samples have arrived yet, it completes on the first valid sample. Outputs: joystick moves the selected stick, D-pad presses directions and mouse emits relative movement. Mode: Gyroscope responds to angular velocity; Tilt uses gravity (ROLL/PITCH) and cannot provide absolute heading/YAW. Target stick chooses left or right. Gyroscope X/Y axes select components X/Y/Z; tilt axes select ROLL/PITCH. Invert changes each axis direction. Motion sensitivity scales response (25-400 %), dead zone filters small movement (0-50 %), direction threshold controls when a direction is pressed (20-90 %) and mouse sensitivity scales relative movement (25-400 %). Key Mapper has one global enable switch and a UUID editor for physical controls and the four motion directions."
             ),
         ]
         box = QMessageBox(self)
@@ -1231,7 +1264,206 @@ class MainWindow(QMainWindow):
         self._tuning_save_timer.stop()
         self.store.save()
 
-    def _port_changed(self, port: int) -> None:
+    def _port_changed(self, port: int) -> None:    def _motion_enabled_changed(self, enabled: bool) -> None:
+        self.data["motion_enabled"] = bool(enabled)
+        self._motion_engine.clear_output_state()
+        self._latest_motion_frame = MotionFrame()
+        self.store.save()
+        self._refresh_backend(force=True)
+
+    def _display_motion_calibration(self, kind: str) -> None:
+        language = self.data.get("language", "es")
+        if kind == "gyro":
+            message = "Giroscopio calibrado correctamente." if language == "es" else "Gyroscope calibrated successfully."
+        else:
+            message = "Inclinación centrada correctamente." if language == "es" else "Tilt reference centered successfully."
+        self.statusBar().showMessage(message, 5000)
+        self.diagnostics.event(message)
+
+    def _show_motion_controls_dialog(self) -> None:
+        language = self.data.get("language", "es")
+        es = language == "es"
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Configuración de controles por movimiento" if es else "Motion control settings")
+        dialog.resize(560, 690)
+        outer = QVBoxLayout(dialog)
+
+        calibration_box = QGroupBox("1 · Calibración" if es else "1 · Calibration")
+        calibration_layout = QHBoxLayout(calibration_box)
+        gyro_button = QPushButton("Calibrar giroscopio" if es else "Calibrate gyroscope")
+        tilt_button = QPushButton("Centrar inclinación" if es else "Recenter tilt")
+        calibration_layout.addWidget(gyro_button)
+        calibration_layout.addWidget(tilt_button)
+        outer.addWidget(calibration_box)
+
+        instructions = QLabel(
+            "Mantén la 3DS quieta durante la calibración del giroscopio. El aviso aparecerá cuando se reciban las 64 muestras."
+            if es else
+            "Keep the 3DS still during gyroscope calibration. A success notice appears after all 64 samples arrive."
+        )
+        instructions.setWordWrap(True)
+        outer.addWidget(instructions)
+
+        gyro_button.clicked.connect(lambda: (
+            self._motion_engine.begin_gyro_calibration(64),
+            self.statusBar().showMessage("Calibración del giroscopio iniciada…" if es else "Gyroscope calibration started…", 5000)
+        ))
+        def begin_tilt_recenter():
+            immediate = self._motion_engine.recenter_tilt()
+            message = (
+                "Inclinación centrada correctamente." if immediate else
+                "Centrado pendiente: espera la primera muestra válida."
+            ) if es else (
+                "Tilt reference centered successfully." if immediate else
+                "Recenter pending: waiting for the first valid sample."
+            )
+            self.statusBar().showMessage(message, 5000)
+        tilt_button.clicked.connect(begin_tilt_recenter)
+
+        scroll_content = QWidget()
+        form = QFormLayout(scroll_content)
+        form.setFieldGrowthPolicy(QFormLayout.ExpandingFieldsGrow)
+
+        def add_check(key: str, label: str) -> QCheckBox:
+            widget = QCheckBox(label)
+            widget.setChecked(bool(self.data.get(key, False)))
+            form.addRow(widget)
+            return widget
+
+        def add_combo(key: str, label: str, items: list[tuple[str, object]]) -> QComboBox:
+            widget = QComboBox()
+            for text, value in items:
+                widget.addItem(text, value)
+            current = self.data.get(key)
+            index = next((i for i in range(widget.count()) if widget.itemData(i) == current), 0)
+            widget.setCurrentIndex(index)
+            form.addRow(label, widget)
+            return widget
+
+        def add_spin(key: str, label: str, minimum: int, maximum: int, suffix: str = " %") -> QSpinBox:
+            widget = QSpinBox()
+            widget.setRange(minimum, maximum)
+            widget.setValue(int(self.data.get(key, minimum)))
+            widget.setSuffix(suffix)
+            form.addRow(label, widget)
+            return widget
+
+        output_box = QGroupBox("2 · Salidas" if es else "2 · Outputs")
+        output_layout = QFormLayout(output_box)
+        gamepad = QCheckBox("Joystick" if es else "Joystick output")
+        gamepad.setChecked(bool(self.data.get("motion_gamepad", True)))
+        dpad = QCheckBox("Cruceta del mando" if es else "Controller D-pad")
+        dpad.setChecked(bool(self.data.get("motion_dpad", False)))
+        mouse = QCheckBox("Ratón" if es else "Mouse")
+        mouse.setChecked(bool(self.data.get("motion_mouse", False)))
+        output_layout.addRow(gamepad)
+        output_layout.addRow(dpad)
+        output_layout.addRow(mouse)
+        outer.addWidget(output_box)
+
+        mode_box = QGroupBox("3 · Modo y destino" if es else "3 · Mode and target")
+        mode_form = QFormLayout(mode_box)
+        mode = QComboBox()
+        mode.addItem("Giroscopio · velocidad angular" if es else "Gyroscope · angular velocity", "gyroscope")
+        mode.addItem("Inclinación · gravedad (ROLL/PITCH)" if es else "Tilt · gravity (ROLL/PITCH)", "tilt")
+        mode.setCurrentIndex(0 if self.data.get("motion_mode") == "gyroscope" else 1)
+        mode_form.addRow("Modo" if es else "Mode", mode)
+        target = QComboBox()
+        target.addItem("Joystick derecho" if es else "Right stick", "right")
+        target.addItem("Joystick izquierdo" if es else "Left stick", "left")
+        target.setCurrentIndex(0 if self.data.get("motion_target_stick", "right") == "right" else 1)
+        mode_form.addRow("Joystick de destino" if es else "Target stick", target)
+        outer.addWidget(mode_box)
+
+        axes_box = QGroupBox("4 · Ejes e inversiones" if es else "4 · Axes and inversion")
+        axes_form = QFormLayout(axes_box)
+        def axis_combo(label: str, key: str, names: list[str], default: int):
+            combo = QComboBox()
+            for i, name in enumerate(names):
+                combo.addItem(name, i)
+            combo.setCurrentIndex(max(0, min(len(names) - 1, int(self.data.get(key, default)))))
+            axes_form.addRow(label, combo)
+            return combo
+        gyro_axes = ["X", "Y", "Z"]
+        tilt_axes = ["ROLL", "PITCH"]
+        gyro_x = axis_combo("Eje horizontal del giroscopio" if es else "Gyroscope horizontal axis", "motion_x_axis", gyro_axes, 2)
+        gyro_y = axis_combo("Eje vertical del giroscopio" if es else "Gyroscope vertical axis", "motion_y_axis", gyro_axes, 1)
+        tilt_x = axis_combo("Eje horizontal de inclinación" if es else "Tilt horizontal axis", "motion_tilt_x_axis", tilt_axes, 0)
+        tilt_y = axis_combo("Eje vertical de inclinación" if es else "Tilt vertical axis", "motion_tilt_y_axis", tilt_axes, 1)
+        invert_x = QCheckBox("Invertir eje horizontal" if es else "Invert horizontal axis")
+        invert_x.setChecked(bool(self.data.get("motion_invert_x", False)))
+        axes_form.addRow(invert_x)
+        invert_y = QCheckBox("Invertir eje vertical" if es else "Invert vertical axis")
+        invert_y.setChecked(bool(self.data.get("motion_invert_y", False)))
+        axes_form.addRow(invert_y)
+        outer.addWidget(axes_box)
+
+        sensitivity_box = QGroupBox("5 · Sensibilidad y umbrales" if es else "5 · Sensitivity and thresholds")
+        sensitivity_form = QFormLayout(sensitivity_box)
+        def add_sensitivity(key: str, label: str, minimum: int, maximum: int):
+            widget = QSpinBox()
+            widget.setRange(minimum, maximum)
+            widget.setSuffix(" %")
+            widget.setValue(int(self.data.get(key, 100)))
+            sensitivity_form.addRow(label, widget)
+            return widget
+        motion_sensitivity = add_sensitivity("motion_sensitivity", "Sensibilidad del movimiento" if es else "Motion sensitivity", 25, 400)
+        deadzone = add_sensitivity("motion_deadzone", "Zona muerta" if es else "Dead zone", 0, 50)
+        threshold = add_sensitivity("motion_button_threshold", "Umbral de direcciones" if es else "Direction threshold", 20, 90)
+        mouse_sensitivity = add_sensitivity("motion_mouse_sensitivity", "Sensibilidad del ratón" if es else "Mouse sensitivity", 25, 400)
+        outer.addWidget(sensitivity_box)
+
+        scroll = QScrollArea(dialog)
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(scroll_content)
+        # Place the scrollable configuration below the calibration area.
+        outer.addWidget(scroll, 1)
+        scroll_content_layout = scroll_content.layout()
+        if scroll_content_layout is None:
+            scroll_content_layout = QVBoxLayout(scroll_content)
+        scroll_content_layout.addWidget(output_box)
+        scroll_content_layout.addWidget(mode_box)
+        scroll_content_layout.addWidget(axes_box)
+        scroll_content_layout.addWidget(sensitivity_box)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel, dialog)
+        buttons.button(QDialogButtonBox.Save).setText("Guardar" if es else "Save")
+        buttons.button(QDialogButtonBox.Cancel).setText("Cancelar" if es else "Cancel")
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        outer.addWidget(buttons)
+
+        if dialog.exec() != QDialog.Accepted:
+            return
+        before = (self.data.get("motion_mode"), self.data.get("motion_tilt_x_axis"),
+                  self.data.get("motion_tilt_y_axis"), self.data.get("motion_invert_x"),
+                  self.data.get("motion_invert_y"))
+        self.data.update({
+            "motion_gamepad": gamepad.isChecked(),
+            "motion_dpad": dpad.isChecked(),
+            "motion_mouse": mouse.isChecked(),
+            "motion_mode": mode.currentData(),
+            "motion_target_stick": target.currentData(),
+            "motion_x_axis": gyro_x.currentData(),
+            "motion_y_axis": gyro_y.currentData(),
+            "motion_tilt_x_axis": tilt_x.currentData(),
+            "motion_tilt_y_axis": tilt_y.currentData(),
+            "motion_invert_x": invert_x.isChecked(),
+            "motion_invert_y": invert_y.isChecked(),
+            "motion_sensitivity": motion_sensitivity.value(),
+            "motion_deadzone": deadzone.value(),
+            "motion_button_threshold": threshold.value(),
+            "motion_mouse_sensitivity": mouse_sensitivity.value(),
+        })
+        after = (self.data["motion_mode"], self.data["motion_tilt_x_axis"],
+                 self.data["motion_tilt_y_axis"], self.data["motion_invert_x"],
+                 self.data["motion_invert_y"])
+        if before != after:
+            self._motion_engine.reset_tilt_reference()
+        self.store.save()
+        self._refresh_backend(force=True)
+
+
         self.data["port"] = int(port)
         self.store.save()
         if self.receiver.running:
@@ -1239,52 +1471,107 @@ class MainWindow(QMainWindow):
 
     def _refresh_backend(self, force: bool = False) -> None:
         with self._backend_lock:
-            old, old_mouse = self._backend, self._mouse_backend
+            old, old_mouse, old_motion = self._backend, self._mouse_backend, self._motion_gamepad_backend
             self._backend = None
             self._mouse_backend = None
-            for previous in (old, old_mouse):
+            self._motion_gamepad_backend = None
+            for previous in (old, old_mouse, old_motion):
                 if previous is not None:
-                    try: previous.close()
-                    except Exception as error: self.diagnostics.backend_error(f"Error al liberar backend: {error}")
+                    try:
+                        previous.close()
+                    except Exception as error:
+                        self.diagnostics.backend_error(f"Error al liberar backend: {error}")
             if not (force or self.receiver.running):
                 self.diagnostics.set_backend_status("Backend seleccionado; se inicializa al iniciar recepción")
                 return
             try:
                 if self.data["mode"] == "gamepad":
-                    self._backend = create_gamepad_backend(self.data["deadzone"], self.data["sensitivity"], self.data["right_deadzone"], self.data["right_sensitivity"], self.data["gamepad_type"])
+                    self._backend = create_gamepad_backend(
+                        self.data["deadzone"], self.data["sensitivity"],
+                        self.data["right_deadzone"], self.data["right_sensitivity"],
+                        self.data["gamepad_type"],
+                    )
                 else:
                     self._backend = KeyboardBackend(self.data["keyboard_mapping"], self.data["macro_mapping"])
-                try: self._mouse_backend = create_mouse_backend(self.data["touchpad_sensitivity"])
+                    if self.data.get("motion_enabled") and (
+                        self.data.get("motion_gamepad", True) or self.data.get("motion_dpad", False)
+                    ):
+                        self._motion_gamepad_backend = create_gamepad_backend(
+                            0, 100, 0, 100, self.data["gamepad_type"]
+                        )
+                try:
+                    self._mouse_backend = create_mouse_backend(self.data["touchpad_sensitivity"])
                 except Exception as error:
                     self._mouse_backend = None
                     self.diagnostics.backend_error(f"Ratón virtual no disponible: {error}")
                 if self.data["mode"] == "gamepad":
                     controller_label = "Xbox 360" if self.data["gamepad_type"] == "xbox360" else "DualShock 4"
-                    label = f"{controller_label} virtual + ratón"
+                    label = f"{controller_label} virtual"
                 else:
-                    label = "Teclado virtual + ratón"
+                    label = "Teclado virtual"
+                if self._motion_gamepad_backend is not None:
+                    label += " + mando para movimiento"
+                if self.data.get("motion_enabled") and self.data.get("motion_mouse"):
+                    label += " + ratón de movimiento"
                 self.diagnostics.set_backend_status(f"{label} · listo")
                 self.diagnostics.event(f"Backend inicializado: {label}")
             except Exception as error:
                 self._backend = None
+                self._motion_gamepad_backend = None
                 self.diagnostics.backend_error(str(error))
+
     def _process_packet(self, packet: ControllerPacket) -> None:
-        # La pantalla no debe esperar escrituras lentas en ViGEm/uinput.
+        # The UDP worker never waits for the Qt UI thread.
         self.bridge.packet.emit(packet)
         with self._backend_lock:
+            self._latest_packet = packet
             backend = self._backend
             if backend is not None:
-                if self.data["mode"] == "gamepad": backend.apply(packet)
-                else: backend.apply(packet, self.data["deadzone"], self.data["sensitivity"])
+                if self.data["mode"] == "gamepad":
+                    motion_frame = self._latest_motion_frame if self.data.get("motion_enabled") else None
+                    backend.apply(packet, motion_frame, self.data)
+                else:
+                    backend.apply(packet, self.data["deadzone"], self.data["sensitivity"])
             if self._mouse_backend is not None:
-                try: self._mouse_backend.apply(packet)
-                except Exception as error: self.diagnostics.backend_error(f"Error de ratón virtual: {error}")
+                try:
+                    self._mouse_backend.apply(packet)
+                except Exception as error:
+                    self.diagnostics.backend_error(f"Error de ratón virtual: {error}")
+
+    def _process_motion(self, _source: str, packet) -> None:
+        try:
+            settings = MotionControlSettings.from_mapping(self.data)
+            frame = self._motion_engine.process(packet, settings)
+            if self._motion_engine.consume_gyro_calibration_completed():
+                self.bridge.motion_calibrated.emit("gyro")
+            if self._motion_engine.consume_tilt_recenter_completed():
+                self.bridge.motion_calibrated.emit("tilt")
+            with self._backend_lock:
+                self._latest_motion_frame = frame
+                if not settings.enabled:
+                    return
+                if self.data["mode"] == "gamepad" and self._backend is not None:
+                    if self._latest_packet is not None:
+                        self._backend.apply(self._latest_packet, frame, self.data)
+                    else:
+                        self._backend.apply_motion(frame, self.data)
+                elif self._motion_gamepad_backend is not None:
+                    self._motion_gamepad_backend.apply_motion(frame, self.data)
+                if settings.mouse and self._mouse_backend is not None and (frame.mouse_dx or frame.mouse_dy):
+                    self._mouse_backend.apply_motion(frame.mouse_dx, frame.mouse_dy, settings.mouse_sensitivity)
+        except Exception as error:
+            self.diagnostics.backend_error(f"Error de controles por movimiento: {error}")
+
     def _neutralize_backend(self) -> None:
         with self._backend_lock:
-            for backend in (self._backend, self._mouse_backend):
+            for backend in (self._backend, self._mouse_backend, self._motion_gamepad_backend):
                 if backend is not None:
-                    try: backend.release_all()
-                    except Exception as error: self.diagnostics.backend_error(str(error))
+                    try:
+                        backend.release_all()
+                    except Exception as error:
+                        self.diagnostics.backend_error(str(error))
+
+
     def _selected_bind_address(self) -> str:
         return str(self.interface_combo.currentData() or "0.0.0.0")
 
