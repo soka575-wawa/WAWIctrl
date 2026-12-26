@@ -40,6 +40,10 @@ TEXT = {
         "port": "Puerto UDP", "mode": "Modo de salida", "gamepad": "Mando virtual",
         "keyboard": "Teclado", "controller_type": "Tipo de mando",
         "controller_playstation": "PlayStation (DualShock 4)", "controller_xbox": "Xbox 360",
+        "invert_stick_x": "Invertir eje horizontal de los sticks",
+        "invert_stick_y": "Invertir eje vertical de los sticks",
+        "invert_dpad_x": "Invertir izquierda / derecha de la cruceta",
+        "invert_dpad_y": "Invertir arriba / abajo de la cruceta",
         "status": "Estado de conexión",
         "packets": "Paquetes válidos", "rate": "Paquetes/s", "interval": "Intervalo medio",
         "loss": "Pérdida estimada", "sender": "Origen de entrada",
@@ -138,6 +142,10 @@ TEXT = {
         "port": "UDP port", "mode": "Output mode", "gamepad": "Virtual gamepad",
         "keyboard": "Keyboard", "controller_type": "Controller type",
         "controller_playstation": "PlayStation (DualShock 4)", "controller_xbox": "Xbox 360",
+        "invert_stick_x": "Invert horizontal stick axes",
+        "invert_stick_y": "Invert vertical stick axes",
+        "invert_dpad_x": "Invert D-pad left / right",
+        "invert_dpad_y": "Invert D-pad up / down",
         "status": "Connection status",
         "packets": "Valid packets", "rate": "Packets/s", "interval": "Average interval",
         "loss": "Estimated loss", "sender": "Input source",
@@ -800,6 +808,22 @@ class MainWindow(QMainWindow):
         self.gamepad_type_form_label = QLabel(tr(self.data["language"], "controller_type"))
         form.addRow(self.gamepad_type_form_label, self.gamepad_type_combo)
 
+        self.invert_stick_x_checkbox = QCheckBox(tr(self.data["language"], "invert_stick_x"))
+        self.invert_stick_y_checkbox = QCheckBox(tr(self.data["language"], "invert_stick_y"))
+        self.invert_dpad_x_checkbox = QCheckBox(tr(self.data["language"], "invert_dpad_x"))
+        self.invert_dpad_y_checkbox = QCheckBox(tr(self.data["language"], "invert_dpad_y"))
+        for key, checkbox in (
+            ("invert_stick_x", self.invert_stick_x_checkbox),
+            ("invert_stick_y", self.invert_stick_y_checkbox),
+            ("invert_dpad_x", self.invert_dpad_x_checkbox),
+            ("invert_dpad_y", self.invert_dpad_y_checkbox),
+        ):
+            checkbox.setChecked(bool(self.data.get(key, False)))
+            checkbox.toggled.connect(
+                lambda enabled, setting=key: self._axis_inversion_changed(setting, enabled)
+            )
+            form.addRow(checkbox)
+
         self.tutorial_button = QPushButton(tr(self.data["language"], "tutorial"))
         self.tutorial_button.clicked.connect(lambda: self._show_tutorial(first_run=False))
         self.additional_tutorial_button = QPushButton(tr(self.data["language"], "more_guides"))
@@ -1176,6 +1200,10 @@ class MainWindow(QMainWindow):
             else ("Configurar" if language == "es" else "Configure")
         )
         self.gamepad_type_form_label.setText(tr(language, "controller_type"))
+        self.invert_stick_x_checkbox.setText(tr(language, "invert_stick_x"))
+        self.invert_stick_y_checkbox.setText(tr(language, "invert_stick_y"))
+        self.invert_dpad_x_checkbox.setText(tr(language, "invert_dpad_x"))
+        self.invert_dpad_y_checkbox.setText(tr(language, "invert_dpad_y"))
         self.tutorial_button.setText(tr(language, "tutorial"))
         self.additional_tutorial_button.setText(tr(language, "more_guides"))
         self.deadzone_form_label.setText(tr(language, "deadzone"))
@@ -1459,6 +1487,12 @@ class MainWindow(QMainWindow):
 
     def _autostart_changed(self, enabled: bool) -> None:
         self.data["autostart"] = bool(enabled)
+        self.store.save()
+
+    def _axis_inversion_changed(self, key: str, enabled: bool) -> None:
+        if key not in ("invert_stick_x", "invert_stick_y", "invert_dpad_x", "invert_dpad_y"):
+            return
+        self.data[key] = bool(enabled)
         self.store.save()
 
     def _mode_changed(self) -> None:
@@ -1834,7 +1868,11 @@ class MainWindow(QMainWindow):
                     motion_frame = self._latest_motion_frame if self.data.get("motion_enabled") else None
                     backend.apply(packet, motion_frame, self.data)
                 else:
-                    backend.apply(packet, self.data["deadzone"], self.data["sensitivity"])
+                    backend.apply(
+                        packet, self.data["deadzone"], self.data["sensitivity"],
+                        self.data["invert_stick_x"], self.data["invert_stick_y"],
+                        self.data["invert_dpad_x"], self.data["invert_dpad_y"],
+                    )
             if self._mouse_backend is not None:
                 try:
                     self._mouse_backend.apply(packet)
@@ -1998,6 +2036,10 @@ class MainWindow(QMainWindow):
             (self.right_sensitivity_value, self.data["right_sensitivity"]),
             (self.touchpad_sensitivity_slider, self.data["touchpad_sensitivity"]),
             (self.touchpad_sensitivity_value, self.data["touchpad_sensitivity"]),
+            (self.invert_stick_x_checkbox, self.data["invert_stick_x"]),
+            (self.invert_stick_y_checkbox, self.data["invert_stick_y"]),
+            (self.invert_dpad_x_checkbox, self.data["invert_dpad_x"]),
+            (self.invert_dpad_y_checkbox, self.data["invert_dpad_y"]),
             (self.auto_start_checkbox, self.data["autostart"]),
         )
         for widget, value in controls:

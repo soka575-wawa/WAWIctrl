@@ -142,7 +142,8 @@ class WindowsGamepadBackend:
         invert_stick_y = bool(settings.get("invert_stick_y", False))
         invert_dpad_x = bool(settings.get("invert_dpad_x", False))
         invert_dpad_y = bool(settings.get("invert_dpad_y", False))
-        motion_directions = set(motion_frame.directions if use_motion_dpad else ())
+        raw_motion_directions = set(motion_frame.directions if use_motion_dpad else ())
+        motion_directions = set(raw_motion_directions)
         if invert_dpad_y:
             motion_directions = {
                 ("MOTION_DOWN" if name == "MOTION_UP" else
@@ -187,7 +188,7 @@ class WindowsGamepadBackend:
                 self.pad.release_special_button(special_button=special)
             self._guide_pressed = guide
             self.pad.directional_pad(direction=self._dpad_direction(
-                packet, motion_directions, invert_x=invert_dpad_x, invert_y=invert_dpad_y
+                packet, raw_motion_directions, invert_x=invert_dpad_x, invert_y=invert_dpad_y
             ))
             trigger_states = {
                 "left": packet.left_trigger_digital and packet.left_trigger_pressed,
@@ -244,7 +245,8 @@ class WindowsGamepadBackend:
         self._pressed.clear()
         self._guide_pressed = False
         self._trigger_pressed = {"left": False, "right": False}
-        directions = set(motion_frame.directions if motion_settings.get("motion_dpad", False) else ())
+        raw_directions = set(motion_frame.directions if motion_settings.get("motion_dpad", False) else ())
+        directions = set(raw_directions)
         invert_dpad_x = bool(motion_settings.get("invert_dpad_x", False))
         invert_dpad_y = bool(motion_settings.get("invert_dpad_y", False))
         if invert_dpad_y:
@@ -255,7 +257,7 @@ class WindowsGamepadBackend:
                            "MOTION_RIGHT" if name == "MOTION_LEFT" else name) for name in directions}
         if self.gamepad_type == "playstation":
             self.pad.directional_pad(direction=self._dpad_direction(
-                None, directions, invert_x=invert_dpad_x, invert_y=invert_dpad_y
+                None, raw_directions, invert_x=invert_dpad_x, invert_y=invert_dpad_y
             ))
         else:
             for bit, name in ((8, "MOTION_UP"), (9, "MOTION_DOWN"),
