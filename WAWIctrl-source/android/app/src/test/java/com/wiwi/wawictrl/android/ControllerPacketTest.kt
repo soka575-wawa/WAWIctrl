@@ -97,6 +97,84 @@ class ControllerPacketTest {
     }
 
     @Test
+    fun decodesV4TouchpadAndNew3dsInputSourceFlag() {
+        val bytes = ByteBuffer.allocate(ControllerPacket.SIZE_V4).order(ByteOrder.BIG_ENDIAN)
+            .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
+            .put(4.toByte()).put(0x1F.toByte()).putShort(9.toShort()).putInt(0x3001)
+            .putShort((-12).toShort()).putShort(34.toShort()).putShort(200.toShort()).putShort(100.toShort())
+            .putShort((-56).toShort()).putShort(78.toShort()).put(123.toByte()).put(234.toByte())
+            .put(0x1C.toByte()).put(0x07.toByte()).putShort((-11).toShort()).putShort(22.toShort()).array()
+        val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))
+        assertEquals(4, packet.protocolVersion)
+        assertEquals(true, packet.physicalEnabled)
+        assertEquals(true, packet.touchscreenEnabled)
+        assertEquals(true, packet.new3dsInputsEnabled)
+        assertEquals(true, packet.touchpadContact)
+        assertEquals(true, packet.mouseLeftClick)
+        assertEquals(true, packet.mouseRightClick)
+        assertEquals(false, packet.mouseLeftHeld)
+        assertEquals(false, packet.mouseRightHeld)
+        assertEquals(-11, packet.mouseDx)
+        assertEquals(22, packet.mouseDy)
+        assertEquals(-56, packet.rightStickX)
+        assertEquals(78, packet.rightStickY)
+    }
+
+    @Test
+    fun decodesV5RawNew3dsCStickAndZlZr() {
+        val bytes = ByteBuffer.allocate(ControllerPacket.SIZE_V5).order(ByteOrder.BIG_ENDIAN)
+            .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
+            .put(5.toByte()).put(0x1F.toByte()).putShort(10.toShort()).putInt(0)
+            .putShort(0).putShort(0).putShort(0).putShort(0)
+            .putShort((-31).toShort()).putShort(42.toShort()).put(0).put(0)
+            .put(0x1C.toByte()).put(0x18.toByte()).putShort(0).putShort(0)
+            .putShort((-31).toShort()).putShort(42.toShort()).put(3.toByte()).array()
+        val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))
+        assertEquals(5, packet.protocolVersion)
+        assertEquals(-31, packet.new3dsCStickX)
+        assertEquals(42, packet.new3dsCStickY)
+        assertEquals(-31, packet.rightStickX)
+        assertEquals(42, packet.rightStickY)
+        assertEquals(true, packet.new3dsZlPressed)
+        assertEquals(true, packet.new3dsZrPressed)
+        assertEquals(true, packet.mouseLeftHeld)
+        assertEquals(true, packet.mouseRightHeld)
+    }
+
+    @Test
+    fun inputUiRefreshGateNeverDropsShortButtonOrNew3dsTransitions() {
+        val gate = ControllerPacketUiRefreshGate(periodicRefreshMs = 50L)
+        val neutral = ControllerPacket(
+            sequence = 1, buttons = 0, circleX = 0, circleY = 0,
+            touching = false, touchX = 0, touchY = 0, protocolVersion = 5,
+            new3dsInputsEnabled = true
+        )
+        assertEquals(true, gate.shouldRefresh(neutral, 100L))
+
+        val pressed = neutral.copy(sequence = 2, new3dsZlPressed = true)
+        assertEquals(true, gate.shouldRefresh(pressed, 105L))
+        val released = neutral.copy(sequence = 3)
+        assertEquals(true, gate.shouldRefresh(released, 112L))
+
+        val cStickMoved = neutral.copy(
+            sequence = 4, rightStickX = -31, rightStickY = 42,
+            new3dsCStickX = -31, new3dsCStickY = 42
+        )
+        assertEquals(true, gate.shouldRefresh(cStickMoved, 118L))
+        assertEquals(false, gate.shouldRefresh(cStickMoved.copy(sequence = 5), 130L))
+        assertEquals(true, gate.shouldRefresh(cStickMoved.copy(sequence = 6), 170L))
+    }
+
+    @Test
+    fun v4SourceFlagsCanDisableEachInputSource() {
+        val bytes = validV4Packet().also { it[26] = 0 }
+        val packet = requireNotNull(ControllerPacket.decode(bytes, bytes.size))
+        assertEquals(false, packet.physicalEnabled)
+        assertEquals(false, packet.touchscreenEnabled)
+        assertEquals(false, packet.new3dsInputsEnabled)
+    }
+
+    @Test
     fun semanticControllerStateIgnoresSequenceButDetectsInputChanges() {
         val first = requireNotNull(ControllerPacket.decode(validV2Packet(), ControllerPacket.SIZE_V2))
         val keepalive = requireNotNull(ControllerPacket.decode(
@@ -126,6 +204,18 @@ class ControllerPacketTest {
     }
 
     @Test
+    fun keyboardStateDetectsAnalogAndDigitalTriggerTransitions() {
+        val neutral = requireNotNull(ControllerPacket.decode(validV2Packet(), ControllerPacket.SIZE_V2))
+        val digital = neutral.copy(leftTriggerDigitalMode = true)
+        val pressed = digital.copy(leftTriggerPressed = true)
+        val analog = neutral.copy(rightTriggerValue = 160)
+        assertEquals(false, neutral.hasSameKeyboardInput(digital))
+        assertEquals(false, digital.hasSameKeyboardInput(pressed))
+        assertEquals(false, neutral.hasSameKeyboardInput(analog))
+        assertEquals(true, neutral.hasSameKeyboardInput(neutral.copy(sequence = 55)))
+    }
+
+    @Test
     fun rejectsMismatchedV1AndV2Lengths() {
         val oversizedV1 = validPacket().copyOf(ControllerPacket.SIZE_V2)
         assertNull(ControllerPacket.decode(oversizedV1, oversizedV1.size))
@@ -139,6 +229,14 @@ class ControllerPacketTest {
         .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
         .put(1.toByte()).put(0.toByte()).putShort(0).putInt(0).putShort(0).putShort(0).putShort(0).putShort(0)
         .array()
+
+    private fun validV4Packet(): ByteArray = ByteBuffer.allocate(ControllerPacket.SIZE_V4)
+        .order(ByteOrder.BIG_ENDIAN)
+        .put(byteArrayOf('3'.code.toByte(), 'D'.code.toByte(), 'C'.code.toByte(), 'P'.code.toByte()))
+        .put(4.toByte()).put(0.toByte()).putShort(0).putInt(0)
+        .putShort(0).putShort(0).putShort(0).putShort(0)
+        .putShort(0).putShort(0).put(0).put(0)
+        .put(0x1C.toByte()).put(0.toByte()).putShort(0).putShort(0).array()
 
     private fun validV2Packet(): ByteArray = ByteBuffer.allocate(ControllerPacket.SIZE_V2)
         .order(ByteOrder.BIG_ENDIAN)

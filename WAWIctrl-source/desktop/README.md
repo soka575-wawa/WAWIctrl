@@ -1,19 +1,23 @@
-# WAWIctrl Desktop 1.3
+# WAWIctrl for Windows and Linux
 
-WAWIctrl Desktop is the Windows/Linux receiver companion for **WAWIctrl for 3DS**. It receives 3DCP packets over local UDP (default port **4950**) and exposes controller input as a virtual gamepad or global keyboard events.
+WAWIctrl for Windows and WAWIctrl for Linux are the desktop receiver builds for **WAWIctrl for Nintendo 3DS**. It receives 3DCP packets over local UDP (default port **4950**) and exposes controller input as a virtual gamepad or global keyboard events.
 
-This desktop receiver is included in the **published [WAWIctrl 1.3 release](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3)**. The Windows and Linux packages passed unit tests, GUI smoke tests, packaged startup checks and the Linux Ubuntu 22.04-to-24.04 compatibility check. The GitHub Release assets and source builds use the same executable names: `WAWIctrlDesktop.exe` (Windows) and `WAWIctrlDesktop` (Linux).
+This branch prepares the upcoming **WAWIctrl 2.0** release; the published stable version remains 1.3. The package metadata and in-app footer report version 2.0. The Windows application is titled **WAWIctrl for Windows** and builds as `wawictrlforwindows.exe`; Linux is titled **WAWIctrl for Linux** and builds as `wawictrlforlinux`. The published 1.3 release keeps its original filenames; these names apply to the 2.0 build.
 
 ## Features
 
-- Decodes 3DCP v1 (20 bytes) and v2 (26 bytes), and sends 3DCA v1 acknowledgements.
+- Decodes 3DCP v1 (20 bytes), v2 (26 bytes), v4 (32 bytes) and v5 (37 bytes), and sends 3DCA v1 acknowledgements.
 - Supports analog and digital L2/R2; the input screen displays trigger mode and live pressure/state.
+- Provides a persistent virtual controller profile selector for PlayStation DualShock 4 and Xbox 360. Switch Pro emulation is not included.
+- Handles relative touchpad mouse movement, left/right clicks and held-button dragging from the 3DS.
+- Displays New 3DS C-stick and physical ZL/ZR inputs when available in 3DCP v5.
+- Responds to 3DS automatic receiver-discovery probes (3DCD v1) on the active UDP listener.
 - Linux virtual gamepad and keyboard output use `/dev/uinput`.
 - Windows virtual gamepad output uses `vgamepad` and ViGEmBus 1.22.0. The app can download the official installer, verify its SHA-256 against Microsoft's WinGet manifest and launch it through Windows UAC. This is a one-time system-driver installation; restart WAWIctrl afterward.
 - Windows keyboard output uses Win32 `SendInput` and does not need a virtual gamepad driver.
 - Displays active LAN IPv4 interfaces and lets the user select the address to which the UDP receiver binds.
 - Diagnostics include packet rate, sequence gaps, stale/invalid packets, socket recovery, ACK send errors and backend errors. Copied reports omit sender IP/MAC addresses.
-- Includes keyboard remapping, M1–M4 shortcuts, three profiles, dead-zone/sensitivity controls, five palettes, Spanish/English and reset to defaults.
+- Includes keyboard remapping, M1–M4 shortcuts, three profiles, independent left/right stick dead-zone and sensitivity, HOME/Guide mapping, five palettes, Spanish/English, first-run tutorial and reset to defaults.
 
 ## Linux requirements
 
@@ -81,14 +85,14 @@ python -m wawictrl_desktop
 
 Build on the target operating system; PyInstaller does not cross-compile Windows and Linux executables.
 
-- Linux: `bash build.sh` creates `dist/WAWIctrlDesktop`.
-- Windows PowerShell: `.\build.ps1` creates `dist/WAWIctrlDesktop.exe`.
+- Linux: `bash build.sh` creates `dist/wawictrlforlinux`.
+- Windows PowerShell: `.\build.ps1` creates `dist/wawictrlforwindows.exe`.
 
 The one-file executable bundles the Python application and its packaged dependencies, but it is not a universal static binary. Linux still needs compatible system GLIBC/Qt/X11 libraries and `/dev/uinput` permissions. Windows virtual gamepad output still needs the separate ViGEmBus driver.
 
 ## Network, testing and security
 
-The PC is the receiver. Select the active LAN interface, enter its displayed IPv4 address in the 3DS settings, use UDP port 4950 on both sides and allow inbound UDP 4950 through the PC firewall. The receiver binds to the selected local address so acknowledgements are sent from that interface.
+The PC is the receiver. Select the active LAN interface, enter its displayed IPv4 address in the 3DS settings, use UDP port 4950 on both sides and allow inbound UDP 4950 through the PC firewall. The receiver binds to the selected local address so acknowledgements are sent from that interface. Automatic discovery also requires peer-to-peer traffic between wireless clients; disable AP/client isolation and avoid guest/IoT networks that separate devices. See [network discovery troubleshooting](../docs/NETWORK_DISCOVERY.md).
 
 CI has passed desktop unit tests, GUI smoke tests, syntax checks, Windows/Linux packaging and packaged startup tests. The same Ubuntu 22.04 Linux executable also passed a startup test on Ubuntu 24.04. These checks do not replace testing the actual gamepad driver, input injection and target games on each host.
 

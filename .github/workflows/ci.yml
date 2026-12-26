@@ -2,7 +2,7 @@ name: Platform CI
 
 on:
   push:
-    branches: [main, development]
+    branches: [main, "2.0"]
   pull_request:
   workflow_dispatch:
 
@@ -53,6 +53,15 @@ jobs:
         working-directory: WAWIctrl-source/android
         run: ./gradlew assembleRelease --no-daemon
 
+      - name: Verify Android APK version labels
+        working-directory: WAWIctrl-source/android
+        run: |
+          aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.wawi.wawictrl'"
+          "$aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "versionName='2.0'"
+          "$aapt" dump badging app/build/outputs/apk/release/app-release-unsigned.apk | grep -F "package: name='com.wawi.wawictrl'"
+          "$aapt" dump badging app/build/outputs/apk/release/app-release-unsigned.apk | grep -F "versionName='2.0'"
+
       - name: Upload Android APKs
         uses: actions/upload-artifact@v4
         with:
@@ -61,7 +70,7 @@ jobs:
             WAWIctrl-source/android/app/build/outputs/apk/debug/*.apk
             WAWIctrl-source/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
   nintendo-3ds:
     name: Nintendo 3DS tests and native builds
@@ -76,6 +85,22 @@ jobs:
         working-directory: WAWIctrl-source/3ds
         run: python3 -m unittest discover -s tests -v
 
+      - name: Test 3DS touch layout and touchpad behavior
+        working-directory: WAWIctrl-source/3ds
+        run: |
+          cc -std=c11 -Wall -Wextra -Wno-missing-field-initializers -Isource tests/test_touch_layout.c source/touch_layout.c -lm -o /tmp/test_touch_layout
+          /tmp/test_touch_layout
+      - name: Test IPv4 subnet scanner used by receiver discovery
+        working-directory: WAWIctrl-source/3ds
+        run: |
+          cc -std=c11 -Wall -Wextra -Isource tests/test_network_discovery.c source/network_discovery.c -o /tmp/test_network_discovery
+          /tmp/test_network_discovery
+
+      - name: Test independent joystick threshold actions
+        working-directory: WAWIctrl-source/3ds
+        run: |
+          cc -std=c11 -Wall -Wextra -Isource tests/test_stick_actions.c source/stick_actions.c -lm -o /tmp/test_stick_actions
+          /tmp/test_stick_actions
       - name: Check Python diagnostic tools
         working-directory: WAWIctrl-source/3ds
         run: python3 -m py_compile tools/udp_receiver.py tests/test_udp_receiver.py

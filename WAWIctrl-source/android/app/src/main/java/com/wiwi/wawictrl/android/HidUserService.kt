@@ -1,5 +1,6 @@
 package com.wiwi.wawictrl.android
 
+import android.content.Context
 import java.io.BufferedWriter
 import java.io.File
 import java.io.InputStreamReader
@@ -9,12 +10,18 @@ import java.util.concurrent.TimeUnit
 
 /**
  * This class is instantiated by Shizuku as a shell-identity UserService.
- * It keeps /system/bin/hid alive and streams HID reports to its stdin.
+ * It keeps /system/bin/hid alive and streams gamepad and mouse reports.
  */
-class HidUserService : IHidUserService.Stub() {
+class HidUserService : IHidUserService.Stub {
     @Volatile private var hidProcess: Process? = null
     @Volatile private var hidWriter: BufferedWriter? = null
     @Volatile private var lastOutput: String = ""
+
+    // Shizuku's UserService factory prefers this constructor and supplies a package Context
+    // while the process itself keeps the shell UID. The shell process has no hidden-API block.
+    constructor() : super()
+
+    constructor(@Suppress("UNUSED_PARAMETER") context: Context) : super()
 
     @Synchronized
     override fun startDevice(): String {
@@ -34,12 +41,14 @@ class HidUserService : IHidUserService.Stub() {
         hidProcess = process
         lastOutput = ""
 
+        val writer = BufferedWriter(OutputStreamWriter(process.outputStream, StandardCharsets.UTF_8))
+        hidWriter = writer
+
         Thread({
             try {
-                InputStreamReader(process.inputStream, StandardCharsets.UTF_8).buffered().use { reader ->
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        lastOutput = line.take(300)
+                InputStreamReader(process.inputStream, StandardCharsets.UTF_8).use { reader ->
+                    HidOutputStreamParser.consume(reader) { message ->
+                        lastOutput = message.take(300)
                     }
                 }
             } catch (_: Exception) {
@@ -49,13 +58,13 @@ class HidUserService : IHidUserService.Stub() {
             start()
         }
 
-        val writer = BufferedWriter(OutputStreamWriter(process.outputStream, StandardCharsets.UTF_8))
-        hidWriter = writer
-
-        val register = HidDeviceProtocol.registrationCommand()
-        writer.write(register)
-        writer.newLine()
-        writer.flush()
+        synchronized(writer) {
+            writer.write(HidDeviceProtocol.registrationCommand())
+            writer.newLine()
+            writer.write(HidDeviceProtocol.mouseRegistrationCommand())
+            writer.newLine()
+            writer.flush()
+        }
 
         // This only confirms that /system/bin/hid accepted the command. The app
         // waits for InputManager.onInputDeviceAdded before sending any gamepad report.
@@ -70,17 +79,20 @@ class HidUserService : IHidUserService.Stub() {
 
     @Synchronized
     override fun sendReport(report: ByteArray) {
-        require(report.size == HidDeviceProtocol.REPORT_SIZE) {
-            "El informe HID debe medir ${HidDeviceProtocol.REPORT_SIZE} bytes."
+        require(report.size == HidDeviceProtocol.REPORT_SIZE ||
+            report.size == HidDeviceProtocol.MOUSE_REPORT_SIZE) {
+            "Longitud de informe HID no reconocida: ${report.size} bytes."
         }
         val process = hidProcess
         val writer = hidWriter
         if (process == null || !process.isAlive || writer == null) {
             throw IllegalStateException("El dispositivo HID no está activo.")
         }
-        writer.write(HidDeviceProtocol.reportCommand(report))
-        writer.newLine()
-        writer.flush()
+        synchronized(writer) {
+            writer.write(HidDeviceProtocol.reportCommand(report))
+            writer.newLine()
+            writer.flush()
+        }
     }
 
     @Synchronized
@@ -90,7 +102,7 @@ class HidUserService : IHidUserService.Stub() {
         hidWriter = null
         hidProcess = null
         try {
-            writer?.close() // EOF makes hid unregister the virtual device.
+            if (writer != null) synchronized(writer) { writer.close() } // EOF makes hid unregister the virtual device.
         } catch (_: Exception) {
         }
         try {

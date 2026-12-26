@@ -12,7 +12,10 @@ DEFAULT_KEY_MAP = {
     "A": "Z", "B": "X", "X": "C", "Y": "V",
     "L": "Q", "R": "E", "START": "ENTER", "SELECT": "ESC",
     "UP": "W", "DOWN": "S", "LEFT": "A", "RIGHT": "D",
-    "L3": "NONE", "R3": "NONE", "L2": "NONE", "R2": "NONE",
+    "L3": "NONE", "R3": "NONE", "L2": "NONE", "R2": "NONE", "HOME": "NONE",
+    "ZL": "1", "ZR": "2",
+    "CSTICK_UP": "I", "CSTICK_DOWN": "K",
+    "CSTICK_LEFT": "J", "CSTICK_RIGHT": "L",
 }
 DEFAULT_MACRO_MAP = {"M1": "NONE", "M2": "NONE", "M3": "NONE", "M4": "NONE"}
 
@@ -56,9 +59,34 @@ def defaults() -> dict[str, Any]:
         "theme": "Violeta",
         "port": 4950,
         "mode": "gamepad",
+        "gamepad_type": "playstation",
         "autostart": True,
+        "tutorial_completed": False,
         "deadzone": 8,
         "sensitivity": 100,
+        "right_deadzone": 8,
+        "right_sensitivity": 100,
+        "invert_stick_x": False,
+        "invert_stick_y": False,
+        "invert_dpad_x": False,
+        "invert_dpad_y": False,
+        "touchpad_sensitivity": 100,
+        "motion_enabled": False,
+        "motion_gamepad": True,
+        "motion_dpad": False,
+        "motion_mouse": False,
+        "motion_mode": "tilt",
+        "motion_target_stick": "right",
+        "motion_x_axis": 2,
+        "motion_y_axis": 1,
+        "motion_tilt_x_axis": 0,
+        "motion_tilt_y_axis": 1,
+        "motion_invert_x": False,
+        "motion_invert_y": False,
+        "motion_sensitivity": 100,
+        "motion_deadzone": 5,
+        "motion_button_threshold": 55,
+        "motion_mouse_sensitivity": 100,
         "keyboard_mapping": dict(DEFAULT_KEY_MAP),
         "macro_mapping": dict(DEFAULT_MACRO_MAP),
         "profiles": {"1": None, "2": None, "3": None},
@@ -109,8 +137,37 @@ class SettingsStore:
                 base["port"] = min(65535, max(1024, int(base["port"])))
                 base["deadzone"] = min(50, max(0, int(base["deadzone"])))
                 base["sensitivity"] = min(150, max(50, int(base["sensitivity"])))
+                base["right_deadzone"] = min(50, max(0, int(base["right_deadzone"])))
+                base["right_sensitivity"] = min(150, max(50, int(base["right_sensitivity"])))
+                base["touchpad_sensitivity"] = min(400, max(25, int(base["touchpad_sensitivity"])))
+                motion_ints = {
+                    "motion_x_axis": (2, 0, 2), "motion_y_axis": (1, 0, 2),
+                    "motion_tilt_x_axis": (0, 0, 1), "motion_tilt_y_axis": (1, 0, 1),
+                    "motion_sensitivity": (100, 25, 400), "motion_deadzone": (5, 0, 50),
+                    "motion_button_threshold": (55, 20, 90),
+                    "motion_mouse_sensitivity": (100, 25, 400),
+                }
+                for key, (fallback, low, high) in motion_ints.items():
+                    value = base.get(key, fallback)
+                    if isinstance(value, bool):
+                        value = fallback
+                    try:
+                        base[key] = min(high, max(low, int(value)))
+                    except (TypeError, ValueError, OverflowError):
+                        base[key] = fallback
+                for key in ("motion_enabled", "motion_gamepad", "motion_dpad", "motion_mouse",
+                            "motion_invert_x", "motion_invert_y",
+                            "invert_stick_x", "invert_stick_y",
+                            "invert_dpad_x", "invert_dpad_y"):
+                    base[key] = bool(base.get(key, False if key != "motion_gamepad" else True))
+                if base.get("motion_mode") not in ("gyroscope", "tilt"):
+                    base["motion_mode"] = "tilt"
+                if base.get("motion_target_stick") not in ("left", "right"):
+                    base["motion_target_stick"] = "right"
                 if base["mode"] not in ("gamepad", "keyboard"):
                     base["mode"] = "gamepad"
+                if base["gamepad_type"] not in ("playstation", "xbox360"):
+                    base["gamepad_type"] = "playstation"
                 self.data = base
             except (OSError, ValueError, TypeError, json.JSONDecodeError):
                 self.data = defaults()
@@ -136,6 +193,8 @@ class SettingsStore:
             "macro_mapping": dict(self.data["macro_mapping"]),
             "deadzone": self.data["deadzone"],
             "sensitivity": self.data["sensitivity"],
+            "right_deadzone": self.data["right_deadzone"],
+            "right_sensitivity": self.data["right_sensitivity"],
         }
         self.save()
 
@@ -162,9 +221,13 @@ class SettingsStore:
         try:
             deadzone = int(profile.get("deadzone", 8))
             sensitivity = int(profile.get("sensitivity", 100))
+            right_deadzone = int(profile.get("right_deadzone", 8))
+            right_sensitivity = int(profile.get("right_sensitivity", 100))
         except (TypeError, ValueError):
-            deadzone, sensitivity = 8, 100
+            deadzone, sensitivity, right_deadzone, right_sensitivity = 8, 100, 8, 100
         self.data["deadzone"] = min(50, max(0, deadzone))
         self.data["sensitivity"] = min(150, max(50, sensitivity))
+        self.data["right_deadzone"] = min(50, max(0, right_deadzone))
+        self.data["right_sensitivity"] = min(150, max(50, right_sensitivity))
         self.save()
         return True

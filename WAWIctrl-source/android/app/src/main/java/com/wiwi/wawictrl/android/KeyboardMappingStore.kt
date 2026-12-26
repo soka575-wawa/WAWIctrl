@@ -22,7 +22,26 @@ object KeyboardMappingStore {
         Entry("UP", "Cruceta ↑ / Circle Pad ↑", KeyEvent.KEYCODE_W),
         Entry("DOWN", "Cruceta ↓ / Circle Pad ↓", KeyEvent.KEYCODE_S),
         Entry("LEFT", "Cruceta ← / Circle Pad ←", KeyEvent.KEYCODE_A),
-        Entry("RIGHT", "Cruceta → / Circle Pad →", KeyEvent.KEYCODE_D)
+        Entry("RIGHT", "Cruceta → / Circle Pad →", KeyEvent.KEYCODE_D),
+        Entry("ZL", "New 3DS · ZL", KeyEvent.KEYCODE_U),
+        Entry("ZR", "New 3DS · ZR", KeyEvent.KEYCODE_O),
+        Entry("CSTICK_UP", "New 3DS · C-Stick ↑", KeyEvent.KEYCODE_I),
+        Entry("CSTICK_DOWN", "New 3DS · C-Stick ↓", KeyEvent.KEYCODE_K),
+        Entry("CSTICK_LEFT", "New 3DS · C-Stick ←", KeyEvent.KEYCODE_J),
+        Entry("CSTICK_RIGHT", "New 3DS · C-Stick →", KeyEvent.KEYCODE_L),
+        Entry("L3", "Stick izquierdo · L3", KeyEvent.KEYCODE_UNKNOWN),
+        Entry("R3", "Stick derecho · R3", KeyEvent.KEYCODE_UNKNOWN),
+        Entry("L2", "Gatillo izquierdo · L2", KeyEvent.KEYCODE_UNKNOWN),
+        Entry("R2", "Gatillo derecho · R2", KeyEvent.KEYCODE_UNKNOWN),
+        Entry("HOME", "HOME", KeyEvent.KEYCODE_UNKNOWN),
+        Entry("M1", "Macro M1", KeyEvent.KEYCODE_UNKNOWN),
+        Entry("M2", "Macro M2", KeyEvent.KEYCODE_UNKNOWN),
+        Entry("M3", "Macro M3", KeyEvent.KEYCODE_UNKNOWN),
+        Entry("M4", "Macro M4", KeyEvent.KEYCODE_UNKNOWN),
+        Entry("MOTION_UP", "Movimiento ↑", KeyEvent.KEYCODE_W),
+        Entry("MOTION_DOWN", "Movimiento ↓", KeyEvent.KEYCODE_S),
+        Entry("MOTION_LEFT", "Movimiento ←", KeyEvent.KEYCODE_A),
+        Entry("MOTION_RIGHT", "Movimiento →", KeyEvent.KEYCODE_D)
     )
 
     fun load(context: Context): Map<String, Int> {

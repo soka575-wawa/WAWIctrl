@@ -1,7 +1,6 @@
 package com.wiwi.wawictrl.android
 
 import rikka.shizuku.Shizuku
-import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.InputStream
 import java.io.InputStreamReader
@@ -37,14 +36,18 @@ internal class ShizukuRemoteProcessHidController {
         hidProcess = process
         lastOutput.set("")
 
+        val writer = BufferedWriter(OutputStreamWriter(process.outputStream, StandardCharsets.UTF_8))
+        hidWriter = writer
         startOutputReader(process.inputStream, "3DS-HID-Remote-Stdout")
         startOutputReader(process.errorStream, "3DS-HID-Remote-Stderr")
 
-        val writer = BufferedWriter(OutputStreamWriter(process.outputStream, StandardCharsets.UTF_8))
-        hidWriter = writer
-        writer.write(HidDeviceProtocol.registrationCommand())
-        writer.newLine()
-        writer.flush()
+        synchronized(writer) {
+            writer.write(HidDeviceProtocol.registrationCommand())
+            writer.newLine()
+            writer.write(HidDeviceProtocol.mouseRegistrationCommand())
+            writer.newLine()
+            writer.flush()
+        }
 
         Thread.sleep(350)
         if (!isRemoteProcessAlive(process)) {
@@ -58,7 +61,7 @@ internal class ShizukuRemoteProcessHidController {
     }
 
     @Suppress("DEPRECATION")
-    private fun createRemoteProcess(): Process {
+    private fun createRemoteProcess(command: Array<String> = arrayOf("/system/bin/hid", "-")): Process {
         try {
             // newProcess is deprecated and may be non-public in newer API builds.
             // Reflection keeps the app compilable while limiting this legacy path
@@ -72,7 +75,7 @@ internal class ShizukuRemoteProcessHidController {
             method.isAccessible = true
             val result = method.invoke(
                 null,
-                arrayOf("/system/bin/hid", "-"),
+                command,
                 null,
                 null
             )
@@ -100,10 +103,11 @@ internal class ShizukuRemoteProcessHidController {
     private fun startOutputReader(stream: InputStream, threadName: String) {
         Thread({
             try {
-                BufferedReader(InputStreamReader(stream, StandardCharsets.UTF_8)).use { reader ->
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        if (line.isNotBlank()) lastOutput.set(line.take(300))
+                InputStreamReader(stream, StandardCharsets.UTF_8).use { reader ->
+                    HidOutputStreamParser.consume(reader) { message ->
+                        if (message.isNotBlank()) {
+                            lastOutput.set(message.take(300))
+                        }
                     }
                 }
             } catch (_: Exception) {
@@ -122,16 +126,13 @@ internal class ShizukuRemoteProcessHidController {
         if (process == null || !isRemoteProcessAlive(process) || writer == null) {
             throw IllegalStateException("El dispositivo HID remoto no está activo.")
         }
-        writer.write(HidDeviceProtocol.reportCommand(report))
-        writer.newLine()
-        writer.flush()
+        synchronized(writer) {
+            writer.write(HidDeviceProtocol.reportCommand(report))
+            writer.newLine()
+            writer.flush()
+        }
     }
 
-    /**
-     * Query ShizukuRemoteProcess through its explicit remote-binder methods.
-     * The inherited Process helpers call exitValue(), which can propagate
-     * "process hasn't exited" across Binder instead of returning local state.
-     */
     private fun isRemoteProcessAlive(process: Process): Boolean {
         return invokeRemoteProcessMethod(
             process,
@@ -194,7 +195,7 @@ internal class ShizukuRemoteProcessHidController {
         hidProcess = null
 
         try {
-            writer?.close() // EOF asks hid to unregister the virtual device.
+            if (writer != null) synchronized(writer) { writer.close() } // EOF asks hid to unregister the virtual device.
         } catch (_: Exception) {
         }
         try {
