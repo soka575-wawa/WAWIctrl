@@ -411,7 +411,7 @@ class MainWindow(QMainWindow):
 
     def _build_ui(self) -> None:
         self.setWindowTitle(self.product_name)
-        self.setMinimumSize(900, 640)
+        self.setMinimumSize(640, 420)
         self.resize(1120, 760)
         icon_path = __import__("pathlib").Path(__file__).parent / "assets" / "wawictrl-icon.png"
         if icon_path.exists():
@@ -465,7 +465,12 @@ class MainWindow(QMainWindow):
             side_layout.addWidget(button)
             self.nav_buttons.append(button)
             page = self.page_builders[index]()
-            self.pages.addWidget(page)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            scroll.setWidget(page)
+            self.pages.addWidget(scroll)
         side_layout.addItem(QSpacerItem(1, 1, QSizePolicy.Minimum, QSizePolicy.Expanding))
         footer = QLabel(f"v{__version__}\n{self.platform_name}")
         footer.setObjectName("Muted")

@@ -1018,7 +1018,7 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     stickActionStickSelected = false;
     stickActionButtonMenuMode = false;
     if (portOk && comboOk && langOk && themeOk && brightnessOk && layoutOk && remapOk && inputSourcesOk && stickActionsOk)
-        snprintf(statusMessage, 96, "%s", UI_TEXT("Configuracion, brillo, mando y remapeos restaurados. IP conservada.", "Settings, brightness, controller and remaps restored. IP kept."));
+        snprintf(statusMessage, 96, "%s", UI_TEXT("Ajustes restaurados. IP conservada.", "Settings restored. IP kept."));
     else
         snprintf(statusMessage, 96, "%s", UI_TEXT("Valores restaurados; hubo un error al guardar en SD.", "Settings restored; there was an error saving to SD."));
 }
@@ -3072,13 +3072,11 @@ static uint8_t touch_control_feedback_level(const TouchLayoutControl *control,
     if (!control || !state) return 0;
     switch (control->id) {
         case TOUCH_CONTROL_L2:
-            if (state->flags & (1u << 1))
-                return (state->flags & (1u << 3)) ? 255u : 0u;
-            return state->leftTrigger;
+            return (state->flags & (1u << 1)) && (state->flags & (1u << 3))
+                ? 255u : state->leftTrigger;
         case TOUCH_CONTROL_R2:
-            if (state->flags & (1u << 2))
-                return (state->flags & (1u << 4)) ? 255u : 0u;
-            return state->rightTrigger;
+            return (state->flags & (1u << 2)) && (state->flags & (1u << 4))
+                ? 255u : state->rightTrigger;
         case TOUCH_CONTROL_L3:
             return (state->buttons & (1u << 12)) ? 255u : 0u;
         case TOUCH_CONTROL_R3:
@@ -3146,6 +3144,13 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
     int width = (int)control->w * UI_CELL_SIZE;
     int height = (int)control->h * UI_CELL_SIZE;
     UiColor fill = touch_control_color(control);
+    if (control->hold && control->id != TOUCH_CONTROL_RIGHT_STICK &&
+        control->id != TOUCH_CONTROL_TOUCHPAD) {
+        UiColor complement = { (uint8_t)(255u - UI_ACCENT.r),
+                               (uint8_t)(255u - UI_ACCENT.g),
+                               (uint8_t)(255u - UI_ACCENT.b) };
+        fill = ui_blend_color(UI_PANEL, complement, 65);
+    }
     if (control->id != TOUCH_CONTROL_RIGHT_STICK &&
         control->id != TOUCH_CONTROL_TOUCHPAD && state) {
         fill = touch_control_pressed_color(fill, touch_control_feedback_level(control, state));
