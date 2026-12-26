@@ -66,6 +66,10 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         "MAPEAR TECLAS · PERFILES" to "KEY MAPPING · PROFILES",
         "AJUSTAR CIRCLE PAD" to "TUNE CIRCLE PAD",
         "AJUSTAR JOYSTICKS" to "TUNE STICKS",
+        "Invertir eje X de los sticks" to "Invert stick X axes",
+        "Invertir eje Y de los sticks" to "Invert stick Y axes",
+        "Invertir izquierda / derecha de la cruceta" to "Invert D-pad left / right",
+        "Invertir arriba / abajo de la cruceta" to "Invert D-pad up / down",
         "TUTORIAL" to "TUTORIAL",
         "Controles por movimiento" to "Motion controls",
         "GUIAS" to "MORE GUIDES",
@@ -3041,20 +3045,40 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         val left = addStickControls(tr("CIRCLE PAD"), current.deadzonePercent, current.sensitivityPercent)
         val right = addStickControls(tr("JOYSTICK DERECHO"), current.rightDeadzonePercent, current.rightSensitivityPercent)
 
+        fun addInversionSwitch(labelText: String, checked: Boolean, top: Int = 0): Switch {
+            return Switch(this).apply {
+                text = tr(labelText)
+                isChecked = checked
+                setPadding(0, dp(top), 0, dp(2))
+                container.addView(this, verticalParams(top = top, bottom = 4))
+            }
+        }
+        val invertStickX = addInversionSwitch("Invertir eje X de los sticks", current.invertStickX, 6)
+        val invertStickY = addInversionSwitch("Invertir eje Y de los sticks", current.invertStickY)
+        val invertDpadX = addInversionSwitch("Invertir izquierda / derecha de la cruceta", current.invertDpadX)
+        val invertDpadY = addInversionSwitch("Invertir arriba / abajo de la cruceta", current.invertDpadY)
+        val dialogScroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(container)
+        }
+
         AlertDialog.Builder(this)
             .setTitle(tr("AJUSTAR JOYSTICKS"))
-            .setMessage(tr("Ajusta la zona muerta y sensibilidad de cada joystick por separado."))
-            .setView(container)
+            .setMessage(tr("Ajusta zona muerta, sensibilidad e inversión de los ejes."))
+            .setView(dialogScroll)
             .setNegativeButton(tr("Cancelar"), null)
             .setPositiveButton(tr("Guardar")) { _, _ ->
                 ControllerTuningStore.save(
                     this,
-                    ControllerTuningStore.Settings(
+                    current.copy(
                         deadzonePercent = left.first.progress,
                         sensitivityPercent = left.second.progress + 50,
                         rightDeadzonePercent = right.first.progress,
                         rightSensitivityPercent = right.second.progress + 50,
-                        touchpadSensitivityPercent = ControllerTuningStore.current.touchpadSensitivityPercent
+                        invertStickX = invertStickX.isChecked,
+                        invertStickY = invertStickY.isChecked,
+                        invertDpadX = invertDpadX.isChecked,
+                        invertDpadY = invertDpadY.isChecked
                     )
                 )
                 Toast.makeText(this, tr("Ajustes de los joysticks guardados."), Toast.LENGTH_SHORT).show()
