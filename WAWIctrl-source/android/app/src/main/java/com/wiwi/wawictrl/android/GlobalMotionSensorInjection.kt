@@ -237,11 +237,8 @@ internal class GlobalMotionSensorInjection(
 
     private fun startWatchdog() {
         val script =
-            "read -r -t $WATCHDOG_TIMEOUT_SECONDS _; " +
-                "result=\\$?; " +
-                "if [ \\$result -ne 0 ]; then " +
-                "/system/bin/dumpsys sensorservice enable >/dev/null 2>&1; " +
-                "fi"
+            "read -r -t $WATCHDOG_TIMEOUT_SECONDS _ || " +
+                "/system/bin/dumpsys sensorservice enable >/dev/null 2>&1"
         val process = ProcessBuilder("/system/bin/sh", "-c", script)
             .redirectErrorStream(true)
             .start()
