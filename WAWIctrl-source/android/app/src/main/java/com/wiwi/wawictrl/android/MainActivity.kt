@@ -1018,7 +1018,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             setOnClickListener { toggleHidController() }
         }
         hidCard.addView(hidButton)
-        hidCard.addView(label("Necesita Shizuku activo y permiso concedido. Registra un gamepad, ratón y teclado HID virtuales.", 11f, mutedColor, false).apply {
+        hidCard.addView(label("Necesita Shizuku activo y permiso concedido. Registra un gamepad y un ratón virtuales.", 11f, mutedColor, false).apply {
             setPadding(0, dp(7), 0, 0)
         })
         connectionPage.addView(hidCard, verticalParams(bottom = 12))
