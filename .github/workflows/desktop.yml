@@ -2,7 +2,7 @@ name: Desktop CI
 
 on:
   push:
-    branches: [main, "release/2.0"]
+    branches: [main, "release/2.0", "workbench/motion-controls-2.0"]
     paths:
       - "WAWIctrl-source/desktop/**"
       - ".github/workflows/desktop.yml"
@@ -98,7 +98,7 @@ jobs:
           name: wawictrl-desktop-${{ runner.os }}-${{ github.sha }}
           path: WAWIctrl-source/desktop/dist/WAWIctrlDesktop*
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
 
   linux-forward-compatibility:
     name: Test Ubuntu 22.04 build on Ubuntu 24.04

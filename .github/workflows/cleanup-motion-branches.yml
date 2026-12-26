@@ -1,0 +1,25 @@
+name: Clean up superseded motion branches
+
+on:
+  push:
+    branches:
+      - workbench/motion-controls-2.0
+
+permissions:
+  contents: write
+
+jobs:
+  prune:
+    name: Remove redundant motion experiments
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete only superseded non-release branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repository="${GITHUB_REPOSITORY}"
+          for branch in "experiment/motion-sensors" "validation/motion-sensors-ci-20261225"; do
+            echo "Deleting superseded branch: ${branch}"
+            gh api --method DELETE "repos/${repository}/git/refs/heads/${branch}"
+          done

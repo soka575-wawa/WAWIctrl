@@ -12,6 +12,8 @@ class MotionControlEngineTest {
         val settings = MotionControlSettings(
             enabled = true,
             outputMode = MotionOutputMode.GYROSCOPE,
+            xAxis = 0,
+            yAxis = 1,
             sensitivityPercent = 100,
             deadzonePercent = 0
         )
