@@ -10,14 +10,12 @@ import java.util.concurrent.TimeUnit
 
 /**
  * This class is instantiated by Shizuku as a shell-identity UserService.
- * It keeps /system/bin/hid alive and streams HID reports. The separate uinput sensor device is opt-in.
+ * It keeps /system/bin/hid alive and streams gamepad and mouse reports.
  */
 class HidUserService : IHidUserService.Stub {
     @Volatile private var hidProcess: Process? = null
     @Volatile private var hidWriter: BufferedWriter? = null
     @Volatile private var lastOutput: String = ""
-    @Volatile private var keyboardRegistered = false
-    @Volatile private var motionUinputDevice: MotionUinputDevice? = null
 
     // Shizuku's UserService factory prefers this constructor and supplies a package Context
     // while the process itself keeps the shell UID. The shell process has no hidden-API block.
@@ -80,72 +78,9 @@ class HidUserService : IHidUserService.Stub {
     }
 
     @Synchronized
-    override fun registerMotionKeyboard(): String {
-        if (keyboardRegistered) return "El teclado HID de movimiento ya está registrado."
-        val process = hidProcess
-        val writer = hidWriter
-        if (process == null || !process.isAlive || writer == null) {
-            throw IllegalStateException("El mando HID principal no está activo.")
-        }
-        synchronized(writer) {
-            writer.write(HidDeviceProtocol.keyboardRegistrationCommand())
-            writer.newLine()
-            writer.flush()
-        }
-        Thread.sleep(180)
-        if (!process.isAlive) {
-            throw IllegalStateException("hid terminó al registrar el teclado: ${lastOutput.ifBlank { "sin diagnóstico" }}")
-        }
-        keyboardRegistered = true
-        return "Registro del teclado HID solicitado a Android."
-    }
-
-    @Synchronized
-    override fun startMotionDevice(): String {
-        val existing = motionUinputDevice
-        if (existing != null) return existing.startDevice()
-        val device = MotionUinputDevice(
-            processFactory = {
-                ProcessBuilder("/system/bin/uinput", "-").redirectErrorStream(true).start()
-            },
-            processIsAlive = { it.isAlive },
-            processWaitFor = { process, timeout, unit -> process.waitFor(timeout, unit) },
-            processDestroy = { it.destroyForcibly() }
-        )
-        motionUinputDevice = device
-        return try {
-            device.startDevice()
-        } catch (error: Exception) {
-            motionUinputDevice = null
-            throw error
-        }
-    }
-
-    @Synchronized
-    override fun sendMotionSamples(
-        sequence: Int, flags: Int, accelRawPerG: Int, gyroRawPerDpsX1000: Int,
-        timestampsUs: LongArray, sensorTypes: IntArray, x: IntArray, y: IntArray, z: IntArray
-    ) {
-        val device = motionUinputDevice
-            ?: throw IllegalStateException("El dispositivo de sensores uinput no está iniciado.")
-        device.sendSamples(
-            sequence, flags, accelRawPerG, gyroRawPerDpsX1000,
-            timestampsUs, sensorTypes, x, y, z
-        )
-    }
-
-    @Synchronized
-    override fun stopMotionDevice() {
-        val device = motionUinputDevice
-        motionUinputDevice = null
-        device?.stopDevice()
-    }
-
-    @Synchronized
     override fun sendReport(report: ByteArray) {
         require(report.size == HidDeviceProtocol.REPORT_SIZE ||
-            report.size == HidDeviceProtocol.MOUSE_REPORT_SIZE ||
-            report.size == HidDeviceProtocol.KEYBOARD_REPORT_SIZE) {
+            report.size == HidDeviceProtocol.MOUSE_REPORT_SIZE) {
             "Longitud de informe HID no reconocida: ${report.size} bytes."
         }
         val process = hidProcess
@@ -162,12 +97,10 @@ class HidUserService : IHidUserService.Stub {
 
     @Synchronized
     override fun stopDevice() {
-        stopMotionDevice()
         val writer = hidWriter
         val process = hidProcess
         hidWriter = null
         hidProcess = null
-        keyboardRegistered = false
         try {
             if (writer != null) synchronized(writer) { writer.close() } // EOF makes hid unregister the virtual device.
         } catch (_: Exception) {

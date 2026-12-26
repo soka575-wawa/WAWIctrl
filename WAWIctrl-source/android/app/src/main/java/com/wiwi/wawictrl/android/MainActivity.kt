@@ -12,7 +12,6 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Build
 import android.os.Handler
-import android.os.HandlerThread
 import android.os.Looper
 import android.os.IBinder
 import android.os.RemoteException
@@ -22,10 +21,6 @@ import android.view.WindowInsets
 import android.text.InputType
 import android.view.InputDevice
 import android.hardware.input.InputManager
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
@@ -49,13 +44,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
     private var languageCode = "es"
     private val touchpadMotionScaler = RelativeMotionScaler()
     private val motionMouseScaler = RelativeMotionScaler()
-    private val motionTouchScaler = RelativeMotionScaler()
     private val motionControlEngine = MotionControlEngine()
     private val motionKeyMapperTriggerTracker = KeyMapperTriggerTracker()
-    private var motionTouchStatusView: TextView? = null
     @Volatile private var latestMotionFrame = MotionControlFrame()
-    @Volatile private var motionKeyboardMappings: Map<String, Int> = emptyMap()
-    private var lastSentKeyboardReport: ByteArray? = null
     private val pendingMotionMouseLock = Any()
     private var pendingMotionMouseX = 0
     private var pendingMotionMouseY = 0
@@ -85,7 +76,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         "El modo Gamepad registra un mando HID virtual. Inicia Shizuku, concede el permiso a WAWIctrl y conecta el mando virtual desde esta aplicación. Shizuku no convierte automáticamente la app en root: los privilegios dependen de cómo se inicie el servicio y de lo que permita tu ROM. Si /system/bin/hid no está disponible, el modo puede no funcionar en ese dispositivo." to "Gamepad mode registers a virtual HID controller. Start Shizuku, grant WAWIctrl permission and connect the virtual gamepad in this app. Shizuku does not automatically make the app root: privileges depend on how the service is started and what your ROM permits. If /system/bin/hid is unavailable, this mode may not work on that device.",
         "Shizuku Next es una alternativa mantenida con métodos de inicio y recuperación adicionales. Conserva la API compatible con Shizuku, pero usa una firma distinta: para instalarlo sobre Shizuku oficial tendrás que desinstalar primero la versión anterior. Comprueba siempre la información del proyecto antes de cambiar." to "Shizuku Next is an enhanced alternative with additional start and recovery methods. It keeps the Shizuku-compatible API but uses a different signing key: to install it over official Shizuku, you must uninstall the previous version first. Review the project information before switching.",
         "El modo Teclado no requiere Shizuku. Habilita WAWIctrl Keyboard en los ajustes de métodos de entrada y selecciónalo como teclado activo. Después entra en Mapear teclas y asigna una tecla a cada control; usa NONE para dejarlo sin asignación. Prueba primero con un campo de texto para confirmar que Android recibe las pulsaciones." to "Keyboard mode does not require Shizuku. Enable WAWIctrl Keyboard in Android input-method settings and select it as the active keyboard. Then open Map Keys and assign a key to each control; use NONE to leave a control unassigned. Test in a text field first to confirm Android receives the key events.",
-        "Cada macro de WAWIctrl puede activar una acción configurada en Key Mapper. En Key Mapper habilita «Allow other apps to trigger this key map» en la macro correspondiente. Copia su UUID en la configuración de WAWIctrl y prueba cada M1-M4 por separado." to "Each WAWIctrl macro can trigger an action configured in Key Mapper. In Key Mapper, enable “Allow other apps to trigger this key map” for the relevant macro. Copy its UUID into WAWIctrl settings and test M1-M4 separately.",
+        "Activa la integración con el interruptor general y configura un UUID por control o dirección de movimiento. En Key Mapper habilita «Allow other apps to trigger this key map» en cada macro que quieras lanzar. Para movimiento puedes asignar UUID a las direcciones ↑/↓/←/→." to "Enable the integration with the single global switch and configure one UUID per control or motion direction. In Key Mapper, enable “Allow other apps to trigger this key map” for each macro. Motion UUIDs can be assigned to ↑/↓/←/→.",
         "Los perfiles conservan asignaciones y ajustes para distintos juegos. Guarda el estado actual antes de cambiar de juego y carga el perfil correspondiente. La zona muerta elimina pequeños movimientos involuntarios; la sensibilidad modifica cuánto responde cada stick. Circle Pad y stick derecho se ajustan por separado." to "Profiles preserve mappings and tuning for different games. Save the current state before switching games and load the relevant profile. Dead zone removes small unintended movements; sensitivity changes how strongly each stick responds. Circle Pad and right stick are tuned independently.",
         "Las macros M1-M4 envían combinaciones de botones configuradas en la 3DS. Los gatillos analógicos envían presión gradual; los digitales solo envían pulsado/liberado. Un juego puede interpretar cada tipo de forma distinta, así que prueba el modo que espere ese juego." to "Macros M1-M4 send button combinations configured on the 3DS. Analog triggers send gradual pressure; digital triggers send only pressed/released. Games may interpret each mode differently, so choose the mode expected by the game.",
         "Ambos dispositivos deben estar en la misma red local y usar el mismo puerto UDP. Diagnóstico permite comprobar paquetes recibidos, pérdidas, secuencias, latencia estimada y estado HID/Shizuku. Si no llegan paquetes, revisa aislamiento del hotspot, firewall y la IP del receptor." to "Both devices must be on the same local network and use the same UDP port. Diagnostics lets you inspect received packets, losses, sequences, estimated latency and HID/Shizuku state. If packets do not arrive, check hotspot isolation, firewall and receiver IP.",
@@ -109,19 +100,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         "Salida por joystick" to "Gamepad stick output",
         "Salida por cruceta del mando" to "Gamepad D-pad output",
         "Salida por ratón" to "Mouse output",
-        "Salida táctil continua" to "Continuous touchscreen output",
-        "Sensibilidad táctil" to "Touch sensitivity",
-        "Punto inicial táctil · X" to "Touch start point · X",
-        "Punto inicial táctil · Y" to "Touch start point · Y",
-        "Servicio táctil: ACTIVO" to "Touch service: ACTIVE",
-        "Servicio táctil: NO ACTIVADO" to "Touch service: NOT ENABLED",
-        "ABRIR AJUSTES DE ACCESIBILIDAD" to "OPEN ACCESSIBILITY SETTINGS",
-        "El arrastre táctil continuo requiere activar el servicio WAWIctrl Motion Touch en los ajustes de Accesibilidad. El servicio solo emula gestos cuando esta salida está activa y no lee el contenido de la pantalla." to "Continuous touch drag requires enabling WAWIctrl Motion Touch in Accessibility settings. It only emulates gestures when this output is enabled and does not read screen content.",
-        "Salida por teclado HID" to "HID keyboard output",
-        "Publicar sensores como InputDevice (experimental)" to "Expose sensors as an InputDevice (experimental)",
-        "Esta opción inicia /system/bin/uinput y solo sirve para apps que consultan sensores del InputDevice. No es necesaria para convertir movimiento en controles; déjala apagada si no la utilizas." to "This starts /system/bin/uinput and is only for apps that read sensors from the InputDevice. It is not required for motion-to-controls; leave it off unless you use it.",
-        "Disparadores de Key Mapper" to "Key Mapper motion triggers",
-        "Integración global con Key Mapper" to "Global Key Mapper integration",
         "Modo de movimiento" to "Motion mode",
         "Giroscopio · velocidad angular" to "Gyroscope · angular rate",
         "Inclinación · acelerómetro" to "Tilt · accelerometer",
@@ -146,15 +124,14 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         "Centrar inclinación" to "Recenter tilt",
         "Mantén la 3DS quieta mientras se recogen 64 muestras." to "Keep the 3DS still while 64 samples are collected.",
         "Inclinación usa la gravedad para centrar la posición. No proporciona rumbo absoluto." to "Tilt uses gravity to reference position. It does not provide absolute heading.",
-        "Ratón usa movimiento relativo. Key Mapper puede asociar cada dirección a una acción táctil o macro configurada allí." to "Mouse uses relative movement. Key Mapper can bind each direction to a touch action or macro configured there.",
-        "Para las acciones táctiles, activa también la integración general de Key Mapper y asigna UUID a Movimiento ↑/↓/←/→." to "For touch actions, also enable the general Key Mapper integration and assign UUIDs to Motion Up/Down/Left/Right.",
+        "Ratón usa movimiento relativo. Key Mapper puede lanzar la acción o macro configurada para cada dirección." to "Mouse uses relative movement. Key Mapper can trigger the action or macro configured for each direction.",
+        "Para integrar las direcciones, activa Key Mapper y asigna UUID a Movimiento ↑/↓/←/→." to "To integrate motion directions, enable Key Mapper and assign UUIDs to Motion Up/Down/Left/Right.",
         "Mantén activado al menos un tipo de salida." to "Keep at least one output type enabled.",
-        "DISPOSITIVOS VIRTUALES PARA MOVIMIENTO" to "VIRTUAL DEVICES FOR MOTION",
-        "Los controles de movimiento requieren Shizuku para conectar el mando, ratón y teclado virtuales." to "Motion controls require Shizuku to connect the virtual gamepad, mouse and keyboard.",
+        "Las salidas de movimiento por joystick, cruceta o ratón requieren Shizuku y sus dispositivos virtuales correspondientes." to "Motion joystick, D-pad and mouse outputs require Shizuku and their corresponding virtual devices.",
         "El movimiento puede alimentar varias salidas a la vez. Para evitar órdenes duplicadas, activa solo las que el juego necesite." to "Motion can feed several outputs at once. To avoid duplicate input, enable only the outputs needed by the game.",
         "El ratón usa desplazamiento relativo. La inclinación toma la gravedad como referencia y no ofrece rumbo absoluto (yaw)." to "The mouse uses relative movement. Tilt uses gravity-referenced roll/pitch and cannot provide absolute heading (yaw).",
         "El giroscopio produce control relativo por velocidad angular. La inclinación usa roll/pitch respecto a la gravedad; puede recentrarse, pero no mide rumbo/yaw absoluto." to "Gyroscope mode is relative angular-rate control. Tilt uses gravity-referenced roll/pitch; it can be recentered but cannot measure absolute heading/yaw.",
-        "Para acciones táctiles, crea la macro en Key Mapper, activa «Allow other apps to trigger this key map», copia su UUID y pégalo en Configurar UUID de Key Mapper para Movimiento ↑/↓/←/→." to "For touch actions, create a macro in Key Mapper, enable “Allow other apps to trigger this key map”, copy its UUID and paste it into Configure Key Mapper UUIDs for Motion Up/Down/Left/Right.",
+        "Para cada dirección, configura en Key Mapper la acción o macro, activa «Allow other apps to trigger this key map», copia su UUID y pégalo en Configurar UUID de Key Mapper." to "For each direction, configure its Key Mapper action or macro, enable “Allow other apps to trigger this key map”, then paste its UUID into Configure Key Mapper UUIDs.",
         "CONTROLES POR MOVIMIENTO" to "MOTION CONTROLS",
         "CONFIGURAR" to "CONFIGURE",
         "CONFIGURAR UUID" to "CONFIGURE UUIDS",
@@ -469,9 +446,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         val generation: Long
     )
     private val latestGamepadReport = AtomicReference<PendingHidReport?>(null)
-    private val latestKeyboardReport = AtomicReference<PendingHidReport?>(null)
     private val gamepadDrainScheduled = AtomicBoolean(false)
-    private val keyboardDrainScheduled = AtomicBoolean(false)
 
     private lateinit var statusView: TextView
     private lateinit var addressView: TextView
@@ -506,24 +481,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
     private lateinit var motionAccelView: TextView
     private lateinit var motionGyroView: TextView
     private lateinit var motionOutputView: TextView
-    @Volatile private var keyboardHidReady = false
-    @Volatile private var keyboardRegistrationRequested = false
-    @Volatile private var keyboardRegistrationAttempted = false
-    @Volatile private var motionInputDeviceSensorsStarting = false
-    private var motionSensorManager: SensorManager? = null
-    private var motionSensorDeviceId = -1
-    private var motionSensorHandlerThread: HandlerThread? = null
-    private var motionSensorHandler: Handler? = null
-    private var motionInputSensors: List<Sensor> = emptyList()
-    private val motionSensorEventListener = object : SensorEventListener {
-        override fun onSensorChanged(event: SensorEvent) {
-            MotionSensorInputBridge.recordAndroidSensorEvent(
-                event.sensor.type, event.values, event.timestamp
-            )
-        }
-
-        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
-    }
     private lateinit var touchPanelView: TouchPanelView
 
     private val indicators = linkedMapOf<String, TextView>()
@@ -576,12 +533,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             stopHidController("ERROR HID: Android no enumeró el mando en 8 segundos.")
         }
     }
-    private val keyboardRegistrationTimeout = Runnable {
-        if (keyboardRegistrationRequested && !keyboardHidReady) {
-            keyboardRegistrationRequested = false
-            setHidStatus("TECLADO HID: Android no lo enumeró en 5 segundos.", muted = true)
-        }
-    }
     private val hidUserServiceBindTimeout = Runnable {
         if (hidStarting && hidBound && hidService == null && hidRemoteProcessController == null) {
             startRemoteProcessFallback("UserService no respondió durante el inicio.")
@@ -612,7 +563,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
     private val hidUserServiceArgs by lazy {
         Shizuku.UserServiceArgs(
             ComponentName(packageName, HidUserService::class.java.name)
-        ).daemon(false).tag("3ds-controller-hid").processNameSuffix("hid").debuggable(false).version(8)
+        ).daemon(false).tag("3ds-controller-hid").processNameSuffix("hid").debuggable(false).version(9)
     }
 
     private val hidServiceConnection = object : ServiceConnection {
@@ -642,7 +593,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             Thread({
                 try {
                     val result = remote.startDevice()
-                    attachMotionInputDeviceIfEnabled(remote = remote)
                     runOnUiThread {
                         if (!hidActive && hidRemoteProcessController == null) {
                             setHidStatus("HID: $result", muted = true)
@@ -745,7 +695,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         }
         ControllerTuningStore.load(this)
         MotionControlSettingsStore.load(this)
-        motionKeyboardMappings = KeyboardMappingStore.load(this)
         themeIndex = getPreferences(MODE_PRIVATE).getInt("theme_palette", 0).coerceIn(themePalettes.indices)
         languageCode = getPreferences(MODE_PRIVATE).getString("ui_language", "es")?.takeIf { it == "en" } ?: "es"
         udpPort = getPreferences(MODE_PRIVATE).getInt("udp_port", 4950).takeIf { it in 1024..65535 } ?: 4950
@@ -770,7 +719,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
 
     override fun onResume() {
         super.onResume()
-        refreshMotionTouchStatus()
         if (::modeStatusView.isInitialized) updateControlModeUi()
 
         if (autoStartWaitingForShizuku && (controlMode == ControlMode.GAMEPAD || motionNeedsHid())) {
@@ -1241,7 +1189,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             setOnClickListener { toggleHidController() }
         }
         hidCard.addView(hidButton)
-        hidCard.addView(label("Necesita Shizuku activo y permiso concedido. Registra un gamepad, ratón y teclado HID virtuales.", 11f, mutedColor, false).apply {
+        hidCard.addView(label("Necesita Shizuku activo y permiso concedido. Registra un mando y un ratón HID virtuales.", 11f, mutedColor, false).apply {
             setPadding(0, dp(7), 0, 0)
         })
         connectionPage.addView(hidCard, verticalParams(bottom = 12))
@@ -1567,7 +1515,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
                     .putString("control_mode", ControlMode.GAMEPAD.name)
                     .apply()
                 KeyboardMappingStore.reset(this)
-                motionKeyboardMappings = KeyboardMappingStore.load(this)
                 KeyboardInputBridge.reloadMapping()
                 ControllerProfileStore.reset(this)
                 ControllerTuningStore.save(this, ControllerTuningStore.Settings())
@@ -1739,101 +1686,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             }
             sendHidReport(report)
         }
-    }
-
-    private fun attachMotionInputDeviceIfEnabled(
-        remote: IHidUserService? = null,
-        remoteProcess: ShizukuRemoteProcessHidController? = null
-    ) {
-        if (!MotionControlSettingsStore.current.inputDeviceSensorsEnabled) {
-            MotionSensorInputBridge.detach()
-            return
-        }
-        try {
-            val result = remote?.startMotionDevice()
-                ?: remoteProcess?.startMotionDevice()
-                ?: throw IllegalStateException("No hay backend Shizuku disponible para uinput.")
-            if (remote != null) MotionSensorInputBridge.attachUserService(remote, result)
-            else if (remoteProcess != null) MotionSensorInputBridge.attachRemoteProcess(remoteProcess, result)
-        } catch (error: Exception) {
-            MotionSensorInputBridge.detach()
-            MotionSensorInputBridge.setError(
-                "uinput: ${error.message ?: error.javaClass.simpleName}"
-            )
-            ControllerDiagnostics.recordEvent(
-                "Optional motion InputDevice could not start: ${error.javaClass.simpleName}: ${error.message}"
-            )
-        }
-    }
-
-    private fun applyMotionInputDeviceSetting(enabled: Boolean) {
-        if (!enabled) {
-            MotionSensorInputBridge.detach()
-            stopMotionSensorMonitoring()
-            val remote = hidService
-            val remoteProcess = hidRemoteProcessController
-            if (remote != null || remoteProcess != null) {
-                Thread({
-                    try { remote?.stopMotionDevice() } catch (_: Exception) {}
-                    try { remoteProcess?.stopMotionDevice() } catch (_: Exception) {}
-                }, "WAWIctrl-Motion-Input-Stop").start()
-            }
-            return
-        }
-        if (!hidActive) {
-            if (!hidStarting && !hidBound) toggleHidController()
-            return
-        }
-        if (motionInputDeviceSensorsStarting) return
-        motionInputDeviceSensorsStarting = true
-        val remote = hidService
-        val remoteProcess = hidRemoteProcessController
-        Thread({
-            attachMotionInputDeviceIfEnabled(remote, remoteProcess)
-            runOnUiThread {
-                motionInputDeviceSensorsStarting = false
-                handleHidInputDeviceUpdate()
-            }
-        }, "WAWIctrl-Motion-Input-Start").start()
-    }
-
-    private fun ensureMotionKeyboardRegistered() {
-        val settings = MotionControlSettingsStore.current
-        if (!settings.enabled || !settings.keyboardEnabled || !hidActive ||
-            keyboardHidReady || keyboardRegistrationRequested || keyboardRegistrationAttempted
-        ) return
-        val remote = hidService
-        val remoteProcess = hidRemoteProcessController
-        if (remote == null && remoteProcess == null) return
-        keyboardRegistrationRequested = true
-        keyboardRegistrationAttempted = true
-        Thread({
-            try {
-                val message = remote?.registerMotionKeyboard()
-                    ?: remoteProcess?.registerMotionKeyboard()
-                    ?: throw IllegalStateException("No hay backend HID disponible.")
-                runOnUiThread {
-                    if (keyboardHidReady) {
-                        keyboardRegistrationRequested = false
-                        mainHandler.removeCallbacks(keyboardRegistrationTimeout)
-                    } else {
-                        setHidStatus(message + " · esperando enumeración Android", muted = true)
-                        mainHandler.removeCallbacks(keyboardRegistrationTimeout)
-                        mainHandler.postDelayed(keyboardRegistrationTimeout, 5_000L)
-                    }
-                    handleHidInputDeviceUpdate()
-                }
-            } catch (error: Exception) {
-                runOnUiThread {
-                    keyboardRegistrationRequested = false
-                    mainHandler.removeCallbacks(keyboardRegistrationTimeout)
-                    setHidStatus(
-                        "TECLADO HID OPCIONAL: ${error.message ?: error.javaClass.simpleName}",
-                        muted = true
-                    )
-                }
-            }
-        }, "WAWIctrl-Keyboard-HID-Register").start()
     }
 
     private fun accumulateMotionMouse(dx: Int, dy: Int) {
@@ -2030,11 +1882,10 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             if (english) "GYRO · NO SAMPLES" else "GYRO · SIN MUESTRAS"
         }
 
-        val sensorInputStatus = MotionSensorInputBridge.status(english)
         motionOutputView.text = if (english) {
-            "RX ${snapshot.packets} packets / ${snapshot.samples} samples · ${snapshot.broadcastPackets} app broadcasts OK / ${snapshot.broadcastErrors} errors\nInputDevice sensors: $sensorInputStatus"
+            "RX ${snapshot.packets} packets / ${snapshot.samples} samples · ${snapshot.packetsPerSecond} pkt/s · seq ${snapshot.sequence ?: "—"} · app broadcasts ${snapshot.broadcastPackets} calls / ${snapshot.broadcastErrors} errors"
         } else {
-            "RX ${snapshot.packets} paquetes / ${snapshot.samples} muestras · ${snapshot.broadcastPackets} broadcasts app OK / ${snapshot.broadcastErrors} errores\nSensores InputDevice: $sensorInputStatus"
+            "RX ${snapshot.packets} paquetes / ${snapshot.samples} muestras · ${snapshot.packetsPerSecond} pkt/s · sec ${snapshot.sequence ?: "—"} · broadcasts app ${snapshot.broadcastPackets} llamadas / ${snapshot.broadcastErrors} errores"
         }
     }
 
@@ -2090,29 +1941,23 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
     private fun resetHidReportDeduplication() {
         synchronized(hidOutputGenerationLock) { hidOutputGeneration++ }
         latestGamepadReport.set(null)
-        latestKeyboardReport.set(null)
         hidOutputHandler.post {
             lastSentHidReport = null
             lastSentMouseReport = null
-            lastSentKeyboardReport = null
         }
     }
 
     /**
-     * Queue HID writes away from UDP/UI threads. Gamepad and keyboard are state
+     * Queue HID writes away from UDP/UI threads. Gamepad reports are state
      * reports, so only the newest pending state is retained; mouse deltas stay FIFO.
      */
     private fun sendHidReport(report: ByteArray, deduplicate: Boolean = true) {
         if (!hidActive) return
-        if (report.size == HidDeviceProtocol.KEYBOARD_REPORT_SIZE && !keyboardHidReady) return
         val generation = synchronized(hidOutputGenerationLock) { hidOutputGeneration }
         val pending = PendingHidReport(report.copyOf(), deduplicate, generation)
         when (report.size) {
             HidDeviceProtocol.REPORT_SIZE -> enqueueLatestHidReport(
                 latestGamepadReport, gamepadDrainScheduled, pending
-            )
-            HidDeviceProtocol.KEYBOARD_REPORT_SIZE -> enqueueLatestHidReport(
-                latestKeyboardReport, keyboardDrainScheduled, pending
             )
             else -> hidOutputHandler.post { sendHidReportNow(pending) }
         }
@@ -2145,11 +1990,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         val report = pending.report
         val currentGeneration = synchronized(hidOutputGenerationLock) { hidOutputGeneration }
         if (pending.generation != currentGeneration || !hidActive) return
-        if (report.size == HidDeviceProtocol.KEYBOARD_REPORT_SIZE && !keyboardHidReady) return
         val cached = when (report.size) {
             HidDeviceProtocol.REPORT_SIZE -> lastSentHidReport
             HidDeviceProtocol.MOUSE_REPORT_SIZE -> lastSentMouseReport
-            HidDeviceProtocol.KEYBOARD_REPORT_SIZE -> lastSentKeyboardReport
             else -> null
         }
         if (pending.deduplicate && cached?.contentEquals(report) == true) return
@@ -2278,7 +2121,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         Thread({
             try {
                 val result = controller.startDevice()
-                attachMotionInputDeviceIfEnabled(remoteProcess = controller)
                 runOnUiThread {
                     if (hidRemoteProcessController !== controller) {
                         controller.stopDevice()
@@ -2312,7 +2154,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         when (report.size) {
             HidDeviceProtocol.REPORT_SIZE -> lastSentHidReport = copy
             HidDeviceProtocol.MOUSE_REPORT_SIZE -> lastSentMouseReport = copy
-            HidDeviceProtocol.KEYBOARD_REPORT_SIZE -> lastSentKeyboardReport = copy
         }
     }
 
@@ -2320,28 +2161,18 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         when (reportSize) {
             HidDeviceProtocol.REPORT_SIZE -> lastSentHidReport = null
             HidDeviceProtocol.MOUSE_REPORT_SIZE -> lastSentMouseReport = null
-            HidDeviceProtocol.KEYBOARD_REPORT_SIZE -> lastSentKeyboardReport = null
         }
     }
 
     private fun stopHidController(finalStatus: String = "MANDO VIRTUAL DETENIDO") {
-        val keyboardWasReady = keyboardHidReady
-        stopMotionSensorMonitoring()
-        MotionSensorInputBridge.detach()
         resetHidReportDeduplication()
         ControllerDiagnostics.setHidBackend("No activo")
         ControllerDiagnostics.setHidRecognized(false)
         hidStarting = false
         hidActive = false
-        keyboardHidReady = false
-        keyboardRegistrationRequested = false
-        keyboardRegistrationAttempted = false
-        motionInputDeviceSensorsStarting = false
-        mainHandler.removeCallbacks(keyboardRegistrationTimeout)
         hidWaitingForDevice = false
         mainHandler.removeCallbacks(hidUserServiceBindTimeout)
         mainHandler.removeCallbacks(hidRegistrationTimeout)
-        mainHandler.removeCallbacks(keyboardRegistrationTimeout)
         unregisterHidInputListener()
         setHidStatus("Deteniendo mando virtual…", muted = true)
         if (::hidButton.isInitialized) hidButton.text = tr("CONECTAR MANDO VIRTUAL")
@@ -2355,12 +2186,10 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
 
         Thread({
             try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-            try { if (keyboardWasReady) remote?.sendReport(MotionKeyboardReportEncoder.neutral()) } catch (_: Exception) {}
-            try { remote?.stopMotionDevice() } catch (_: Exception) {}
+            try { remote?.sendReport(byteArrayOf(0, 0, 0)) } catch (_: Exception) {}
             try { remote?.stopDevice() } catch (_: Exception) {}
             try { remoteProcess?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-            try { if (keyboardWasReady) remoteProcess?.sendReport(MotionKeyboardReportEncoder.neutral()) } catch (_: Exception) {}
-            try { remoteProcess?.stopMotionDevice() } catch (_: Exception) {}
+            try { remoteProcess?.sendReport(byteArrayOf(0, 0, 0)) } catch (_: Exception) {}
             try { remoteProcess?.stopDevice() } catch (_: Exception) {}
             try {
                 if (Shizuku.pingBinder() && hadUserServiceBinding) {
@@ -2373,9 +2202,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
     }
 
     private fun cleanupHidController() {
-        val keyboardWasReady = keyboardHidReady
-        stopMotionSensorMonitoring()
-        MotionSensorInputBridge.detach()
         resetHidReportDeduplication()
         ControllerDiagnostics.setHidBackend("No activo")
         ControllerDiagnostics.setHidRecognized(false)
@@ -2390,22 +2216,15 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         val remoteProcess = hidRemoteProcessController
         hidRemoteProcessController = null
         hidActive = false
-        keyboardHidReady = false
-        keyboardRegistrationRequested = false
-        keyboardRegistrationAttempted = false
-        motionInputDeviceSensorsStarting = false
-        mainHandler.removeCallbacks(keyboardRegistrationTimeout)
         val hadUserServiceBinding = hidBound
         hidBound = false
 
         Thread({
             try { remote?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-            try { if (keyboardWasReady) remote?.sendReport(MotionKeyboardReportEncoder.neutral()) } catch (_: Exception) {}
-            try { remote?.stopMotionDevice() } catch (_: Exception) {}
+            try { remote?.sendReport(byteArrayOf(0, 0, 0)) } catch (_: Exception) {}
             try { remote?.stopDevice() } catch (_: Exception) {}
             try { remoteProcess?.sendReport(HidReportEncoder.neutral()) } catch (_: Exception) {}
-            try { if (keyboardWasReady) remoteProcess?.sendReport(MotionKeyboardReportEncoder.neutral()) } catch (_: Exception) {}
-            try { remoteProcess?.stopMotionDevice() } catch (_: Exception) {}
+            try { remoteProcess?.sendReport(byteArrayOf(0, 0, 0)) } catch (_: Exception) {}
             try { remoteProcess?.stopDevice() } catch (_: Exception) {}
             try {
                 if (Shizuku.pingBinder() && hadUserServiceBinding) {
@@ -2434,19 +2253,12 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
     }
 
     private fun handleHidInputDeviceUpdate() {
-        updateMotionSensorInputDevice()
         val devices = inputManager.inputDeviceIds
             .asSequence()
             .mapNotNull { InputDevice.getDevice(it) }
             .toList()
         if (hidActive) {
-            keyboardHidReady = devices.any { it.name == "WAWIctrl Motion Keyboard" }
-            if (keyboardHidReady) {
-                keyboardRegistrationRequested = false
-                mainHandler.removeCallbacks(keyboardRegistrationTimeout)
-            }
             updateVirtualHidStatus()
-            if (MotionControlSettingsStore.current.keyboardEnabled) ensureMotionKeyboardRegistered()
             return
         }
         if (!hidWaitingForDevice) return
@@ -2457,13 +2269,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         hidStarting = false
         resetHidReportDeduplication()
         hidActive = true
-        keyboardRegistrationRequested = false
-        keyboardRegistrationAttempted = false
-        keyboardHidReady = devices.any { it.name == "WAWIctrl Motion Keyboard" }
         mainHandler.removeCallbacks(hidRegistrationTimeout)
         if (::hidButton.isInitialized) hidButton.text = tr("DETENER MANDO VIRTUAL")
         updateVirtualHidStatus()
-        if (MotionControlSettingsStore.current.keyboardEnabled) ensureMotionKeyboardRegistered()
     }
 
     private fun updateVirtualHidStatus() {
@@ -2472,123 +2280,14 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             .mapNotNull { InputDevice.getDevice(it) }
             .map { it.name }
             .toSet()
-        val gamepad = if (virtualGamepadName in devices) "OK" else "NO"
-        val mouse = if ("WAWIctrl Mouse" in devices) "OK" else "NO"
-        keyboardHidReady = "WAWIctrl Motion Keyboard" in devices
-        val keyboard = when {
-            !MotionControlSettingsStore.current.keyboardEnabled -> "OFF"
-            keyboardHidReady -> "OK"
-            keyboardRegistrationRequested -> "WAIT"
-            keyboardRegistrationAttempted -> "ERR"
-            else -> "OFF"
-        }
-        val allReady = gamepad == "OK" && mouse == "OK" &&
-            (!MotionControlSettingsStore.current.keyboardEnabled || keyboardHidReady)
+        val gamepad = virtualGamepadName in devices
+        val mouse = "WAWIctrl Mouse" in devices
         val summary = if (languageCode == "en") {
-            "HID · GAMEPAD $gamepad · MOUSE $mouse · KEYBOARD $keyboard"
+            "HID · GAMEPAD " + (if (gamepad) "OK" else "NO") + " · MOUSE " + (if (mouse) "OK" else "NO")
         } else {
-            "HID · MANDO $gamepad · RATÓN $mouse · TECLADO $keyboard"
+            "HID · MANDO " + (if (gamepad) "OK" else "NO") + " · RATÓN " + (if (mouse) "OK" else "NO")
         }
-        setHidStatus(summary, muted = !allReady)
-    }
-
-    private fun updateMotionSensorInputDevice() {
-        if (!MotionControlSettingsStore.current.inputDeviceSensorsEnabled) {
-            stopMotionSensorMonitoring()
-            MotionSensorInputBridge.updateAndroidDevice(false, false, false)
-            return
-        }
-        val devices = inputManager.inputDeviceIds
-            .asSequence()
-            .mapNotNull { InputDevice.getDevice(it) }
-            .toList()
-        val device = devices.firstOrNull { it.name == MotionUinputEncoder.DEVICE_NAME }
-            ?: devices.firstOrNull {
-                it.vendorId == 0x054c && it.productId == 0x05c4
-            }
-        val orderedDevices = if (device == null) devices else {
-            listOf(device) + devices.filter { it.id != device.id }
-        }
-        val summary = if (orderedDevices.isEmpty()) {
-            "ninguno"
-        } else {
-            orderedDevices.take(5).joinToString(";") { candidate ->
-                val sensorSource = candidate.supportsSource(InputDevice.SOURCE_SENSOR)
-                "${candidate.id}:${candidate.name.take(13)} ${candidate.vendorId.toString(16)}:${candidate.productId.toString(16)} sensor=$sensorSource"
-            }
-        }
-        MotionSensorInputBridge.setInputDeviceScanSummary(summary)
-        if (device == null) {
-            stopMotionSensorMonitoring()
-            MotionSensorInputBridge.updateAndroidDevice(false, false, false)
-            return
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            stopMotionSensorMonitoring()
-            MotionSensorInputBridge.updateAndroidDevice(false, false, false, supported = false)
-            return
-        }
-        try {
-            val supportsSensorSource = device.supportsSource(InputDevice.SOURCE_SENSOR)
-            if (motionSensorDeviceId != device.id || motionSensorManager == null) {
-                stopMotionSensorMonitoring()
-                val manager = device.sensorManager
-                val available = manager.getSensorList(Sensor.TYPE_ALL).filter {
-                    it.type == Sensor.TYPE_ACCELEROMETER || it.type == Sensor.TYPE_GYROSCOPE
-                }
-                val thread = HandlerThread("WAWIctrl-InputDevice-Sensors").apply { start() }
-                val handler = Handler(thread.looper)
-                val registered = available.filter { sensor ->
-                    manager.registerListener(
-                        motionSensorEventListener, sensor,
-                        SensorManager.SENSOR_DELAY_FASTEST, handler
-                    )
-                }
-                motionSensorManager = manager
-                motionSensorDeviceId = device.id
-                motionSensorHandlerThread = thread
-                motionSensorHandler = handler
-                motionInputSensors = registered
-                if (registered.isEmpty()) {
-                    stopMotionSensorMonitoring()
-                    MotionSensorInputBridge.updateAndroidDevice(true, false, false)
-                    if (!supportsSensorSource) {
-                        MotionSensorInputBridge.setInputDeviceScanSummary(
-                            "$summary · encontrado sin SOURCE_SENSOR"
-                        )
-                    }
-                    return
-                }
-            }
-            val hasAccelerometer = supportsSensorSource &&
-                motionInputSensors.any { it.type == Sensor.TYPE_ACCELEROMETER }
-            val hasGyroscope = supportsSensorSource &&
-                motionInputSensors.any { it.type == Sensor.TYPE_GYROSCOPE }
-            MotionSensorInputBridge.updateAndroidDevice(true, hasAccelerometer, hasGyroscope)
-            if (!supportsSensorSource) {
-                MotionSensorInputBridge.setInputDeviceScanSummary(
-                    "$summary · encontrado sin SOURCE_SENSOR"
-                )
-            }
-        } catch (error: Exception) {
-            stopMotionSensorMonitoring()
-            MotionSensorInputBridge.setError(
-                "No se pudieron registrar los sensores del dispositivo: ${error.message ?: error.javaClass.simpleName}"
-            )
-        }
-    }
-
-    private fun stopMotionSensorMonitoring() {
-        val manager = motionSensorManager
-        if (manager != null) {
-            try { manager.unregisterListener(motionSensorEventListener) } catch (_: Exception) { }
-        }
-        motionSensorManager = null
-        motionSensorDeviceId = -1
-        motionInputSensors = emptyList()
-        motionSensorHandler = null
-        motionSensorHandlerThread?.quitSafely()
-        motionSensorHandlerThread = null
+        setHidStatus(summary, muted = !gamepad || !mouse)
     }
 
     private fun setHidStatus(message: String, muted: Boolean) {
@@ -2608,7 +2307,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         }
         KeyboardInputBridge.releaseAll()
         if (mode == ControlMode.KEYBOARD && hidActive) {
-            // Keep virtual devices alive: motion may still target gamepad, mouse or HID keyboard.
+            // Keep virtual devices alive because motion may still target the gamepad or mouse.
             sendHidReport(HidReportEncoder.neutral())
         }
         controlMode = mode
@@ -2638,7 +2337,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
                 !info.second -> "Método habilitado. Pulsa SELECCIONAR y elige «WAWIctrl Keyboard»."
                 else -> "Teclado 3DS seleccionado. La app destino debe aceptar eventos de un método de entrada."
             }
-            "$setup\nLas teclas se pueden personalizar con MAPEAR TECLAS. Cruceta y Circle Pad comparten asignación. Usa PERFILES en AJUSTES para guardar configuraciones. Las salidas de movimiento por joystick, ratón o teclado HID requieren conectar los dispositivos virtuales."
+            "$setup\nLas teclas se pueden personalizar con MAPEAR TECLAS. Cruceta y Circle Pad comparten asignación. Usa PERFILES en AJUSTES para guardar configuraciones. Las salidas de movimiento por joystick, cruceta o ratón requieren conectar el mando y/o ratón virtual."
         })
         modeStatusView.setTextColor(if (isGamepad) mutedColor else activeColor)
         keyboardActionsView.visibility = if (isGamepad) android.view.View.GONE else android.view.View.VISIBLE
@@ -2665,7 +2364,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             setPadding(dp(10), dp(4), dp(10), dp(4))
         }
         val editors = linkedMapOf<String, EditText>()
-        (KeyboardMappingStore.entries + KeyMapperIntegrationStore.motionEntries).forEach { entry ->
+        (KeyboardMappingStore.entries.filterNot { it.id.startsWith("MOTION_") } + KeyMapperIntegrationStore.motionEntries).forEach { entry ->
             list.addView(label(tr(entry.label), 12f, Color.WHITE, true).apply {
                 setPadding(0, dp(7), 0, dp(3))
             })
@@ -2815,7 +2514,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
                     return@setOnClickListener
                 }
                 KeyboardMappingStore.set(this, entry.id, keyCode)
-                motionKeyboardMappings = KeyboardMappingStore.load(this)
                 KeyboardInputBridge.reloadMapping()
                 Toast.makeText(this, "${tr(entry.label)} → ${KeyboardMappingStore.keyName(keyCode)}", Toast.LENGTH_SHORT).show()
                 dialog.dismiss()
@@ -2829,7 +2527,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         val old = MotionControlSettingsStore.current
         if (old.enabled == enabled) return
         MotionControlSettingsStore.save(this, old.copy(
-            enabled = enabled, keyboardEnabled = false, inputDeviceSensorsEnabled = false, touchEnabled = false
+            enabled = enabled
         ))
         if (!enabled) {
             mainHandler.removeCallbacks(motionInputReleaseTask)
@@ -2920,7 +2618,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             .setNegativeButton(tr("Cancelar"), null)
             .setPositiveButton(tr("Guardar")) { _, _ ->
                 val saved = MotionControlSettingsStore.save(this, current.copy(
-                    keyboardEnabled = false, inputDeviceSensorsEnabled = false, touchEnabled = false,
                     gamepadEnabled = joystick.isChecked, gamepadDpadEnabled = dpad.isChecked, mouseEnabled = mouse.isChecked,
                     outputMode = if (mode.selectedItemPosition == 0) MotionOutputMode.GYROSCOPE else MotionOutputMode.TILT,
                     targetStick = if (target.selectedItemPosition == 0) MotionTargetStick.RIGHT else MotionTargetStick.LEFT,
@@ -3042,14 +2739,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             .show()
     }
 
-    private fun refreshMotionTouchStatus() {
-        val active = MotionTouchAccessibilityService.isConnected()
-        motionTouchStatusView?.apply {
-            text = tr(if (active) "Servicio táctil: ACTIVO" else "Servicio táctil: NO ACTIVADO")
-            setTextColor(if (active) Color.WHITE else mutedColor)
-        }
-    }
-
     private fun releaseAllControls() {
         // This can be called by UdpReceiver's worker thread: clear only thread-safe state here.
         VirtualControlsState.reset()
@@ -3063,11 +2752,8 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             pendingMotionMouseY = 0
         }
         motionMouseScaler.reset()
-        motionTouchScaler.reset()
-        MotionTouchAccessibilityService.release()
         motionControlEngine.clearOutputState()
         motionKeyMapperTriggerTracker.newlyPressed(emptySet())
-        if (hidActive) sendHidReport(MotionKeyboardReportEncoder.neutral())
         if (controlMode == ControlMode.GAMEPAD || motionNeedsHid()) {
             sendHidReport(HidReportEncoder.neutral())
         }
@@ -3142,7 +2828,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         val topics = listOf(
             tr("Modo Gamepad y Shizuku") to tr("El modo Gamepad registra un mando HID virtual. Inicia Shizuku, concede el permiso a WAWIctrl y conecta el mando virtual desde esta aplicación. Shizuku no convierte automáticamente la app en root: los privilegios dependen de cómo se inicie el servicio y de lo que permita tu ROM. Si /system/bin/hid no está disponible, el modo puede no funcionar en ese dispositivo."),
             tr("Modo Teclado y asignación de teclas") to tr("El modo Teclado no requiere Shizuku. Habilita WAWIctrl Keyboard en los ajustes de métodos de entrada y selecciónalo como teclado activo. Después entra en Mapear teclas y asigna una tecla a cada control; usa NONE para dejarlo sin asignación. Prueba primero con un campo de texto para confirmar que Android recibe las pulsaciones."),
-            tr("Integración con Key Mapper") to tr("Cada macro de WAWIctrl puede activar una acción configurada en Key Mapper. En Key Mapper habilita «Allow other apps to trigger this key map» en la macro correspondiente. Copia su UUID en la configuración de WAWIctrl y prueba cada M1-M4 por separado."),
+            tr("Integración con Key Mapper") to tr("Activa o desactiva la integración con el interruptor general. Después configura un UUID por control o dirección de movimiento. En Key Mapper habilita «Allow other apps to trigger this key map» en cada acción o macro que quieras lanzar. Los UUID de las direcciones ↑/↓/←/→ permiten asociar acciones al movimiento."),
             tr("Perfiles y ajuste de joysticks") to tr("Los perfiles conservan asignaciones y ajustes para distintos juegos. Guarda el estado actual antes de cambiar de juego y carga el perfil correspondiente. La zona muerta elimina pequeños movimientos involuntarios; la sensibilidad modifica cuánto responde cada stick. Circle Pad y stick derecho se ajustan por separado."),
             tr("Macros y gatillos") to tr("Las macros M1-M4 envían combinaciones de botones configuradas en la 3DS. Los gatillos analógicos envían presión gradual; los digitales solo envían pulsado/liberado. Un juego puede interpretar cada tipo de forma distinta, así que prueba el modo que espere ese juego."),
             tr("Conexión y diagnóstico") to tr("Ambos dispositivos deben estar en la misma red local y usar el mismo puerto UDP. Diagnóstico permite comprobar paquetes recibidos, pérdidas, secuencias, latencia estimada y estado HID/Shizuku. Si no llegan paquetes, revisa aislamiento del hotspot, firewall y la IP del receptor."),

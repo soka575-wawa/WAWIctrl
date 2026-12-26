@@ -5,19 +5,12 @@ import android.content.Context
 enum class MotionOutputMode { GYROSCOPE, TILT }
 enum class MotionTargetStick { LEFT, RIGHT }
 
-/** Preferences for translating 3DS motion into ordinary Android input devices. */
+/** Preferences for translating 3DS motion into Android gamepad, D-pad and relative mouse input. */
 data class MotionControlSettings(
     val enabled: Boolean = false,
     val gamepadEnabled: Boolean = true,
     val gamepadDpadEnabled: Boolean = false,
     val mouseEnabled: Boolean = false,
-    val touchEnabled: Boolean = false,
-    val touchSensitivityPercent: Int = 100,
-    val touchAnchorXPercent: Int = 75,
-    val touchAnchorYPercent: Int = 55,
-    val keyboardEnabled: Boolean = false,
-    val inputDeviceSensorsEnabled: Boolean = false,
-    val keyMapperEnabled: Boolean = false,
     val outputMode: MotionOutputMode = MotionOutputMode.GYROSCOPE,
     val targetStick: MotionTargetStick = MotionTargetStick.RIGHT,
     val xAxis: Int = 2,
@@ -46,13 +39,6 @@ object MotionControlSettingsStore {
             gamepadEnabled = prefs.getBoolean("gamepad", true),
             gamepadDpadEnabled = prefs.getBoolean("gamepad_dpad", false),
             mouseEnabled = prefs.getBoolean("mouse", false),
-            touchEnabled = prefs.getBoolean("touch", false),
-            touchSensitivityPercent = prefs.getInt("touch_sensitivity", 100).coerceIn(25, 400),
-            touchAnchorXPercent = prefs.getInt("touch_anchor_x", 75).coerceIn(10, 90),
-            touchAnchorYPercent = prefs.getInt("touch_anchor_y", 55).coerceIn(10, 90),
-            keyboardEnabled = prefs.getBoolean("keyboard", false),
-            inputDeviceSensorsEnabled = prefs.getBoolean("input_device_sensors", false),
-            keyMapperEnabled = prefs.getBoolean("key_mapper", false),
             outputMode = runCatching {
                 MotionOutputMode.valueOf(prefs.getString("mode", MotionOutputMode.GYROSCOPE.name)!!)
             }.getOrDefault(MotionOutputMode.GYROSCOPE),
@@ -83,10 +69,7 @@ object MotionControlSettingsStore {
             sensitivityPercent = settings.sensitivityPercent.coerceIn(25, 400),
             deadzonePercent = settings.deadzonePercent.coerceIn(0, 50),
             buttonThresholdPercent = settings.buttonThresholdPercent.coerceIn(20, 90),
-            mouseSensitivityPercent = settings.mouseSensitivityPercent.coerceIn(25, 400),
-            touchSensitivityPercent = settings.touchSensitivityPercent.coerceIn(25, 400),
-            touchAnchorXPercent = settings.touchAnchorXPercent.coerceIn(10, 90),
-            touchAnchorYPercent = settings.touchAnchorYPercent.coerceIn(10, 90)
+            mouseSensitivityPercent = settings.mouseSensitivityPercent.coerceIn(25, 400)
         )
 
     fun save(context: Context, settings: MotionControlSettings): MotionControlSettings {
@@ -96,13 +79,6 @@ object MotionControlSettingsStore {
             .putBoolean("gamepad", safe.gamepadEnabled)
             .putBoolean("gamepad_dpad", safe.gamepadDpadEnabled)
             .putBoolean("mouse", safe.mouseEnabled)
-            .putBoolean("touch", safe.touchEnabled)
-            .putInt("touch_sensitivity", safe.touchSensitivityPercent)
-            .putInt("touch_anchor_x", safe.touchAnchorXPercent)
-            .putInt("touch_anchor_y", safe.touchAnchorYPercent)
-            .putBoolean("keyboard", safe.keyboardEnabled)
-            .putBoolean("input_device_sensors", safe.inputDeviceSensorsEnabled)
-            .putBoolean("key_mapper", safe.keyMapperEnabled)
             .putString("mode", safe.outputMode.name)
             .putString("stick", safe.targetStick.name)
             .putInt("x_axis", safe.xAxis)
