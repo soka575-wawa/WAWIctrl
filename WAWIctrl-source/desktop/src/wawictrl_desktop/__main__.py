@@ -15,7 +15,8 @@ def main() -> int:
         sys.argv.remove("--smoke-test")
 
     app = QApplication(sys.argv)
-    app.setApplicationName("WAWIctrl Desktop")
+    platform_name = "Windows" if sys.platform == "win32" else "Linux"
+    app.setApplicationName(f"WAWIctrl for {platform_name}")
     app.setOrganizationName("WAWIctrl")
     window = MainWindow()
     window.show()

@@ -357,6 +357,8 @@ class MotionSensorMonitor(QWidget):
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
+        self.platform_name = "Windows" if sys.platform == "win32" else "Linux"
+        self.product_name = f"WAWIctrl for {self.platform_name}"
         self.store = SettingsStore()
         self.data = self.store.data
         self._tuning_save_timer = QTimer(self)
@@ -410,7 +412,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(400, self.start_receiver)
 
     def _build_ui(self) -> None:
-        self.setWindowTitle(tr(self.data["language"], "app_title"))
+        self.setWindowTitle(self.product_name)
         self.setMinimumSize(900, 640)
         self.resize(1120, 760)
         icon_path = __import__("pathlib").Path(__file__).parent / "assets" / "wawictrl-icon.png"
@@ -440,9 +442,10 @@ class MainWindow(QMainWindow):
         brand.setObjectName("Brand")
         brand.setAlignment(Qt.AlignCenter)
         side_layout.addWidget(brand)
-        subtitle = QLabel("FOR PC")
+        subtitle = QLabel(f"FOR {self.platform_name.upper()}")
         subtitle.setObjectName("BrandSub")
         subtitle.setAlignment(Qt.AlignCenter)
+        self.brand_subtitle = subtitle
         side_layout.addWidget(subtitle)
         side_layout.addSpacing(18)
 
@@ -466,7 +469,7 @@ class MainWindow(QMainWindow):
             page = self.page_builders[index]()
             self.pages.addWidget(page)
         side_layout.addItem(QSpacerItem(1, 1, QSizePolicy.Minimum, QSizePolicy.Expanding))
-        footer = QLabel(f"v{__version__}\nWindows · Linux")
+        footer = QLabel(f"v{__version__}\n{self.platform_name}")
         footer.setObjectName("Muted")
         footer.setAlignment(Qt.AlignCenter)
         side_layout.addWidget(footer)
@@ -478,8 +481,9 @@ class MainWindow(QMainWindow):
         header_layout = QHBoxLayout(header)
         header_layout.setContentsMargins(18, 12, 18, 12)
         title_group = QVBoxLayout()
-        title = QLabel("WAWIctrl for PC")
+        title = QLabel(self.product_name)
         title.setObjectName("PageTitle")
+        self.window_title_label = title
         title_group.addWidget(title)
         subtitle = QLabel(tr(self.data["language"], "subtitle"))
         subtitle.setObjectName("Muted")
