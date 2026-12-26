@@ -202,7 +202,7 @@ class HidReportEncoderTest {
     }
 
     @Test
-    fun v2DigitalTriggersUseButtonsAndKeepAnalogAxesNeutral() {
+    fun v2DigitalTriggerFlagsPreserveAnalogAxesAndSetDigitalButtons() {
         val v2 = packet(0L).copy(
             protocolVersion = 2,
             leftTriggerValue = 255,
@@ -219,8 +219,8 @@ class HidReportEncoderTest {
         )
 
         assertEquals(0x04, report[2].toInt() and 0x0C) // L2 only
-        assertEquals(0, report[8].toInt() and 0xFF)
-        assertEquals(0, report[9].toInt() and 0xFF)
+        assertEquals(255, report[8].toInt() and 0xFF)
+        assertEquals(200, report[9].toInt() and 0xFF)
     }
 
     private fun packet(buttons: Long, circleX: Int = 0, circleY: Int = 0) = ControllerPacket(
