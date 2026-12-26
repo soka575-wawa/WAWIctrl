@@ -4,8 +4,8 @@
 
 ## Unified version identifiers
 - Android: versionName `2.0`, versionCode `22`.
-- Nintendo 3DS: CIA fields major `2`, minor `0`, micro `0`; SMDH short title `WAWIctrl 2.0 for 3DS`.
-- Windows/Linux Desktop: package metadata and in-app footer `2.0`.
+- Nintendo 3DS: CIA fields major `2`, minor `0`, micro `0`; SMDH application title `WAWIctrl for Nintendo 3DS`.
+- Windows/Linux Desktop: package metadata and in-app footer `2.0`; app names `WAWIctrl for Windows` / `WAWIctrl for Linux` and binaries `wawictrlforwindows.exe` / `wawictrlforlinux`.
 - Keep Android application ID `com.wiwi.wawictrl.android` and 3DS Title ID `000400000F0A0100` unchanged.
 
 ## Android
@@ -44,7 +44,7 @@ cd .\WAWIctrl-source\desktop
 .\build.ps1
 ```
 
-Output: dist\WAWIctrlDesktop.exe. Virtual gamepad output requires the separate ViGEmBus driver; keyboard output does not.
+Output: dist\wawictrlforwindows.exe. Virtual gamepad output requires the separate ViGEmBus driver; keyboard output does not.
 
 ## Linux Desktop
 
@@ -55,7 +55,7 @@ cd WAWIctrl-source/desktop
 bash build.sh
 ```
 
-Output: dist/WAWIctrlDesktop.
+Output: dist/wawictrlforlinux.
 
 ## Publication gates
 - [ ] Fresh Platform CI and Desktop CI pass on the exact release candidate commit.

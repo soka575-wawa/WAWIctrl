@@ -1,30 +1,42 @@
-name: Clean up superseded motion branches
+name: Retire superseded 2.0 branches
 
 on:
   push:
     branches:
-      - workbench/motion-controls-2.0
+      - "2.0"
 
 permissions:
   contents: write
 
 jobs:
   prune:
-    name: Remove redundant motion experiments
+    name: Remove old refs after verified consolidation
     runs-on: ubuntu-latest
     steps:
-      - name: Delete only superseded non-release branches
+      - name: Check out complete history
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Delete only branches already integrated into 2.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          repository="${GITHUB_REPOSITORY}"
-          for branch in "experiment/motion-sensors" "validation/motion-sensors-ci-20261225"; do
-            ref="repos/${repository}/git/ref/heads/${branch}"
-            if gh api "${ref}" >/dev/null 2>&1; then
-              echo "Deleting superseded branch: ${branch}"
-              gh api --method DELETE "${ref}"
+          git fetch origin --prune
+
+          for branch in "release/2.0" "workbench/motion-controls-2.0"; do
+            remote_ref="refs/remotes/origin/${branch}"
+            if ! git show-ref --verify --quiet "${remote_ref}"; then
+              echo "Branch already absent: ${branch}"
+              continue
+            fi
+
+            if git merge-base --is-ancestor "${remote_ref}" origin/2.0; then
+              echo "Deleting integrated branch: ${branch}"
+              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${branch}"
             else
-              echo "Superseded branch already absent: ${branch}"
+              echo "Keeping branch because it is not fully integrated: ${branch}"
+              exit 1
             fi
           done
