@@ -73,14 +73,23 @@ internal class GlobalMotionSensorInjection(
                 "(ACC=${accelSupported}, GYRO=${gyroSupported}). No se modificó el modo del sistema."
         }
 
-        // Verify the current mode so we never overwrite another test's SensorService session.
+        // Refuse to take over an unrelated diagnostics session.
         val before = runDumpsys()
-        check(before.contains("Mode : NORMAL") || before.contains("Mode: NORMAL")) {
-            "SensorService no está en modo NORMAL. No se modificó: " +
-                before.lineSequence().firstOrNull { it.contains("Mode") }.orEmpty()
+        check(before.contains("Mode : NORMAL")) {
+            "SensorService no está en modo NORMAL. No se modificó. " +
+                before.lineSequence().firstOrNull { it.contains("Mode :") }.orEmpty()
         }
 
-        // Arm a recovery timer before changing the global sensor service state.
+        // Only the WAWIctrl injection client is allowlisted; ordinary listener apps
+        // continue using normal SensorManager connections while DATA_INJECTION is active.
+        startWatchdog()
+        try {
+            val transition = runDumpsys("data_injection", packageName)
+            check(transition.contains("Mode : DATA_INJECTION")) {
+                "SensorService no confirmó DATA_INJECTION: " +
+                    transition.lineSequence().firstOrNull { it.contains("Mode :") }.orEmpty()
+            }
+
         startWatchdog()
         try {
             val transition = runDumpsys("data_injection", WHITELIST_MATCH_ALL_APP_PACKAGES)
@@ -219,7 +228,13 @@ internal class GlobalMotionSensorInjection(
     }
 
     private fun startWatchdog() {
-        watchdog?.destroyForcibly()
+        watchdog?.let { previous ->
+            try {
+                previous.destroyForcibly()
+                previous.waitFor(250, TimeUnit.MILLISECONDS)
+            } catch (_: Exception) {
+            }
+        }
         watchdog = ProcessBuilder(
             "/system/bin/sh",
             "-c",
@@ -238,44 +253,64 @@ internal class GlobalMotionSensorInjection(
         val command = mutableListOf("/system/bin/dumpsys", "sensorservice")
         command.addAll(args)
         val process = ProcessBuilder(command).redirectErrorStream(true).start()
-        val output = process.inputStream.bufferedReader().use { it.readText() }
+        val output = AtomicReference("")
+        val reader = Thread({
+            try {
+                process.inputStream.bufferedReader().use { output.set(it.readText()) }
+            } catch (_: Exception) {
+            }
+        }, "WAWIctrl-SensorService-Dump").apply {
+            isDaemon = true
+            start()
+        }
         if (!process.waitFor(5, TimeUnit.SECONDS)) {
             process.destroyForcibly()
+            reader.join(500)
             throw IllegalStateException("dumpsys sensorservice excedió el tiempo límite.")
         }
+        reader.join(500)
         check(process.exitValue() == 0) {
-            "dumpsys sensorservice terminó con código ${process.exitValue()}: ${output.takeLast(400)}"
+            "dumpsys sensorservice terminó con código ${process.exitValue()}: ${output.get().takeLast(400)}"
         }
-        return output
+        return output.get()
     }
 
     private fun restoreSensorService(): String {
-        var detail = "SensorService restaurado a NORMAL."
+        active = false
+        var restored = false
+        var detail = "SensorService no ha confirmado todavía el modo NORMAL."
         try {
             try {
                 initInjectionMethod.invoke(sensorManager, false)
             } catch (_: Exception) {
+                // The shell dumpsys command is the independent recovery path.
             }
             val output = runDumpsys("enable")
-            if (output.isNotBlank() && !output.contains("NORMAL")) {
-                detail = "Se solicitó restaurar SensorService: ${output.takeLast(250)}"
+            restored = output.contains("Mode : NORMAL")
+            detail = if (restored) {
+                "SensorService confirmó NORMAL; sensores físicos restaurados."
+            } else {
+                "Se ejecutó enable, pero no se confirmó NORMAL: " +
+                    output.lineSequence().firstOrNull { it.contains("Mode :") }.orEmpty()
             }
         } catch (error: Exception) {
-            detail = "ATENCIÓN: no se confirmó la restauración de SensorService: " +
+            detail = "No se confirmó la restauración: " +
                 (error.message ?: error.javaClass.simpleName)
         } finally {
-            active = false
-            val process = watchdog
-            watchdog = null
-            try {
-                process?.destroyForcibly()
-                process?.waitFor(250, TimeUnit.MILLISECONDS)
-            } catch (_: Exception) {
-            }
             inputTimestampBaseUs = null
             androidTimestampBaseNs = 0L
             lastAccelTimestampNs = 0L
             lastGyroTimestampNs = 0L
+            if (restored) {
+                val process = watchdog
+                watchdog = null
+                try {
+                    process?.destroyForcibly()
+                    process?.waitFor(250, TimeUnit.MILLISECONDS)
+                } catch (_: Exception) {
+                }
+            }
+            // If NORMAL cannot be verified, keep the watchdog alive for its final recovery attempt.
         }
         return detail
     }
