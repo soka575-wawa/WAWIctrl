@@ -44,6 +44,7 @@ internal class GlobalMotionSensorInjection(
     private val sensorInjectionSupportMethod = Sensor::class.java.getMethod("isDataInjectionSupported")
 
     @Volatile private var active = false
+    @Volatile private var ownsSensorServiceMode = false
     @Volatile private var watchdog: Process? = null
     @Volatile private var inputTimestampBaseUs: Long? = null
     @Volatile private var androidTimestampBaseNs = 0L
@@ -268,6 +269,34 @@ internal class GlobalMotionSensorInjection(
     private fun restoreSensorService(): String {
         active = false
         var restored = false
+
+        // A failed preflight must never reset a SensorService session that belongs to
+        // another test/application. Only clean up a mode this instance can identify.
+        if (!ownsSensorServiceMode) {
+            if (watchdog == null) return "No se modificó SensorService."
+            try {
+                val current = runDumpsys()
+                if (current.contains(NORMAL_MODE_MARKER)) {
+                    val process = watchdog
+                    watchdog = null
+                    try { process?.destroyForcibly() } catch (_: Exception) {}
+                    return "SensorService ya estaba en NORMAL; no se necesitó recuperación."
+                }
+                if (current.contains(INJECTION_MODE_MARKER) && current.contains(context.packageName)) {
+                    ownsSensorServiceMode = true
+                } else {
+                    val process = watchdog
+                    watchdog = null
+                    try { process?.destroyForcibly() } catch (_: Exception) {}
+                    return "No se restableció otro modo de SensorService porque no se confirmó que perteneciera a WAWIctrl."
+                }
+            } catch (_: Exception) {
+                // We initiated a transition but cannot inspect the current mode. Keep the
+                // watchdog armed as the only remaining recovery path.
+                return "No se pudo inspeccionar SensorService; el watchdog de respaldo sigue activo."
+            }
+        }
+
         var detail = "SensorService no ha confirmado todavía el modo NORMAL."
         try {
             try {
@@ -276,7 +305,7 @@ internal class GlobalMotionSensorInjection(
                 // The shell dumpsys command is the independent recovery path.
             }
             val output = runDumpsys("enable")
-            restored = output.contains("Mode : NORMAL")
+            restored = output.contains(NORMAL_MODE_MARKER)
             detail = if (restored) {
                 "SensorService confirmó NORMAL; sensores físicos restaurados."
             } else {
@@ -292,6 +321,7 @@ internal class GlobalMotionSensorInjection(
             lastAccelTimestampNs = 0L
             lastGyroTimestampNs = 0L
             if (restored) {
+                ownsSensorServiceMode = false
                 val process = watchdog
                 watchdog = null
                 try {
