@@ -65,7 +65,7 @@ class MotionControlEngineTests(unittest.TestCase):
             "motion_sensitivity": 900, "motion_deadzone": -5, "motion_x_axis": 99,
         })
         self.assertTrue(settings.enabled)
-        self.assertEqual(settings.mode, "gyroscope")
+        self.assertEqual(settings.mode, "tilt")
         self.assertEqual(settings.target_stick, "right")
         self.assertEqual(settings.sensitivity, 400)
         self.assertEqual(settings.deadzone, 0)
