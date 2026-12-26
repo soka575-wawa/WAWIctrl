@@ -172,7 +172,9 @@ class MainActivity : Activity() {
     @Synchronized
     private fun refreshDevices() {
         devices = InputDevice.getDeviceIds()
+            .asSequence()
             .mapNotNull { id -> InputDevice.getDevice(id) }
+            .toList()
             .sortedBy { it.name.lowercase(Locale.ROOT) }
 
         val target = devices.firstOrNull {
