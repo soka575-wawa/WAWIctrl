@@ -22,6 +22,9 @@ internal class GlobalMotionSensorInjection(
 ) {
     companion object {
         private const val WATCHDOG_TIMEOUT_SECONDS = 90
+        // AOSP SensorService uses String.contains() for the DATA_INJECTION allowlist.
+        // A dot therefore matches normal application package names and lets games subscribe.
+        private const val SENSOR_CLIENT_ALLOWLIST = "."
         private const val GRAVITY_EARTH = 9.80665f
         private const val RAD_PER_DEG = (PI / 180.0).toFloat()
         private const val SENSOR_ACCURACY_HIGH = 3
@@ -99,9 +102,9 @@ internal class GlobalMotionSensorInjection(
         try {
             // AOSP requires "data_injection <package>" (two command arguments).
             // The command itself has no useful output; verify by taking a fresh dump after it.
-            runDumpsys("data_injection", packageName)
+            runDumpsys("data_injection", SENSOR_CLIENT_ALLOWLIST)
             val after = runDumpsys()
-            val expectedMode = "$INJECTION_MODE_MARKER : $packageName"
+            val expectedMode = "$INJECTION_MODE_MARKER : $SENSOR_CLIENT_ALLOWLIST"
             check(after.contains(expectedMode)) {
                 "SensorService no confirmó DATA_INJECTION para WAWIctrl. " +
                     after.lineSequence().firstOrNull { it.contains("Mode :") }.orEmpty()
@@ -314,7 +317,7 @@ internal class GlobalMotionSensorInjection(
                         cancelWatchdog()
                         "SensorService ya estaba en NORMAL."
                     }
-                    current.contains("$INJECTION_MODE_MARKER : ${context.packageName}") -> {
+                    current.contains("$INJECTION_MODE_MARKER : $SENSOR_CLIENT_ALLOWLIST") -> {
                         ownsSensorServiceMode = true
                         restoreOwnedSensorService()
                     }
