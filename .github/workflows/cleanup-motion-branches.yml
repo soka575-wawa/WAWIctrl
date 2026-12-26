@@ -20,6 +20,11 @@ jobs:
           set -euo pipefail
           repository="${GITHUB_REPOSITORY}"
           for branch in "experiment/motion-sensors" "validation/motion-sensors-ci-20261225"; do
-            echo "Deleting superseded branch: ${branch}"
-            gh api --method DELETE "repos/${repository}/git/refs/heads/${branch}"
+            ref="repos/${repository}/git/ref/heads/${branch}"
+            if gh api "${ref}" >/dev/null 2>&1; then
+              echo "Deleting superseded branch: ${branch}"
+              gh api --method DELETE "${ref}"
+            else
+              echo "Superseded branch already absent: ${branch}"
+            fi
           done
