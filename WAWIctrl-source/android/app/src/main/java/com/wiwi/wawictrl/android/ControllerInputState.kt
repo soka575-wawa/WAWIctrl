@@ -87,16 +87,11 @@ internal data class ControllerInputState(
                 leftStickY = packet.circleY,
                 rightStickX = if (isV2) packet.rightStickX else extended.rightStickX,
                 rightStickY = if (isV2) packet.rightStickY else extended.rightStickY,
-                leftTrigger = when {
-                    leftDigitalMode -> 0
-                    isV2 -> packet.leftTriggerValue
-                    else -> extended.leftTrigger
-                },
-                rightTrigger = when {
-                    rightDigitalMode -> 0
-                    isV2 -> packet.rightTriggerValue
-                    else -> extended.rightTrigger
-                },
+                // Digital mappings are additional button signals. Keep any analog
+                // pressure supplied by the touchscreen, even when a physical ZL/ZR
+                // mapping also marks the corresponding trigger as digital.
+                leftTrigger = if (isV2) packet.leftTriggerValue else extended.leftTrigger,
+                rightTrigger = if (isV2) packet.rightTriggerValue else extended.rightTrigger,
             )
         }
 

@@ -4,6 +4,7 @@
 
 ## Unified version metadata
 - [x] Android build metadata set to versionName 2.0 / versionCode 22.
+- [x] Android application ID set to `com.wawi.wawictrl` for debug and release APKs; 1.3's package ID is intentionally not reused.
 - [x] Nintendo 3DS CIA metadata set to 2.0.0; SMDH application title is WAWIctrl for Nintendo 3DS.
 - [x] Windows/Linux Desktop package and in-app version set to 2.0; application labels are WAWIctrl for Windows / WAWIctrl for Linux.
 - [ ] Re-run Platform CI and Desktop CI on the version-bumped branch head.
@@ -17,6 +18,7 @@
 - [x] Ubuntu 22.04 Linux executable startup check passed on Ubuntu 24.04 in Desktop CI #299.
 
 ## Physical testing still required
+- [ ] Test a fresh Android 2.0 install alongside the existing 1.3 app; verify the new package ID and do not assume private app data migrates.
 - [ ] Test the 3DS 2.0 CIA update over the published 1.3 installation with the same Title ID.
 - [ ] Test Old 3DS and New 3DS controls, including C-stick, ZL/ZR and unavailable-input handling.
 - [ ] Test touchpad tap, double tap, pointer-only drag and tap-and-drag on the actual 3DS screen.

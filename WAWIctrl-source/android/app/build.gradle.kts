@@ -27,9 +27,6 @@ android {
     }
 
     buildTypes {
-        getByName("debug") {
-            applicationIdSuffix = ".motion"
-        }
         getByName("release") {
             if (releaseSigningConfigured) {
                 signingConfig = signingConfigs.getByName("release")
@@ -38,7 +35,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.wiwi.wawictrl.android"
+        applicationId = "com.wawi.wawictrl"
         minSdk = 26
         targetSdk = 35
         versionCode = 22

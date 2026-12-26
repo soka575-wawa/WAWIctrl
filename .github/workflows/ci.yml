@@ -57,7 +57,9 @@ jobs:
         working-directory: WAWIctrl-source/android
         run: |
           aapt="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "package: name='com.wawi.wawictrl'"
           "$aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -F "versionName='2.0'"
+          "$aapt" dump badging app/build/outputs/apk/release/app-release-unsigned.apk | grep -F "package: name='com.wawi.wawictrl'"
           "$aapt" dump badging app/build/outputs/apk/release/app-release-unsigned.apk | grep -F "versionName='2.0'"
 
       - name: Upload Android APKs

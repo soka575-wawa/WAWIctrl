@@ -28,18 +28,20 @@ def _scale_relative_axis(value: int, sensitivity: int, remainder: int) -> tuple[
     return scaled, total - scaled * 100
 
 
-def _digital_trigger(packet: ControllerPacket, left: bool) -> int:
-    """Return an analog pressure only when the trigger is configured as analog."""
-    if left:
-        return 0 if packet.left_trigger_digital else packet.left_trigger
-    return 0 if packet.right_trigger_digital else packet.right_trigger
+def _trigger_axis_value(packet: ControllerPacket, left: bool) -> int:
+    """Preserve analog trigger pressure independently from digital button state."""
+    return packet.left_trigger if left else packet.right_trigger
 
 
 def _xbox_trigger(packet: ControllerPacket, left: bool) -> int:
-    """XInput exposes triggers only as byte axes, so digital mode is binary."""
+    """Combine analog pressure and digital presses on XInput's single trigger axis."""
     if left:
-        return (255 if packet.left_trigger_pressed else 0) if packet.left_trigger_digital else packet.left_trigger
-    return (255 if packet.right_trigger_pressed else 0) if packet.right_trigger_digital else packet.right_trigger
+        analog_value = packet.left_trigger
+        digital_value = 255 if packet.left_trigger_digital and packet.left_trigger_pressed else 0
+    else:
+        analog_value = packet.right_trigger
+        digital_value = 255 if packet.right_trigger_digital and packet.right_trigger_pressed else 0
+    return max(analog_value, digital_value)
 
 
 class WindowsGamepadBackend:
@@ -166,8 +168,8 @@ class WindowsGamepadBackend:
                 elif was_pressed and not pressed_trigger:
                     self.pad.release_button(button=button)
                 self._trigger_pressed[side] = pressed_trigger
-            left_trigger = _digital_trigger(packet, left=True)
-            right_trigger = _digital_trigger(packet, left=False)
+            left_trigger = _trigger_axis_value(packet, left=True)
+            right_trigger = _trigger_axis_value(packet, left=False)
         else:
             self._guide_pressed = packet.pressed(18)
             left_trigger = _xbox_trigger(packet, left=True)
@@ -591,9 +593,9 @@ class KeyboardBackend:
             if cstick_right and not cstick_left:
                 controls.add("CSTICK_RIGHT")
 
-        if (packet.left_trigger_pressed if packet.left_trigger_digital else packet.left_trigger >= 128):
+        if packet.left_trigger_pressed or packet.left_trigger >= 128:
             controls.add("L2")
-        if (packet.right_trigger_pressed if packet.right_trigger_digital else packet.right_trigger >= 128):
+        if packet.right_trigger_pressed or packet.right_trigger >= 128:
             controls.add("R2")
         for index in range(4):
             if packet.macro_pressed(index):

@@ -36,6 +36,39 @@ class VirtualTriggerModeTest {
     }
 
     @Test
+    fun new3dsDigitalMappingsDoNotSuppressTouchscreenAnalogTriggers() {
+        val packet = ControllerPacket(
+            sequence = 1,
+            buttons = 0,
+            circleX = 0,
+            circleY = 0,
+            touching = false,
+            touchX = 0,
+            touchY = 0,
+            protocolVersion = 5,
+            leftTriggerValue = 173,
+            rightTriggerValue = 91,
+            leftTriggerDigitalMode = true,
+            rightTriggerDigitalMode = true,
+            leftTriggerPressed = true,
+            rightTriggerPressed = true,
+            new3dsInputsEnabled = true,
+            new3dsZlPressed = true,
+            new3dsZrPressed = true
+        )
+
+        val input = ControllerInputState.fromPacket(packet)
+        assertEquals(173, input.leftTrigger)
+        assertEquals(91, input.rightTrigger)
+        assertEquals((1 shl 10) or (1 shl 11), input.buttonMask and ((1 shl 10) or (1 shl 11)))
+
+        val report = HidReportEncoder.encodeState(input)
+        assertEquals(173, report[8].toInt() and 0xFF)
+        assertEquals(91, report[9].toInt() and 0xFF)
+        assertEquals(0x0C, report[2].toInt() and 0x0C)
+    }
+
+    @Test
     fun touchInputFollowsEachTriggersSelectedMode() {
         VirtualControlsState.setLeftTriggerMode(VirtualTriggerMode.ANALOG)
         VirtualControlsState.setLeftTriggerTouch(127)

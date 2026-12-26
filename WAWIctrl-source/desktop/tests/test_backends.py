@@ -79,12 +79,12 @@ class LinuxGamepadBackendTests(unittest.TestCase):
     def test_linux_keeps_gamepad_controls_on_ds4_device(self):
         self.backend.apply(packet(
             circle_x=-156, circle_y=78, right_stick_x=156, right_stick_y=-78,
-            left_trigger_digital=True, left_trigger_pressed=True,
+            left_trigger=73, left_trigger_digital=True, left_trigger_pressed=True,
             right_trigger=124, buttons=(1 << 18) | (1 << 8) | (1 << 11),
         ))
         calls = self.backend.pad.calls
         self.assertIn(("press_special_button", {"special_button": 1}), calls)
-        self.assertIn(("left_trigger", {"value": 0}), calls)
+        self.assertIn(("left_trigger", {"value": 73}), calls)
         self.assertIn(("right_trigger", {"value": 124}), calls)
         self.assertIn(("press_button", {"button": self.buttons.DS4_BUTTON_TRIGGER_LEFT}), calls)
         self.assertNotIn(("press_button", {"button": self.buttons.DS4_BUTTON_TRIGGER_RIGHT}), calls)
@@ -208,7 +208,8 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             self.assertIn(("right_trigger", {"value": 124}), calls)
 
             backend.pad.calls.clear()
-            backend.apply(packet(left_trigger=91, right_trigger_digital=True, right_trigger_pressed=False))
+            backend.apply(packet(left_trigger=91, left_trigger_digital=True, left_trigger_pressed=False,
+                                 right_trigger_digital=True, right_trigger_pressed=False))
             self.assertIn(("left_trigger", {"value": 91}), backend.pad.calls)
             self.assertIn(("right_trigger", {"value": 0}), backend.pad.calls)
             backend.close()
@@ -231,7 +232,7 @@ class WindowsGamepadBackendTests(unittest.TestCase):
         with patch.dict(sys.modules, {"vgamepad": fake}):
             backend = WindowsGamepadBackend(deadzone=0, sensitivity=100, right_deadzone=0, right_sensitivity=150)
             backend.apply(packet(circle_x=-156, circle_y=78, right_stick_x=156, right_stick_y=-78,
-                                 left_trigger_digital=True, left_trigger_pressed=True, right_trigger=124,
+                                 left_trigger=88, left_trigger_digital=True, left_trigger_pressed=True, right_trigger=124,
                                  buttons=(1 << 18) | (1 << 8) | (1 << 11)))
             calls = backend.pad.calls
             left = next(call[1] for call in calls if call[0] == "left_joystick_float")
@@ -242,13 +243,46 @@ class WindowsGamepadBackendTests(unittest.TestCase):
             self.assertAlmostEqual(normalize_axis(78, 0, 150), right["y_value_float"])
             self.assertIn(("press_special_button", {"special_button": 1}), calls)
             self.assertIn(("directional_pad", {"direction": 1}), calls)
-            self.assertIn(("left_trigger", {"value": 0}), calls)
+            self.assertIn(("left_trigger", {"value": 88}), calls)
             self.assertIn(("right_trigger", {"value": 124}), calls)
             self.assertIn(("press_button", {"button": buttons.DS4_BUTTON_TRIGGER_LEFT}), calls)
             self.assertNotIn(("press_button", {"button": buttons.DS4_BUTTON_TRIGGER_RIGHT}), calls)
             backend.apply(packet(left_trigger_digital=True, left_trigger_pressed=False))
             self.assertIn(("release_button", {"button": buttons.DS4_BUTTON_TRIGGER_LEFT}), backend.pad.calls)
             backend.close()
+
+class KeyboardTriggerInputTests(unittest.TestCase):
+    def test_analog_pressure_survives_digital_mapping_flag(self):
+        backend = KeyboardBackend.__new__(KeyboardBackend)
+        controls = backend._desired_controls(
+            packet(
+                left_trigger=164,
+                left_trigger_digital=True,
+                left_trigger_pressed=False,
+                right_trigger_digital=True,
+                right_trigger_pressed=True,
+            ),
+            deadzone=8,
+            sensitivity=100,
+        )
+        self.assertIn("L2", controls)
+        self.assertIn("R2", controls)
+
+    def test_inactive_digital_trigger_does_not_create_a_press(self):
+        backend = KeyboardBackend.__new__(KeyboardBackend)
+        controls = backend._desired_controls(
+            packet(
+                left_trigger_digital=True,
+                left_trigger_pressed=False,
+                right_trigger_digital=True,
+                right_trigger_pressed=False,
+            ),
+            deadzone=8,
+            sensitivity=100,
+        )
+        self.assertNotIn("L2", controls)
+        self.assertNotIn("R2", controls)
+
 
 @unittest.skipUnless(sys.platform == "win32", "Win32 SendInput API only")
 class WindowsKeyboardBackendTests(unittest.TestCase):

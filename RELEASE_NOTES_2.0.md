@@ -21,6 +21,7 @@ WAWIctrl 2.0 consolidates the Android receiver, Nintendo 3DS controller and Wind
 
 ### Android
 - 3DCP v5 decoding and New 3DS input monitoring.
+- New application ID: `com.wawi.wawictrl` for debug and release APKs. Since this differs from the 1.3 package ID, 2.0 installs separately and does not automatically inherit the previous app's private data.
 - Relative touchpad mouse movement, click and held-button drag reports through HID output.
 - Automatic receiver-discovery responses.
 - Diagnostics for slow HID writes, while retaining the current synchronous Shizuku output path.
@@ -28,6 +29,7 @@ WAWIctrl 2.0 consolidates the Android receiver, Nintendo 3DS controller and Wind
 
 ### Windows/Linux Desktop
 - PlayStation DualShock 4 and Xbox 360 virtual-controller profile selection.
+- Preserve analog L2/R2 pressure when a physical New 3DS ZL/ZR mapping also provides a digital trigger signal; Xbox 360 output combines them on its single trigger axis.
 - 3DCP v5 decoding plus legacy v1/v2/v4 compatibility.
 - New 3DS input monitoring, touchpad mouse events and automatic receiver discovery.
 - Stick threshold actions and diagnostics for slow backend processing.
