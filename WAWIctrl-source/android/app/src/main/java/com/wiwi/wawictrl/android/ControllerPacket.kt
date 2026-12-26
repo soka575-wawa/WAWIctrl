@@ -66,6 +66,12 @@ data class ControllerPacket(
     fun hasSameKeyboardInput(other: ControllerPacket): Boolean =
         buttons == other.buttons &&
             circleX == other.circleX && circleY == other.circleY &&
+            leftTriggerValue == other.leftTriggerValue &&
+            rightTriggerValue == other.rightTriggerValue &&
+            leftTriggerDigitalMode == other.leftTriggerDigitalMode &&
+            rightTriggerDigitalMode == other.rightTriggerDigitalMode &&
+            leftTriggerPressed == other.leftTriggerPressed &&
+            rightTriggerPressed == other.rightTriggerPressed &&
             new3dsInputsEnabled == other.new3dsInputsEnabled &&
             new3dsCStickX == other.new3dsCStickX &&
             new3dsCStickY == other.new3dsCStickY &&

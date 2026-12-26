@@ -12,7 +12,6 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.TextView
-import kotlin.math.roundToInt
 
 /**
  * IME used as the no-Shizuku/no-root input path.
@@ -95,7 +94,7 @@ class ControllerKeyboardService : InputMethodService() {
 
     private fun processPacket(packet: ControllerPacket) {
         // Trigger macros independently from the target app's InputConnection.
-        val controls = desiredControls(packet)
+        val controls = ControllerKeyboardInputMapper.desiredControls(packet)
         keyMapperTriggerTracker.newlyPressed(controls).forEach { controlId ->
             KeyMapperIntegrationStore.trigger(this, controlId)
         }
@@ -133,48 +132,6 @@ class ControllerKeyboardService : InputMethodService() {
             keyMapping = KeyboardMappingStore.load(this)
             resetQueuedKeyboardState()
         }
-    }
-
-    private fun desiredControls(packet: ControllerPacket): Set<String> {
-        val controls = linkedSetOf<String>()
-        fun pressed(bit: Int) = (packet.buttons and (1L shl bit)) != 0L
-        if (pressed(0)) controls += "A"
-        if (pressed(1)) controls += "B"
-        if (pressed(2)) controls += "X"
-        if (pressed(3)) controls += "Y"
-        if (pressed(4)) controls += "L"
-        if (pressed(5)) controls += "R"
-        if (pressed(6)) controls += "START"
-        if (pressed(7)) controls += "SELECT"
-
-        // D-pad and Circle Pad share directional mappings.
-        val settings = ControllerTuningStore.current
-        val sensitivityThreshold = (78f * (100f / settings.sensitivityPercent)).roundToInt()
-        val deadzoneThreshold = (156f * settings.deadzonePercent / 100f).roundToInt()
-        val threshold = maxOf(sensitivityThreshold, deadzoneThreshold).coerceIn(25, 145)
-        val up = pressed(8) || packet.circleY >= threshold
-        val down = pressed(9) || packet.circleY <= -threshold
-        val left = pressed(10) || packet.circleX <= -threshold
-        val right = pressed(11) || packet.circleX >= threshold
-        if (up && !down) controls += "UP"
-        if (down && !up) controls += "DOWN"
-        if (left && !right) controls += "LEFT"
-        if (right && !left) controls += "RIGHT"
-
-        // New 3DS inputs are independent keyboard sources and stay inactive when disabled.
-        if (packet.new3dsInputsEnabled && packet.protocolVersion >= 5) {
-            if (packet.new3dsZlPressed) controls += "ZL"
-            if (packet.new3dsZrPressed) controls += "ZR"
-            val cUp = packet.new3dsCStickY >= threshold
-            val cDown = packet.new3dsCStickY <= -threshold
-            val cLeft = packet.new3dsCStickX <= -threshold
-            val cRight = packet.new3dsCStickX >= threshold
-            if (cUp && !cDown) controls += "CSTICK_UP"
-            if (cDown && !cUp) controls += "CSTICK_DOWN"
-            if (cLeft && !cRight) controls += "CSTICK_LEFT"
-            if (cRight && !cLeft) controls += "CSTICK_RIGHT"
-        }
-        return controls
     }
 
     private fun sendKeyTransition(connection: InputConnection, keyCode: Int, down: Boolean) {
