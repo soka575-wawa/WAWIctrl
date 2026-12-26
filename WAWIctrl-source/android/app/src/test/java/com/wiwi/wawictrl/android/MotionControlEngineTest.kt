@@ -7,6 +7,11 @@ import org.junit.Test
 
 class MotionControlEngineTest {
     @Test
+    fun newMotionSettingsDefaultToGravityReferencedTilt() {
+        assertEquals(MotionOutputMode.TILT, MotionControlSettings().outputMode)
+    }
+
+    @Test
     fun gyroCalibrationAveragesSamplesAndReportsCompletionOnce() {
         val engine = MotionControlEngine()
         val settings = MotionControlSettings(

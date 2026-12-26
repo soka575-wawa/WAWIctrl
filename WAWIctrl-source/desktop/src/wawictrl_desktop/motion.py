@@ -160,7 +160,7 @@ class MotionControlSettings:
     gamepad: bool = True
     dpad: bool = False
     mouse: bool = False
-    mode: str = "gyroscope"
+    mode: str = "tilt"
     target_stick: str = "right"
     x_axis: int = 2
     y_axis: int = 1
@@ -180,7 +180,7 @@ class MotionControlSettings:
             gamepad=bool(values.get("motion_gamepad", True)),
             dpad=bool(values.get("motion_dpad", False)),
             mouse=bool(values.get("motion_mouse", False)),
-            mode=values.get("motion_mode", "gyroscope") if values.get("motion_mode") in ("gyroscope", "tilt") else "gyroscope",
+            mode=values.get("motion_mode", "tilt") if values.get("motion_mode") in ("gyroscope", "tilt") else "tilt",
             target_stick=values.get("motion_target_stick", "right") if values.get("motion_target_stick") in ("left", "right") else "right",
             x_axis=_safe_int(values.get("motion_x_axis", 2), 2, 0, 2),
             y_axis=_safe_int(values.get("motion_y_axis", 1), 1, 0, 2),

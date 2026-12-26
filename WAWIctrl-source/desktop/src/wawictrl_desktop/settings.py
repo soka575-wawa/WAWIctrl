@@ -71,7 +71,7 @@ def defaults() -> dict[str, Any]:
         "motion_gamepad": True,
         "motion_dpad": False,
         "motion_mouse": False,
-        "motion_mode": "gyroscope",
+        "motion_mode": "tilt",
         "motion_target_stick": "right",
         "motion_x_axis": 2,
         "motion_y_axis": 1,
@@ -155,7 +155,7 @@ class SettingsStore:
                             "motion_invert_x", "motion_invert_y"):
                     base[key] = bool(base.get(key, False if key != "motion_gamepad" else True))
                 if base.get("motion_mode") not in ("gyroscope", "tilt"):
-                    base["motion_mode"] = "gyroscope"
+                    base["motion_mode"] = "tilt"
                 if base.get("motion_target_stick") not in ("left", "right"):
                     base["motion_target_stick"] = "right"
                 if base["mode"] not in ("gamepad", "keyboard"):

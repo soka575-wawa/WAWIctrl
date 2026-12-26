@@ -1340,11 +1340,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         inputCard.addView(sectionTitle("MACROS"))
         addIndicatorRow(inputCard, listOf("M1", "M2", "M3", "M4"), compact = true)
 
-        new3dsCStickView = label("ENTRADAS NEW 3DS: DESACTIVADO", 11f, mutedColor, true).apply {
-            gravity = android.view.Gravity.CENTER
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setPadding(0, dp(7), 0, dp(5))
-        }
+        new3dsCStickView = sectionTitle("ENTRADAS NEW 3DS: DESACTIVADO")
         // The section title itself carries the live enabled/disabled state.
         // Avoid rendering a second, redundant status line below the title.
         inputCard.addView(new3dsCStickView)
@@ -1901,10 +1897,6 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             if (new3dsActive) "ENTRADAS NEW 3DS: ACTIVADO"
             else "ENTRADAS NEW 3DS: DESACTIVADO"
         )
-        val cStickColor = if (new3dsActive) Color.WHITE else mutedColor
-        if (new3dsCStickView.currentTextColor != cStickColor) {
-            new3dsCStickView.setTextColor(cStickColor)
-        }
         val cStickX = if (new3dsActive && packet.protocolVersion >= 5) packet.new3dsCStickX else 0
         val cStickY = if (new3dsActive && packet.protocolVersion >= 5) packet.new3dsCStickY else 0
         new3dsCStickPadView.setAxes(cStickX, cStickY)
@@ -2845,6 +2837,11 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             text = tr("Calibrar giroscopio")
             setTextColor(Color.WHITE)
             setBackground(tintBackground(cardColor, 12))
+            maxLines = 2
+            isSingleLine = false
+            gravity = android.view.Gravity.CENTER
+            setTextSize(13f)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
             setOnClickListener {
                 motionControlEngine.beginGyroCalibration(64)
                 Toast.makeText(this@MainActivity, tr("Calibración del giroscopio iniciada. Mantén la 3DS quieta."), Toast.LENGTH_LONG).show()
@@ -2854,6 +2851,11 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             text = tr("Centrar inclinación")
             setTextColor(Color.WHITE)
             setBackground(tintBackground(cardColor, 12))
+            maxLines = 2
+            isSingleLine = false
+            gravity = android.view.Gravity.CENTER
+            setTextSize(13f)
+            setPadding(dp(4), dp(4), dp(4), dp(4))
             setOnClickListener {
                 val immediate = motionControlEngine.recenterTilt()
                 Toast.makeText(
@@ -2863,8 +2865,8 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
                 ).show()
             }
         }
-        calibrationRow.addView(gyroButton, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(4) })
-        calibrationRow.addView(tiltButton, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(4) })
+        calibrationRow.addView(gyroButton, LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginEnd = dp(4) })
+        calibrationRow.addView(tiltButton, LinearLayout.LayoutParams(0, dp(64), 1f).apply { marginStart = dp(4) })
         motionSettingsPanel.addView(calibrationRow, verticalParams(top = 3))
 
         section("SALIDAS", "Selecciona qué entrada virtual responderá al movimiento.")

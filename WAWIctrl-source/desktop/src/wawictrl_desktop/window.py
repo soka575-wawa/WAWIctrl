@@ -615,8 +615,10 @@ class MainWindow(QMainWindow):
             new3ds_grid.addWidget(tile, 0, index)
             self.new3ds_tiles[key] = tile
         new3ds_card.layout().addLayout(new3ds_grid)
-        # Reuse the card heading as the live New 3DS enabled/disabled title.
+        # Reuse the same left-aligned accent CardHeading used by BUTTONS and MACROS.
         self.new3ds_status = new3ds_card.layout().itemAt(0).widget()
+        self.new3ds_status.setObjectName("CardHeading")
+        self.new3ds_status.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         cstick_row = QHBoxLayout()
         self.new3ds_cstick_visual = StickMonitor()
         cstick_row.addWidget(self.new3ds_cstick_visual)

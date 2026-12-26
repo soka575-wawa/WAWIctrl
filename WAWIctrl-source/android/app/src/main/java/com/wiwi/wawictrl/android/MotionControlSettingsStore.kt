@@ -13,7 +13,7 @@ data class MotionControlSettings(
     val mouseEnabled: Boolean = false,
     val touchEnabled: Boolean = false,
     val touchIndicatorEnabled: Boolean = false,
-    val outputMode: MotionOutputMode = MotionOutputMode.GYROSCOPE,
+    val outputMode: MotionOutputMode = MotionOutputMode.TILT,
     val targetStick: MotionTargetStick = MotionTargetStick.RIGHT,
     val xAxis: Int = 2,
     val yAxis: Int = 1,
@@ -44,8 +44,8 @@ object MotionControlSettingsStore {
             touchEnabled = prefs.getBoolean("touch_enabled", false),
             touchIndicatorEnabled = prefs.getBoolean("touch_indicator", false),
             outputMode = runCatching {
-                MotionOutputMode.valueOf(prefs.getString("mode", MotionOutputMode.GYROSCOPE.name)!!)
-            }.getOrDefault(MotionOutputMode.GYROSCOPE),
+                MotionOutputMode.valueOf(prefs.getString("mode", MotionOutputMode.TILT.name)!!)
+            }.getOrDefault(MotionOutputMode.TILT),
             targetStick = runCatching {
                 MotionTargetStick.valueOf(prefs.getString("stick", MotionTargetStick.RIGHT.name)!!)
             }.getOrDefault(MotionTargetStick.RIGHT),
