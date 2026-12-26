@@ -58,9 +58,11 @@ Referencia oficial:
 
 ### DATA_INJECTION: ruta experimental para probar compatibilidad global
 
-AOSP documenta `DATA_INJECTION` como una función exclusiva de pruebas del Sensors HAL. El modo se activa con `dumpsys sensorservice data_injection <paquete>` y la aplicación de inyección crea un canal mediante `SensorManager.initDataInjection(true)`, enviando valores con `injectSensorData()`. El HAL ignora temporalmente el acelerómetro/giroscopio físico y trata las muestras inyectadas como lecturas reales. Las aplicaciones que utilizan el `SensorManager` global pueden recibir esas lecturas, siempre que el HAL admita inyección para esos sensores.
+AOSP documenta `DATA_INJECTION` como una función exclusiva de pruebas del Sensors HAL. El modo se activa con `dumpsys sensorservice data_injection <lista>` y la aplicación de inyección crea un canal mediante `SensorManager.initDataInjection(true)`, enviando valores con `injectSensorData()`. El HAL ignora temporalmente el acelerómetro/giroscopio físico y trata las muestras inyectadas como lecturas reales. Las aplicaciones que utilizan el `SensorManager` global pueden recibir esas lecturas, siempre que el HAL admita inyección para esos sensores y SensorService permita registrar sus listeners.
 
-Esto ofrece una posible prueba sin root: el UserService de Shizuku recibe un `Context` del paquete de WAWIctrl y se ejecuta con identidad shell. Por ello se implementó un backend experimental que comprueba `Sensor.isDataInjectionSupported()` en ambos sensores, pide el modo `DATA_INJECTION`, crea el canal y envía las muestras IMU de la 3DS. No crea sensores nuevos: reemplaza temporalmente las lecturas globales físicas del teléfono. La sesión está limitada a 90 segundos y lleva un watchdog que solicita regresar a `NORMAL` si el proceso desaparece.
+Esto ofrece una posible prueba sin root: el UserService de Shizuku recibe un `Context` del paquete de WAWIctrl y se ejecuta con identidad shell. Por ello se implementó un backend experimental que comprueba `Sensor.isDataInjectionSupported()` en ambos sensores, pide el modo `DATA_INJECTION`, crea el canal y envía las muestras IMU de la 3DS. No crea sensores nuevos: reemplaza temporalmente las lecturas globales físicas del teléfono.
+
+**La lista permitida es deliberadamente `.`.** AOSP comprueba esa lista mediante `packageName.contains(allowlist)` no solo al crear el cliente de inyección, sino también al activar un listener normal durante `DATA_INJECTION`. Usar solo el paquete de WAWIctrl bloquearía a las demás apps; `.` permite que los nombres de paquete habituales se suscriban mientras la prueba está activa. Por eso esta modalidad puede afectar a cualquier aplicación que escuche acelerómetro/giroscopio globales y no debe ejecutarse en segundo plano como función normal. La sesión está limitada a 90 segundos; un watchdog basado en `read -t` restaura SensorService si vence el plazo o si muere el proceso Shizuku. Al detenerla manualmente, se cancela el watchdog.
 
 **Estado: código implementado, pendiente de compilación y prueba en el Redmi Note 13.** Si HyperOS informa que alguno de los sensores no admite inyección, o el servicio rechaza el modo/canal, esta ruta no es viable en esa ROM sin modificar el HAL. No se debe activar como función normal ni dejarla funcionando permanentemente.
 
@@ -68,7 +70,8 @@ AOSP también reserva `REPLAY_DATA_INJECTION` y `HAL_BYPASS_REPLAY_DATA_INJECTIO
 
 Referencias:
 - SensorManager AOSP, modos de inyección y restricciones: https://android.googlesource.com/platform/frameworks/base/+/HEAD/core/java/android/hardware/SensorManager.java
-- SensorService AOSP: https://android.googlesource.com/platform/frameworks/native/+/master/services/sensorservice/SensorService.h
+- SensorService AOSP (cambio de modo, filtro de listeners y `contains()` de la lista permitida): https://android.googlesource.com/platform/frameworks/native/+/master/services/sensorservice/SensorService.cpp
+- SensorService AOSP (interfaz y modo de sensores): https://android.googlesource.com/platform/frameworks/native/+/master/services/sensorservice/SensorService.h
 
 ### Por qué Shizuku no elimina la restricción
 
