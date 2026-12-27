@@ -83,6 +83,8 @@ def defaults() -> dict[str, Any]:
         "motion_tilt_y_axis": 1,
         "motion_invert_x": False,
         "motion_invert_y": False,
+        "motion_disable_x": False,
+        "motion_disable_y": False,
         "motion_sensitivity": 100,
         "motion_deadzone": 5,
         "motion_button_threshold": 55,
@@ -157,6 +159,7 @@ class SettingsStore:
                         base[key] = fallback
                 for key in ("motion_enabled", "motion_gamepad", "motion_dpad", "motion_mouse",
                             "motion_invert_x", "motion_invert_y",
+                            "motion_disable_x", "motion_disable_y",
                             "invert_stick_x", "invert_stick_y",
                             "invert_dpad_x", "invert_dpad_y"):
                     base[key] = bool(base.get(key, False if key != "motion_gamepad" else True))

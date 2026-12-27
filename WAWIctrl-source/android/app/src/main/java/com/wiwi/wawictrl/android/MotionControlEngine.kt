@@ -143,8 +143,8 @@ internal class MotionControlEngine {
             }
         }
 
-        val normalizedX: Float
-        val normalizedY: Float
+        var normalizedX: Float
+        var normalizedY: Float
         when (settings.outputMode) {
             MotionOutputMode.GYROSCOPE -> {
                 normalizedX = applyDeadzone(rateX / GYRO_FULL_SCALE_DPS, settings)
@@ -156,6 +156,19 @@ internal class MotionControlEngine {
                 normalizedX = applyDeadzone(centeredX / TILT_FULL_SCALE_DEGREES, settings)
                 normalizedY = applyDeadzone(centeredY / TILT_FULL_SCALE_DEGREES, settings)
             }
+        }
+
+        // Apply suppression once so every output (stick, D-pad, mouse, touch and Key Mapper)
+        // observes the same filtered motion frame.
+        if (settings.disableX) {
+            normalizedX = 0f
+            mouseFloatX = 0f
+            mouseRemainderX = 0f
+        }
+        if (settings.disableY) {
+            normalizedY = 0f
+            mouseFloatY = 0f
+            mouseRemainderY = 0f
         }
 
         if (!settings.enabled) {

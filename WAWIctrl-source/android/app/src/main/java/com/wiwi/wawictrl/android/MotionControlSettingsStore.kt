@@ -21,6 +21,8 @@ data class MotionControlSettings(
     val tiltYAxis: Int = 1,
     val invertX: Boolean = false,
     val invertY: Boolean = false,
+    val disableX: Boolean = false,
+    val disableY: Boolean = false,
     val sensitivityPercent: Int = 100,
     val deadzonePercent: Int = 5,
     val buttonThresholdPercent: Int = 55,
@@ -55,6 +57,8 @@ object MotionControlSettingsStore {
             tiltYAxis = prefs.getInt("tilt_y_axis", 1).coerceIn(0, 1),
             invertX = prefs.getBoolean("invert_x", false),
             invertY = prefs.getBoolean("invert_y", false),
+            disableX = prefs.getBoolean("disable_x", false),
+            disableY = prefs.getBoolean("disable_y", false),
             sensitivityPercent = prefs.getInt("sensitivity", 100).coerceIn(25, 400),
             deadzonePercent = prefs.getInt("deadzone", 5).coerceIn(0, 50),
             buttonThresholdPercent = prefs.getInt("button_threshold", 55).coerceIn(20, 90),
@@ -100,6 +104,8 @@ object MotionControlSettingsStore {
             .putInt("tilt_y_axis", safe.tiltYAxis)
             .putBoolean("invert_x", safe.invertX)
             .putBoolean("invert_y", safe.invertY)
+            .putBoolean("disable_x", safe.disableX)
+            .putBoolean("disable_y", safe.disableY)
             .putInt("sensitivity", safe.sensitivityPercent)
             .putInt("deadzone", safe.deadzonePercent)
             .putInt("button_threshold", safe.buttonThresholdPercent)

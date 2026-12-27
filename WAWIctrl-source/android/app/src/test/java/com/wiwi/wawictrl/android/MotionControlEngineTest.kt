@@ -142,6 +142,65 @@ class MotionControlEngineTest {
         assertEquals(5, report[3].toInt() and 0xFF) // Down + Left D-pad output.
     }
 
+
+    @Test
+    fun disablingHorizontalAxisSuppressesStickDpadAndRelativeMouse() {
+        val engine = MotionControlEngine()
+        val settings = MotionControlSettings(
+            enabled = true,
+            outputMode = MotionOutputMode.GYROSCOPE,
+            xAxis = 0,
+            yAxis = 1,
+            disableX = true,
+            sensitivityPercent = 100,
+            deadzonePercent = 0,
+            buttonThresholdPercent = 55
+        )
+        val frame = engine.process(
+            packet(
+                listOf(
+                    MotionSample(10_000L, MOTION_SENSOR_GYRO, 150, 150, 0),
+                    MotionSample(20_000L, MOTION_SENSOR_GYRO, 150, 150, 0)
+                )
+            ),
+            settings
+        )
+        assertEquals(0, frame.stickX)
+        assertEquals(0, frame.mouseDx)
+        assertFalse("MOTION_RIGHT" in frame.directions)
+        assertTrue("MOTION_UP" in frame.directions)
+        assertTrue(frame.stickY > 0)
+    }
+
+    @Test
+    fun disablingVerticalAxisSuppressesStickDpadAndRelativeMouse() {
+        val engine = MotionControlEngine()
+        val settings = MotionControlSettings(
+            enabled = true,
+            outputMode = MotionOutputMode.GYROSCOPE,
+            xAxis = 0,
+            yAxis = 1,
+            disableY = true,
+            sensitivityPercent = 100,
+            deadzonePercent = 0,
+            buttonThresholdPercent = 55
+        )
+        val frame = engine.process(
+            packet(
+                listOf(
+                    MotionSample(10_000L, MOTION_SENSOR_GYRO, 150, 150, 0),
+                    MotionSample(20_000L, MOTION_SENSOR_GYRO, 150, 150, 0)
+                )
+            ),
+            settings
+        )
+        assertEquals(0, frame.stickY)
+        assertEquals(0, frame.mouseDy)
+        assertFalse("MOTION_UP" in frame.directions)
+        assertTrue("MOTION_RIGHT" in frame.directions)
+        assertTrue(frame.stickX > 0)
+    }
+
     private fun packet(samples: List<MotionSample>) = MotionPacket(
         sequence = 1,
         flags = MOTION_FLAG_ACCEL_ENABLED or MOTION_FLAG_GYRO_ENABLED or

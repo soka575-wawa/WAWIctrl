@@ -133,6 +133,9 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
         "Eje vertical del giroscopio" to "Gyroscope vertical axis",
         "Invertir eje horizontal" to "Invert horizontal axis",
         "Invertir eje vertical" to "Invert vertical axis",
+        "Desactivar eje horizontal" to "Disable horizontal axis",
+        "Desactivar eje vertical" to "Disable vertical axis",
+        "En 3DS: X=ROLL, Y=PITCH, Z=YAW. Recomendado: horizontal Z y vertical Y. La inclinación usa ROLL/PITCH del acelerómetro." to "On 3DS: X=ROLL, Y=PITCH, Z=YAW. Recommended: horizontal Z and vertical Y. Tilt uses accelerometer ROLL/PITCH.",
         "Sensibilidad del movimiento" to "Motion sensitivity",
         "Sensibilidad del ratón" to "Mouse sensitivity",
         "Zona muerta del movimiento" to "Motion dead zone",
@@ -2734,6 +2737,14 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             }
             motionMouseScaler.reset()
         }
+        if (previous.disableX != preview.disableX) {
+            synchronized(pendingMotionMouseLock) { pendingMotionMouseX = 0 }
+            motionMouseScaler.resetX()
+        }
+        if (previous.disableY != preview.disableY) {
+            synchronized(pendingMotionMouseLock) { pendingMotionMouseY = 0 }
+            motionMouseScaler.resetY()
+        }
         if (
             (previous.gamepadEnabled || previous.gamepadDpadEnabled) &&
             !preview.gamepadEnabled && !preview.gamepadDpadEnabled && hidActive
@@ -2917,13 +2928,15 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
             if (current.targetStick == MotionTargetStick.RIGHT) 0 else 1
         )
 
-        section("EJES Y ORIENTACIÓN", "El giroscopio usa componentes X/Y/Z. La inclinación selecciona ROLL/PITCH respecto a la gravedad.")
+        section("EJES Y ORIENTACIÓN", "En 3DS: X=ROLL, Y=PITCH, Z=YAW. Recomendado: horizontal Z y vertical Y. La inclinación usa ROLL/PITCH del acelerómetro.")
         val gyroX = combo("Eje horizontal del giroscopio", listOf("X", "Y", "Z"), current.xAxis)
         val gyroY = combo("Eje vertical del giroscopio", listOf("X", "Y", "Z"), current.yAxis)
         val tiltX = combo("Eje horizontal de inclinación", listOf("ROLL", "PITCH"), current.tiltXAxis)
         val tiltY = combo("Eje vertical de inclinación", listOf("ROLL", "PITCH"), current.tiltYAxis)
         val invertX = toggle("Invertir eje horizontal", current.invertX)
         val invertY = toggle("Invertir eje vertical", current.invertY)
+        val disableX = toggle("Desactivar eje horizontal", current.disableX)
+        val disableY = toggle("Desactivar eje vertical", current.disableY)
 
         section("SENSIBILIDAD Y UMBRALES")
         val sensitivity = slider("Sensibilidad del movimiento", 25, 400, current.sensitivityPercent)
@@ -2948,6 +2961,7 @@ class MainActivity : Activity(), ControllerPacketRouter.Listener, MotionPacketRo
                 xAxis = gyroX.selectedItemPosition, yAxis = gyroY.selectedItemPosition,
                 tiltXAxis = tiltX.selectedItemPosition, tiltYAxis = tiltY.selectedItemPosition,
                 invertX = invertX.isChecked, invertY = invertY.isChecked,
+                disableX = disableX.isChecked, disableY = disableY.isChecked,
                 sensitivityPercent = sensitivity.progress + 25,
                 deadzonePercent = deadzone.progress,
                 buttonThresholdPercent = threshold.progress + 20,

@@ -1693,6 +1693,12 @@ class MainWindow(QMainWindow):
         invert_y = QCheckBox("Invertir eje vertical" if es else "Invert vertical axis")
         invert_y.setChecked(bool(self.data.get("motion_invert_y", False)))
         axes_form.addRow(invert_y)
+        disable_x = QCheckBox("Desactivar eje horizontal" if es else "Disable horizontal axis")
+        disable_x.setChecked(bool(self.data.get("motion_disable_x", False)))
+        axes_form.addRow(disable_x)
+        disable_y = QCheckBox("Desactivar eje vertical" if es else "Disable vertical axis")
+        disable_y.setChecked(bool(self.data.get("motion_disable_y", False)))
+        axes_form.addRow(disable_y)
         outer.addWidget(axes_box)
 
         sensitivity_box = QGroupBox("5 · Sensibilidad y umbrales" if es else "5 · Sensitivity and thresholds")
@@ -1753,6 +1759,8 @@ class MainWindow(QMainWindow):
                 "motion_tilt_y_axis": tilt_y.currentData(),
                 "motion_invert_x": invert_x.isChecked(),
                 "motion_invert_y": invert_y.isChecked(),
+                "motion_disable_x": disable_x.isChecked(),
+                "motion_disable_y": disable_y.isChecked(),
                 "motion_sensitivity": motion_sensitivity.value(),
                 "motion_deadzone": deadzone.value(),
                 "motion_button_threshold": threshold.value(),
@@ -1774,7 +1782,7 @@ class MainWindow(QMainWindow):
                 self._motion_backend_refresh_pending = True
             self._motion_settings_save_timer.start()
 
-        for widget in (gamepad, dpad, mouse, invert_x, invert_y):
+        for widget in (gamepad, dpad, mouse, invert_x, invert_y, disable_x, disable_y):
             widget.toggled.connect(update_motion_settings)
         for widget in (mode, target, gyro_x, gyro_y, tilt_x, tilt_y):
             widget.currentIndexChanged.connect(update_motion_settings)

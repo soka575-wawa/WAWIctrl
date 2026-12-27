@@ -59,6 +59,39 @@ class MotionControlEngineTests(unittest.TestCase):
         frame = engine.process(packet([MotionSample(120_000, MOTION_SENSOR_GYRO, 30, 0, 0)], 2), settings)
         self.assertNotIn("MOTION_RIGHT", frame.directions)
 
+
+    def test_disabling_horizontal_axis_suppresses_stick_dpad_and_mouse(self):
+        engine = MotionControlEngine()
+        settings = MotionControlSettings(
+            enabled=True, mode="gyroscope", x_axis=0, y_axis=1,
+            disable_x=True, deadzone=0, sensitivity=100, button_threshold=55,
+        )
+        frame = engine.process(packet([
+            MotionSample(10_000, MOTION_SENSOR_GYRO, 150, 150, 0),
+            MotionSample(20_000, MOTION_SENSOR_GYRO, 150, 150, 0),
+        ]), settings)
+        self.assertEqual(frame.stick_x, 0)
+        self.assertEqual(frame.mouse_dx, 0)
+        self.assertNotIn("MOTION_RIGHT", frame.directions)
+        self.assertIn("MOTION_UP", frame.directions)
+        self.assertGreater(frame.stick_y, 0)
+
+    def test_disabling_vertical_axis_suppresses_stick_dpad_and_mouse(self):
+        engine = MotionControlEngine()
+        settings = MotionControlSettings(
+            enabled=True, mode="gyroscope", x_axis=0, y_axis=1,
+            disable_y=True, deadzone=0, sensitivity=100, button_threshold=55,
+        )
+        frame = engine.process(packet([
+            MotionSample(10_000, MOTION_SENSOR_GYRO, 150, 150, 0),
+            MotionSample(20_000, MOTION_SENSOR_GYRO, 150, 150, 0),
+        ]), settings)
+        self.assertEqual(frame.stick_y, 0)
+        self.assertEqual(frame.mouse_dy, 0)
+        self.assertNotIn("MOTION_UP", frame.directions)
+        self.assertIn("MOTION_RIGHT", frame.directions)
+        self.assertGreater(frame.stick_x, 0)
+
     def test_settings_mapping_clamps_and_validates_enums(self):
         settings = MotionControlSettings.from_mapping({
             "motion_enabled": True, "motion_mode": "bad", "motion_target_stick": "none",

@@ -168,6 +168,8 @@ class MotionControlSettings:
     tilt_y_axis: int = 1
     invert_x: bool = False
     invert_y: bool = False
+    disable_x: bool = False
+    disable_y: bool = False
     sensitivity: int = 100
     deadzone: int = 5
     button_threshold: int = 55
@@ -188,6 +190,8 @@ class MotionControlSettings:
             tilt_y_axis=_safe_int(values.get("motion_tilt_y_axis", 1), 1, 0, 1),
             invert_x=bool(values.get("motion_invert_x", False)),
             invert_y=bool(values.get("motion_invert_y", False)),
+            disable_x=bool(values.get("motion_disable_x", False)),
+            disable_y=bool(values.get("motion_disable_y", False)),
             sensitivity=_safe_int(values.get("motion_sensitivity", 100), 100, 25, 400),
             deadzone=_safe_int(values.get("motion_deadzone", 5), 5, 0, 50),
             button_threshold=_safe_int(values.get("motion_button_threshold", 55), 55, 20, 90),
@@ -352,6 +356,17 @@ class MotionControlEngine:
                 base_y = self._tilt_baseline[1] if self._tilt_baseline[1] is not None else self._tilt[1]
                 nx = self._apply_deadzone((self._tilt[0] - base_x) / TILT_FULL_SCALE_DEGREES, settings)
                 ny = self._apply_deadzone((self._tilt[1] - base_y) / TILT_FULL_SCALE_DEGREES, settings)
+
+            # Apply axis suppression once, before building any output. This keeps
+            # joystick, D-pad and relative-mouse behavior consistent.
+            if settings.disable_x:
+                nx = 0.0
+                mouse_delta[0] = 0.0
+                self._mouse_remainder[0] = 0.0
+            if settings.disable_y:
+                ny = 0.0
+                mouse_delta[1] = 0.0
+                self._mouse_remainder[1] = 0.0
 
             if not settings.enabled:
                 self._active_directions.clear()

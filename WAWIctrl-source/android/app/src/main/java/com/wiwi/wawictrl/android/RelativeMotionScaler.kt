@@ -28,6 +28,16 @@ internal class RelativeMotionScaler {
     }
 
     @Synchronized
+    fun resetX() {
+        remainderX = 0
+    }
+
+    @Synchronized
+    fun resetY() {
+        remainderY = 0
+    }
+
+    @Synchronized
     fun reset() {
         remainderX = 0
         remainderY = 0
