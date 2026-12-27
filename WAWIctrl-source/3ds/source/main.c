@@ -118,6 +118,7 @@ static bool physicalRemapMenuMode = false;
 static bool receiverDiscoveryMenuMode = false;
 static bool remapChoosingTarget = false;
 static bool inputSourcesMenuMode = false;
+static bool inputSourcesReturnToGamepad = false;
 static bool stickActionsMenuMode = false;
 static bool stickActionStickSelected = false;
 static bool stickActionButtonMenuMode = false;
@@ -3039,6 +3040,7 @@ static const char *touch_control_label(const TouchLayoutControl *control) {
         case TOUCH_CONTROL_MACRO4: return "M4";
         case TOUCH_CONTROL_HOME: return "HOME";
         case TOUCH_CONTROL_TOUCHPAD: return "MOUSE";
+        case TOUCH_CONTROL_INPUT_SOURCES: return "INPUTS";
         default: return "?";
     }
 }
@@ -3145,7 +3147,8 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
     int height = (int)control->h * UI_CELL_SIZE;
     UiColor fill = touch_control_color(control);
     if (control->hold && control->id != TOUCH_CONTROL_RIGHT_STICK &&
-        control->id != TOUCH_CONTROL_TOUCHPAD) {
+        control->id != TOUCH_CONTROL_TOUCHPAD &&
+        control->id != TOUCH_CONTROL_INPUT_SOURCES) {
         UiColor complement = { (uint8_t)(255u - UI_ACCENT.r),
                                (uint8_t)(255u - UI_ACCENT.g),
                                (uint8_t)(255u - UI_ACCENT.b) };
@@ -3188,6 +3191,21 @@ static void draw_layout_control(const TouchLayoutControl *control, bool selected
         ui_fill_rect(&bottomConsole, centerX - 1, centerY + radius - 6, 2, 2, UI_TEXT_COLOR);
         ui_fill_rect(&bottomConsole, centerX - radius + 4, centerY - 1, 2, 2, UI_TEXT_COLOR);
         ui_fill_rect(&bottomConsole, centerX + radius - 6, centerY - 1, 2, 2, UI_TEXT_COLOR);
+    } else if (control->id == TOUCH_CONTROL_INPUT_SOURCES) {
+        ui_draw_button(&bottomConsole, x + 1, y + 1, width - 2, height - 2,
+                       "", fill, selected);
+        const int cx = x + width / 2;
+        const int cy = y + height / 2;
+        const UiColor glyph = UI_TEXT_COLOR;
+        /* Three incoming sources converging on one output node. */
+        ui_fill_rect(&bottomConsole, cx - 1, cy - 1, 2, 2, glyph);
+        ui_fill_rect(&bottomConsole, x + 12, cy - 1, width - 24, 2, glyph);
+        ui_fill_rect(&bottomConsole, x + 12, y + 8, 2, cy - (y + 8), glyph);
+        ui_fill_rect(&bottomConsole, x + width - 14, y + 8, 2, cy - (y + 8), glyph);
+        ui_fill_rect(&bottomConsole, cx - 1, cy + 1, 2, 5, glyph);
+        ui_draw_circle(&bottomConsole, x + 13, y + 8, 3, UI_ACCENT, glyph);
+        ui_draw_circle(&bottomConsole, x + width - 13, y + 8, 3, UI_ACCENT, glyph);
+        ui_draw_circle(&bottomConsole, cx, cy + 7, 3, UI_ACCENT, glyph);
     } else if (control->id == TOUCH_CONTROL_TOUCHPAD) {
         int stripHeight = height / 5;
         if (stripHeight < 12) stripHeight = 12;
@@ -4308,6 +4326,10 @@ int main(int argc, char **argv) {
                     inputSourcesMenuMode = false;
                     new3dsOverrideConfirmPending = false;
                     unavailableNew3dsTapCount = 0;
+                    if (inputSourcesReturnToGamepad) {
+                        inputSourcesReturnToGamepad = false;
+                        enter_gamepad_mode(statusMessage);
+                    }
                     modeChanged = true;
                 } else if (new3dsOverrideConfirmPending) {
                     if (touchY >= 146 && touchY < 198) {
@@ -4481,6 +4503,7 @@ int main(int argc, char **argv) {
                 forceUiRefresh = true;
             } else if (configTab == 2 && !resetConfirmPending &&
                        touch_in_rows(touchY, TOUCH_ROW_INPUT_SOURCES, 4)) {
+                inputSourcesReturnToGamepad = false;
                 inputSourcesMenuMode = true;
                 modeChanged = true;
                 forceUiRefresh = true;
@@ -4518,6 +4541,14 @@ int main(int argc, char **argv) {
         touch_layout_apply(
             &touchLayout, touchControlsActive, touchX, touchY, frameNowMs, &touchInput
         );
+        if (controllerMode && touchInput.openInputSources) {
+            inputSourcesReturnToGamepad = true;
+            enter_settings_mode(statusMessage);
+            inputSourcesMenuMode = true;
+            touch_layout_cancel_touchpad(&touchLayout);
+            modeChanged = true;
+            forceUiRefresh = true;
+        }
 
         /* Repintar la perilla mientras se mueve y una vez al soltar para centrarla. */
         bool nextRightStickActive = controllerMode && touchInput.rightStickActive;

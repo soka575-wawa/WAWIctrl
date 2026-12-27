@@ -200,9 +200,46 @@ static void test_factory_default_shows_touchpad_next_to_right_stick(void) {
     touch_layout_init_defaults(&layout);
     const TouchLayoutControl *pad = &layout.templates[0][TOUCH_CONTROL_TOUCHPAD];
     const TouchLayoutControl *stick = &layout.templates[0][TOUCH_CONTROL_RIGHT_STICK];
+    const TouchLayoutControl *sources = &layout.templates[0][TOUCH_CONTROL_INPUT_SOURCES];
     assert(pad->visible == 1);
     assert((unsigned int)pad->x + pad->w == stick->x);
     assert(pad->y == stick->y);
+    assert(sources->visible == 1);
+    assert(sources->x == 17 && sources->y == 3 && sources->w == 6 && sources->h == 3);
+    assert(layout.templates[1][TOUCH_CONTROL_INPUT_SOURCES].visible == 0);
+}
+
+static void test_input_sources_control_emits_navigation_without_gamepad_input(void) {
+    TouchLayout layout;
+    TouchLayoutInput out;
+    touch_layout_init_defaults(&layout);
+    const TouchLayoutControl *control = &layout.controls[TOUCH_CONTROL_INPUT_SOURCES];
+    const uint16_t x = (uint16_t)((control->x + control->w / 2u) * TOUCH_LAYOUT_CELL_SIZE);
+    const uint16_t y = (uint16_t)((control->y + control->h / 2u) * TOUCH_LAYOUT_CELL_SIZE);
+    touch(&layout, true, x, y, 10, &out);
+    assert(out.openInputSources);
+    assert(out.buttons == 0);
+    assert(out.macroMask == 0);
+    assert(!out.rightStickActive);
+    assert(!out.leftTriggerPressed && !out.rightTriggerPressed);
+    touch(&layout, false, x, y, 20, &out);
+    assert(!out.openInputSources);
+}
+
+static void test_input_sources_control_persists_in_layout_and_is_resizable(void) {
+    TouchLayout layout, loaded;
+    char path[96];
+    snprintf(path, sizeof(path), "/tmp/wawictrl-layout-inputs-%ld.txt", (long)getpid());
+    touch_layout_init_defaults(&layout);
+    layout.controls[TOUCH_CONTROL_INPUT_SOURCES].w = 7;
+    layout.templates[0][TOUCH_CONTROL_INPUT_SOURCES].w = 7;
+    assert(touch_layout_save(&layout, path));
+    touch_layout_init_defaults(&loaded);
+    assert(touch_layout_load(&loaded, path));
+    assert(loaded.controls[TOUCH_CONTROL_INPUT_SOURCES].visible);
+    assert(loaded.controls[TOUCH_CONTROL_INPUT_SOURCES].w == 7);
+    assert(!loaded.templates[1][TOUCH_CONTROL_INPUT_SOURCES].visible);
+    (void)remove(path);
 }
 
 static void write_control(FILE *file, const TouchLayoutControl *control) {
@@ -221,7 +258,7 @@ static void write_control(FILE *file, const TouchLayoutControl *control) {
 static void write_version8_layout(FILE *file, const TouchLayout *layout) {
     fprintf(file, "WAWICTRL_LAYOUT 8\nACTIVE %u\nDRAFT\n",
             (unsigned int)layout->activeTemplate);
-    for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i)
+    for (unsigned int i = 0; i < TOUCH_LAYOUT_LEGACY_CONTROL_COUNT; ++i)
         write_control(file, &layout->controls[i]);
 
     for (unsigned int slot = 0; slot < TOUCH_LAYOUT_TEMPLATE_COUNT; ++slot) {
@@ -230,7 +267,7 @@ static void write_version8_layout(FILE *file, const TouchLayout *layout) {
         fprintf(file, "SLOT %u %u %s\n", slot,
                 (unsigned int)layout->templateOccupied[slot], name);
         if (!layout->templateOccupied[slot]) continue;
-        for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i)
+        for (unsigned int i = 0; i < TOUCH_LAYOUT_LEGACY_CONTROL_COUNT; ++i)
             write_control(file, &layout->templates[slot][i]);
     }
 }
@@ -317,6 +354,8 @@ int main(void) {
     test_left_click_can_be_disabled_without_disabling_right_click_or_motion();
     test_hidden_touchpad_is_inactive();
     test_factory_default_shows_touchpad_next_to_right_stick();
+    test_input_sources_control_emits_navigation_without_gamepad_input();
+    test_input_sources_control_persists_in_layout_and_is_resizable();
     test_factory_macros_start_below_toolbar_and_old_saves_migrate();
     test_saved_template_is_unchanged_until_explicit_save();
     puts("touch_layout: all tests passed");
