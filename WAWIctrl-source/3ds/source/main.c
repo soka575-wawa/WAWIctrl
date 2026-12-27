@@ -3764,7 +3764,9 @@ static void draw_layout_hidden_list(void) {
 }
 
 static bool editor_control_supports_hold(const TouchLayoutControl *control) {
-    if (!control || control->id == TOUCH_CONTROL_RIGHT_STICK || control->id == TOUCH_CONTROL_TOUCHPAD) return false;
+    if (!control || control->id == TOUCH_CONTROL_RIGHT_STICK ||
+        control->id == TOUCH_CONTROL_TOUCHPAD ||
+        control->id == TOUCH_CONTROL_INPUT_SOURCES) return false;
     if ((control->id == TOUCH_CONTROL_L2 || control->id == TOUCH_CONTROL_R2) &&
         control->mode != TOUCH_TRIGGER_DIGITAL) return false;
     return true;

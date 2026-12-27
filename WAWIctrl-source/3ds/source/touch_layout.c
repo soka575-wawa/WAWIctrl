@@ -242,6 +242,14 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
 
     TouchLayout loaded;
     touch_layout_init_defaults(&loaded);
+    if (version < 10) {
+        /* Do not let a newly added control collide with legacy user layouts
+           while those layouts are being validated or repaired. */
+        loaded.controls[TOUCH_CONTROL_INPUT_SOURCES].visible = 0;
+        for (unsigned int slot = 0; slot < TOUCH_LAYOUT_TEMPLATE_COUNT; ++slot) {
+            loaded.templates[slot][TOUCH_CONTROL_INPUT_SOURCES].visible = 0;
+        }
+    }
     bool valid = true;
     bool repairedOverlaps = false;
 
@@ -396,7 +404,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
         TouchLayoutControl *shortcut = &loaded.templates[0][TOUCH_CONTROL_INPUT_SOURCES];
         bool defaultPreset = loaded.templateOccupied[0] &&
             strcmp(loaded.templateNames[0], "Default") == 0;
-        if (!defaultPreset) shortcut->visible = 0;
+        shortcut->visible = defaultPreset ? 1u : 0u;
         if (defaultPreset) {
             for (unsigned int i = 0; i < TOUCH_LAYOUT_LEGACY_CONTROL_COUNT; ++i) {
                 if (control_rectangles_overlap(shortcut, &loaded.templates[0][i])) {

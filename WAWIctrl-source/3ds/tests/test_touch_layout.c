@@ -315,7 +315,7 @@ static void test_factory_macros_start_below_toolbar_and_old_saves_migrate(void) 
     assert(file != NULL);
     char header[48] = "";
     assert(fgets(header, sizeof(header), file) != NULL);
-    assert(strcmp(header, "WAWICTRL_LAYOUT 9\n") == 0);
+    assert(strcmp(header, "WAWICTRL_LAYOUT 10\n") == 0);
     fclose(file);
     (void)remove(path);
 }
