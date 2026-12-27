@@ -4,7 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define TOUCH_LAYOUT_CONTROL_COUNT 13
+#define TOUCH_LAYOUT_LEGACY_CONTROL_COUNT 13
+#define TOUCH_LAYOUT_CONTROL_COUNT 14
 #define TOUCH_LAYOUT_TEMPLATE_COUNT 4
 #define TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH 24
 #define TOUCH_LAYOUT_COLUMNS 40
@@ -24,7 +25,8 @@ typedef enum {
     TOUCH_CONTROL_MACRO3,
     TOUCH_CONTROL_MACRO4,
     TOUCH_CONTROL_HOME,
-    TOUCH_CONTROL_TOUCHPAD
+    TOUCH_CONTROL_TOUCHPAD,
+    TOUCH_CONTROL_INPUT_SOURCES
 } TouchControlId;
 
 typedef enum {
@@ -81,6 +83,7 @@ typedef struct {
     bool leftTriggerPressed;
     bool rightTriggerPressed;
     bool touchpadContact;
+    bool openInputSources;
     int16_t mouseDx;
     int16_t mouseDy;
     bool mouseLeftClick;

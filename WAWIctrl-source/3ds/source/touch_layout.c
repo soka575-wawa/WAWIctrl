@@ -91,7 +91,9 @@ void touch_layout_init_defaults(TouchLayout *layout) {
         { TOUCH_CONTROL_MACRO3,      1, 10,  6,  6,  3, 0, 0x030 },
         { TOUCH_CONTROL_MACRO4,      1, 24,  6,  6,  3, 0, 0x0C0 },
         { TOUCH_CONTROL_HOME,        1, 17, 25,  6,  4, 0, 0 },
-        { TOUCH_CONTROL_TOUCHPAD,    1,  8, 11,  6, 10, 3, 0 }
+        { TOUCH_CONTROL_TOUCHPAD,    1,  8, 11,  6, 10, 3, 0 },
+        /* Compact input-source glyph between the two macro buttons. */
+        { TOUCH_CONTROL_INPUT_SOURCES, 1, 17, 3, 6, 3, 0, 0 }
     };
 
     memcpy(layout->controls, defaults, sizeof(defaults));
@@ -102,6 +104,7 @@ void touch_layout_init_defaults(TouchLayout *layout) {
 
     /* Factory preset 2: remove L/R/M3/M4 and use digital L2/R2. */
     memcpy(layout->templates[1], defaults, sizeof(defaults));
+    layout->templates[1][TOUCH_CONTROL_INPUT_SOURCES].visible = 0;
     layout->templates[1][TOUCH_CONTROL_L2].mode = TOUCH_TRIGGER_DIGITAL;
     layout->templates[1][TOUCH_CONTROL_R2].mode = TOUCH_TRIGGER_DIGITAL;
     layout->templates[1][TOUCH_CONTROL_L].visible = 0;
@@ -232,7 +235,7 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
 
     unsigned int version = 0;
     if (fscanf(file, "WAWICTRL_LAYOUT %u", &version) != 1 ||
-        version < 1 || version > 9) {
+        version < 1 || version > 10) {
         fclose(file);
         return false;
     }
@@ -257,7 +260,9 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
                 fclose(file);
                 return false;
             }
-            for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
+            const unsigned int draftControlCount = version >= 10
+                ? TOUCH_LAYOUT_CONTROL_COUNT : TOUCH_LAYOUT_LEGACY_CONTROL_COUNT;
+            for (unsigned int i = 0; i < draftControlCount; ++i) {
                 if (!read_control(file, i, true, &loaded.controls[i])) {
                     fclose(file);
                     return false;
@@ -282,7 +287,9 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
             if (!occupied) continue;
 
             const unsigned int storedControlCount = version == 6
-                ? TOUCH_LAYOUT_CONTROL_COUNT - 1u : TOUCH_LAYOUT_CONTROL_COUNT;
+                ? TOUCH_LAYOUT_LEGACY_CONTROL_COUNT - 1u
+                : (version >= 10 ? TOUCH_LAYOUT_CONTROL_COUNT
+                                 : TOUCH_LAYOUT_LEGACY_CONTROL_COUNT);
             for (unsigned int i = 0; i < storedControlCount; ++i) {
                 if (!read_control(file, i, true, &loaded.templates[slot][i])) {
                     valid = false;
@@ -327,7 +334,8 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
         /* Legacy v1-v5 stored only one active layout. Keep it as slot 1 and
            retain the factory Compact preset in slot 2. */
         const unsigned int storedControlCount =
-            version < 4 ? TOUCH_LAYOUT_CONTROL_COUNT - 2u : TOUCH_LAYOUT_CONTROL_COUNT - 1u;
+            version < 4 ? TOUCH_LAYOUT_LEGACY_CONTROL_COUNT - 2u
+                        : TOUCH_LAYOUT_LEGACY_CONTROL_COUNT - 1u;
         for (unsigned int i = 0; i < storedControlCount; ++i) {
             if (!read_control(file, i, version >= 5, &loaded.controls[i])) {
                 valid = false;
@@ -378,8 +386,44 @@ bool touch_layout_load(TouchLayout *layout, const char *path) {
         }
     }
 
+    /*
+     * v1-v9 files predate the input-source shortcut. Add it only to the
+     * factory Default preset, provided its old custom geometry leaves room.
+     * Never let a newly introduced default control invalidate a user's
+     * existing layout or overlap a custom arrangement.
+     */
+    if (version < 10) {
+        TouchLayoutControl *shortcut = &loaded.templates[0][TOUCH_CONTROL_INPUT_SOURCES];
+        bool defaultPreset = loaded.templateOccupied[0] &&
+            strcmp(loaded.templateNames[0], "Default") == 0;
+        if (!defaultPreset) shortcut->visible = 0;
+        if (defaultPreset) {
+            for (unsigned int i = 0; i < TOUCH_LAYOUT_LEGACY_CONTROL_COUNT; ++i) {
+                if (control_rectangles_overlap(shortcut, &loaded.templates[0][i])) {
+                    shortcut->visible = 0;
+                    break;
+                }
+            }
+        }
+        if (loaded.activeTemplate == 0 && defaultPreset) {
+            loaded.controls[TOUCH_CONTROL_INPUT_SOURCES].visible = shortcut->visible;
+            if (loaded.controls[TOUCH_CONTROL_INPUT_SOURCES].visible) {
+                for (unsigned int i = 0; i < TOUCH_LAYOUT_LEGACY_CONTROL_COUNT; ++i) {
+                    if (control_rectangles_overlap(
+                            &loaded.controls[TOUCH_CONTROL_INPUT_SOURCES],
+                            &loaded.controls[i])) {
+                        loaded.controls[TOUCH_CONTROL_INPUT_SOURCES].visible = 0;
+                        break;
+                    }
+                }
+            }
+        } else {
+            loaded.controls[TOUCH_CONTROL_INPUT_SOURCES].visible = 0;
+        }
+    }
+
     *layout = loaded;
-    if (version != 9 || repairedOverlaps || repairedFactoryMacros) {
+    if (version != 10 || repairedOverlaps || repairedFactoryMacros) {
         (void)touch_layout_save(layout, path);
     }
     return true;
@@ -402,7 +446,7 @@ bool touch_layout_save(TouchLayout *layout, const char *path) {
 
     FILE *file = fopen(path, "w");
     if (!file) return false;
-    bool ok = fprintf(file, "WAWICTRL_LAYOUT 9\nACTIVE %u\nDRAFT\n",
+    bool ok = fprintf(file, "WAWICTRL_LAYOUT 10\nACTIVE %u\nDRAFT\n",
                       (unsigned int)layout->activeTemplate) > 0;
     for (unsigned int i = 0; ok && i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         const TouchLayoutControl *control = &layout->controls[i];
@@ -674,6 +718,7 @@ void touch_layout_apply(
             pressed->mode == TOUCH_TRIGGER_DIGITAL;
         const bool canLatch = pressed->id != TOUCH_CONTROL_RIGHT_STICK &&
             pressed->id != TOUCH_CONTROL_TOUCHPAD &&
+            pressed->id != TOUCH_CONTROL_INPUT_SOURCES &&
             (pressed->id != TOUCH_CONTROL_L2 && pressed->id != TOUCH_CONTROL_R2
                 ? true : digitalTrigger);
         if (pressed->hold && canLatch) {
@@ -681,6 +726,10 @@ void touch_layout_apply(
         }
     }
     layout->previousTouchControl = (int8_t)touchedControl;
+
+    if (active && touchedControl == TOUCH_CONTROL_INPUT_SOURCES) {
+        output->openInputSources = true;
+    }
 
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         const TouchLayoutControl *control = &layout->controls[i];
@@ -690,6 +739,7 @@ void touch_layout_apply(
             control->mode == TOUCH_TRIGGER_DIGITAL;
         const bool canLatch = control->id != TOUCH_CONTROL_RIGHT_STICK &&
             control->id != TOUCH_CONTROL_TOUCHPAD &&
+            control->id != TOUCH_CONTROL_INPUT_SOURCES &&
             (control->id != TOUCH_CONTROL_L2 && control->id != TOUCH_CONTROL_R2
                 ? true : digitalTrigger);
         const bool latchEnabled = control->hold && canLatch;
