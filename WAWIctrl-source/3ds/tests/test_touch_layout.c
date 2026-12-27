@@ -320,6 +320,32 @@ static void test_factory_macros_start_below_toolbar_and_old_saves_migrate(void) 
     (void)remove(path);
 }
 
+static void test_legacy_custom_layout_is_preserved_when_shortcut_is_added(void) {
+    TouchLayout layout, loaded;
+    char path[96];
+    snprintf(path, sizeof(path), "/tmp/wawictrl-layout-legacy-inputs-%ld.txt", (long)getpid());
+    touch_layout_init_defaults(&layout);
+
+    /* This old custom control occupies the new shortcut's factory position. */
+    layout.controls[TOUCH_CONTROL_L].x = 17;
+    layout.controls[TOUCH_CONTROL_L].y = 3;
+    layout.templates[0][TOUCH_CONTROL_L].x = 17;
+    layout.templates[0][TOUCH_CONTROL_L].y = 3;
+
+    FILE *file = fopen(path, "w");
+    assert(file != NULL);
+    write_version8_layout(file, &layout);
+    assert(fclose(file) == 0);
+
+    assert(touch_layout_load(&loaded, path));
+    assert(loaded.controls[TOUCH_CONTROL_L].x == 17);
+    assert(loaded.controls[TOUCH_CONTROL_L].y == 3);
+    assert(loaded.templates[0][TOUCH_CONTROL_L].x == 17);
+    assert(loaded.templates[0][TOUCH_CONTROL_INPUT_SOURCES].visible == 0);
+    assert(loaded.controls[TOUCH_CONTROL_INPUT_SOURCES].visible == 0);
+    (void)remove(path);
+}
+
 static void test_saved_template_is_unchanged_until_explicit_save(void) {
     TouchLayout layout, loaded;
     char path[96];
@@ -357,6 +383,7 @@ int main(void) {
     test_input_sources_control_emits_navigation_without_gamepad_input();
     test_input_sources_control_persists_in_layout_and_is_resizable();
     test_factory_macros_start_below_toolbar_and_old_saves_migrate();
+    test_legacy_custom_layout_is_preserved_when_shortcut_is_added();
     test_saved_template_is_unchanged_until_explicit_save();
     puts("touch_layout: all tests passed");
     return 0;
