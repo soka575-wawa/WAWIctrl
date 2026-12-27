@@ -6,6 +6,10 @@ from wawictrl_desktop.protocol import (
     SequenceTracker,
     decode_packet,
     encode_ack,
+    decode_discovery_request,
+    encode_discovery_response,
+    DISCOVERY_REQUEST_MAGIC,
+    DISCOVERY_RESPONSE_MAGIC,
 )
 
 
@@ -36,6 +40,28 @@ def make_v2(sequence=1, buttons=0, x=0, y=0, rx=0, ry=0, lt=0, rt=0, flags=0):
     )
 
 
+def make_v4(sequence=7, *, source_flags=0x1C, touchpad_flags=0x07,
+            dx=-120, dy=90):
+    base = make_v2(sequence=sequence, buttons=0x1234, x=12, y=-34,
+                   rx=56, ry=-78, lt=99, rt=201, flags=0x1F)
+    return (
+        base[:4] + bytes([4]) + base[5:26] + bytes([source_flags, touchpad_flags])
+        + dx.to_bytes(2, "big", signed=True)
+        + dy.to_bytes(2, "big", signed=True)
+    )
+
+
+def make_v5(sequence=8, *, cstick_x=-31, cstick_y=42, new3ds_buttons=0x03, touchpad_flags=0x1F):
+    base = make_v4(sequence=sequence, touchpad_flags=touchpad_flags)
+    cstick_x_bytes = cstick_x.to_bytes(2, "big", signed=True)
+    cstick_y_bytes = cstick_y.to_bytes(2, "big", signed=True)
+    return (
+        base[:4] + bytes([5]) + base[5:20]
+        + cstick_x_bytes + cstick_y_bytes + base[24:32]
+        + cstick_x_bytes + cstick_y_bytes + bytes([new3ds_buttons])
+    )
+
+
 class ProtocolTests(unittest.TestCase):
     def test_decodes_v1_and_keeps_new_controls_neutral(self):
         packet = decode_packet(make_v1(sequence=19, buttons=(1 << 0) | (1 << 11), x=-120, y=90))
@@ -50,7 +76,7 @@ class ProtocolTests(unittest.TestCase):
     def test_decodes_v2_extended_inputs_and_macro_bits(self):
         packet = decode_packet(make_v2(
             sequence=65535,
-            buttons=(1 << 12) | (1 << 14) | (1 << 17),
+            buttons=(1 << 12) | (1 << 14) | (1 << 17) | (1 << 18),
             x=156, y=-156, rx=-77, ry=88, lt=204, rt=255,
             flags=(1 << 1) | (1 << 2) | (1 << 4),
         ))
@@ -64,12 +90,59 @@ class ProtocolTests(unittest.TestCase):
         self.assertTrue(packet.right_trigger_pressed)
         self.assertTrue(packet.macro_pressed(0))
         self.assertTrue(packet.macro_pressed(3))
+        self.assertTrue(packet.pressed(18))
+
+    def test_decodes_v4_touchpad_and_new3ds_source_flag(self):
+        packet = decode_packet(make_v4())
+        self.assertIsNotNone(packet)
+        self.assertEqual(packet.protocol_version, 4)
+        self.assertTrue(packet.physical_enabled)
+        self.assertTrue(packet.touchscreen_enabled)
+        self.assertTrue(packet.new3ds_inputs_enabled)
+        self.assertTrue(packet.touchpad_contact)
+        self.assertTrue(packet.mouse_left_click)
+        self.assertTrue(packet.mouse_right_click)
+        self.assertFalse(packet.mouse_left_held)
+        self.assertFalse(packet.mouse_right_held)
+        self.assertEqual((packet.mouse_dx, packet.mouse_dy), (-120, 90))
+
+    def test_decodes_v5_raw_new3ds_controls(self):
+        packet = decode_packet(make_v5())
+        self.assertIsNotNone(packet)
+        self.assertEqual(5, packet.protocol_version)
+        self.assertEqual((-31, 42), (packet.new3ds_cstick_x, packet.new3ds_cstick_y))
+        self.assertEqual((-31, 42), (packet.right_stick_x, packet.right_stick_y))
+        self.assertTrue(packet.new3ds_zl_pressed)
+        self.assertTrue(packet.new3ds_zr_pressed)
+        self.assertTrue(packet.mouse_left_held)
+        self.assertTrue(packet.mouse_right_held)
+
+    def test_v4_can_disable_input_sources(self):
+        packet = decode_packet(make_v4(source_flags=0))
+        self.assertFalse(packet.physical_enabled)
+        self.assertFalse(packet.touchscreen_enabled)
+        self.assertFalse(packet.new3ds_inputs_enabled)
 
     def test_rejects_bad_magic_version_and_size(self):
         self.assertIsNone(decode_packet(b"BAD!" + bytes(22)))
         self.assertIsNone(decode_packet(b"3DCP" + bytes([3]) + bytes(30)))
         self.assertIsNone(decode_packet(make_v1()[:-1]))
         self.assertIsNone(decode_packet(make_v2() + b"\x00"))
+
+    def test_receiver_discovery_request_and_response(self):
+        nonce = bytes.fromhex("0123456789abcdef")
+        request = DISCOVERY_REQUEST_MAGIC + bytes((1, 0)) + nonce
+        self.assertEqual(nonce, decode_discovery_request(request))
+        self.assertIsNone(decode_discovery_request(request[:-1]))
+        self.assertIsNone(decode_discovery_request(request[:4] + bytes((2, 0)) + nonce))
+
+        response = encode_discovery_response(nonce, 4950, 3, "WAWIctrl Linux")
+        self.assertEqual(48, len(response))
+        self.assertEqual(DISCOVERY_RESPONSE_MAGIC, response[:4])
+        self.assertEqual(bytes((1, 3)), response[4:6])
+        self.assertEqual(4950, int.from_bytes(response[6:8], "big"))
+        self.assertEqual(nonce, response[8:16])
+        self.assertEqual("WAWIctrl Linux", response[16:48].split(bytes(1), 1)[0].decode("ascii"))
 
     def test_ack_matches_protocol_v1(self):
         ack = encode_ack(0xABCD)

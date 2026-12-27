@@ -122,6 +122,7 @@ class ControllerStatusService : Service() {
             port = port,
             onListening = { ControllerPacketRouter.receiverListening(port) },
             onPacket = { source, packet -> ControllerPacketRouter.packet(source, packet) },
+            onMotionPacket = { _, motion -> MotionSensorBroadcaster.publish(this, motion) },
             onInvalidPacket = { source, length -> ControllerPacketRouter.invalidPacket(source, length) },
             onStalePacket = { source, sequence -> ControllerPacketRouter.stalePacket(source, sequence) },
             onError = { message -> ControllerPacketRouter.receiverError(message) }

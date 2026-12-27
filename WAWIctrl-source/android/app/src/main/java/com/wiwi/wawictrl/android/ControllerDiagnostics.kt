@@ -10,6 +10,24 @@ import kotlin.math.abs
  * No sender IP address, MAC address, or network identifier is exported.
  */
 internal object ControllerDiagnostics {
+    data class MotionSnapshot(
+        val packets: Long,
+        val samples: Long,
+        val packetsPerSecond: Int,
+        val lastPacketAgeMs: Long?,
+        val sequence: Int?,
+        val accelEnabled: Boolean,
+        val gyroEnabled: Boolean,
+        val accelCalibrated: Boolean,
+        val gyroCalibrated: Boolean,
+        val accelScaleRawPerG: Int,
+        val gyroScaleRawPerDpsX1000: Int,
+        val latestAccel: MotionSample?,
+        val latestGyro: MotionSample?,
+        val broadcastPackets: Long,
+        val broadcastErrors: Long
+    )
+
     data class Snapshot(
         val receiverListening: Boolean,
         val receiverPort: Int,
@@ -17,8 +35,14 @@ internal object ControllerDiagnostics {
         val validPackets: Long,
         val stateChanges: Long,
         val maintenancePackets: Long,
+        val receivedDatagrams: Long,
+        val ackSentPackets: Long,
+        val ackSendErrors: Long,
         val invalidPackets: Long,
+        val invalidPacketReasons: Map<String, Long>,
         val stalePackets: Long,
+        val duplicatePackets: Long,
+        val outOfOrderPackets: Long,
         val estimatedLostPackets: Long,
         val estimatedLossPercent: Double,
         val packetsPerSecond: Int,
@@ -27,6 +51,11 @@ internal object ControllerDiagnostics {
         val lastPacketAgeMs: Long?,
         val connected: Boolean,
         val lastSequence: Int?,
+        val protocolV1Packets: Long,
+        val protocolV2Packets: Long,
+        val protocolV4Packets: Long,
+        val protocolV5Packets: Long,
+        val intervalSampleCount: Int,
         val circleX: Int,
         val circleY: Int,
         val buttons: Long,
@@ -49,7 +78,8 @@ internal object ControllerDiagnostics {
         val lastSocketErrorAgeMs: Long?,
         val lastAckError: String?,
         val lastNetworkEvent: String?,
-        val recentEvents: List<String>
+        val recentEvents: List<String>,
+        val lastControllerPacket: ControllerPacket?
     )
 
     /**
@@ -76,6 +106,7 @@ internal object ControllerDiagnostics {
     private val processStartedAtMs = elapsedRealtimeMs()
     private val packetTimes = ArrayDeque<Long>()
     private val intervalSamples = ArrayDeque<Long>()
+    private val motionPacketTimes = ArrayDeque<Long>()
     private val eventHistory = ArrayDeque<String>()
 
     private var receiverListening = false
@@ -84,6 +115,17 @@ internal object ControllerDiagnostics {
     private var receiverStartedAtMs = 0L
     private var serviceRunning = false
     private var serviceStartedAtMs = 0L
+    private var receivedDatagrams = 0L
+    private var ackSentPackets = 0L
+    private var ackSendErrors = 0L
+    private val invalidPacketReasons = linkedMapOf<String, Long>()
+    private var duplicatePackets = 0L
+    private var outOfOrderPackets = 0L
+    private var staleOtherPackets = 0L
+    private var protocolV1Packets = 0L
+    private var protocolV2Packets = 0L
+    private var protocolV4Packets = 0L
+    private var protocolV5Packets = 0L
     private var validPackets = 0L
     private var stateChanges = 0L
     private var maintenancePackets = 0L
@@ -112,6 +154,32 @@ internal object ControllerDiagnostics {
     private var lastSocketErrorAtMs = 0L
     private var lastAckError: String? = null
     private var lastNetworkEvent: String? = null
+    private var motionPackets = 0L
+    private var motionSamples = 0L
+    private var motionLastPacketAtMs = 0L
+    private var motionSequence: Int? = null
+    private var motionFlags = 0
+    private var motionAccelScaleRawPerG = 0
+    private var motionGyroScaleRawPerDpsX1000 = 0
+    private var motionLatestAccel: MotionSample? = null
+    private var motionLatestGyro: MotionSample? = null
+    private var motionBroadcastPackets = 0L
+    private var motionBroadcastErrors = 0L
+
+    private fun resetMotionLocked() {
+        motionPacketTimes.clear()
+        motionPackets = 0L
+        motionSamples = 0L
+        motionLastPacketAtMs = 0L
+        motionSequence = null
+        motionFlags = 0
+        motionAccelScaleRawPerG = 0
+        motionGyroScaleRawPerDpsX1000 = 0
+        motionLatestAccel = null
+        motionLatestGyro = null
+        motionBroadcastPackets = 0L
+        motionBroadcastErrors = 0L
+    }
 
     private fun addEventLocked(message: String) {
         val seconds = ((elapsedRealtimeMs() - processStartedAtMs) / 1_000L).coerceAtLeast(0L)
@@ -146,8 +214,15 @@ internal object ControllerDiagnostics {
         previousSender = null
         previousControlPacket = null
         lastSequence = null
+        circleX = 0
+        circleY = 0
+        buttons = 0L
+        touching = false
+        touchX = 0
+        touchY = 0
         packetTimes.clear()
         intervalSamples.clear()
+        resetMotionLocked()
         addEventLocked("Receptor UDP iniciado en el puerto $port")
     }
 
@@ -185,6 +260,7 @@ internal object ControllerDiagnostics {
     }
 
     fun recordAckSendError(message: String) = synchronized(lock) {
+        ackSendErrors++
         lastAckError = message.take(180)
         addEventLocked("Error enviando ACK UDP: $message")
     }
@@ -222,6 +298,12 @@ internal object ControllerDiagnostics {
         previousSequence = packet.sequence
         lastSequence = packet.sequence
         lastPacketAtMs = nowMs
+        when (packet.protocolVersion) {
+            1 -> protocolV1Packets++
+            2 -> protocolV2Packets++
+            4 -> protocolV4Packets++
+            5 -> protocolV5Packets++
+        }
         validPackets++
         circleX = packet.circleX
         circleY = packet.circleY
@@ -234,12 +316,86 @@ internal object ControllerDiagnostics {
         trimPacketTimes(nowMs)
     }
 
-    fun recordInvalidPacket() = synchronized(lock) {
-        invalidPackets++
+    fun recordMotionPacket(packet: MotionPacket, nowMs: Long = elapsedRealtimeMs()) = synchronized(lock) {
+        motionPackets++
+        motionSamples += packet.samples.size.toLong()
+        motionLastPacketAtMs = nowMs
+        motionSequence = packet.sequence
+        motionFlags = packet.flags
+        motionAccelScaleRawPerG = packet.accelRawPerG
+        motionGyroScaleRawPerDpsX1000 = packet.gyroRawPerDpsX1000
+        packet.samples.forEach { sample ->
+            when (sample.sensorType) {
+                MOTION_SENSOR_ACCEL -> motionLatestAccel = sample
+                MOTION_SENSOR_GYRO -> motionLatestGyro = sample
+            }
+        }
+        motionPacketTimes.addLast(nowMs)
+        trimMotionPacketTimes(nowMs)
     }
 
-    fun recordStalePacket() = synchronized(lock) {
+    /** Counts a successful sendBroadcast call, not confirmed delivery to another app. */
+    fun recordMotionBroadcast(success: Boolean) = synchronized(lock) {
+        if (success) motionBroadcastPackets++ else motionBroadcastErrors++
+    }
+
+    fun motionSnapshot(nowMs: Long = elapsedRealtimeMs()): MotionSnapshot = synchronized(lock) {
+        trimMotionPacketTimes(nowMs)
+        val age = if (motionLastPacketAtMs == 0L) null
+            else (nowMs - motionLastPacketAtMs).coerceAtLeast(0L)
+        MotionSnapshot(
+            packets = motionPackets,
+            samples = motionSamples,
+            packetsPerSecond = motionPacketTimes.size,
+            lastPacketAgeMs = age,
+            sequence = motionSequence,
+            accelEnabled = (motionFlags and MOTION_FLAG_ACCEL_ENABLED) != 0,
+            gyroEnabled = (motionFlags and MOTION_FLAG_GYRO_ENABLED) != 0,
+            accelCalibrated = (motionFlags and MOTION_FLAG_ACCEL_CALIBRATED) != 0,
+            gyroCalibrated = (motionFlags and MOTION_FLAG_GYRO_CALIBRATED) != 0,
+            accelScaleRawPerG = motionAccelScaleRawPerG,
+            gyroScaleRawPerDpsX1000 = motionGyroScaleRawPerDpsX1000,
+            latestAccel = motionLatestAccel,
+            latestGyro = motionLatestGyro,
+            broadcastPackets = motionBroadcastPackets,
+            broadcastErrors = motionBroadcastErrors
+        )
+    }
+
+    private fun trimMotionPacketTimes(nowMs: Long) {
+        while (motionPacketTimes.isNotEmpty() && nowMs - motionPacketTimes.first() > RATE_WINDOW_MS) {
+            motionPacketTimes.removeFirst()
+        }
+    }
+
+    fun recordDatagramReceived() = synchronized(lock) {
+        receivedDatagrams++
+    }
+
+    fun recordAckSendSuccess() = synchronized(lock) {
+        ackSentPackets++
+    }
+
+    fun recordInvalidPacket(reason: String) = synchronized(lock) {
+        invalidPackets++
+        val key = reason.take(80)
+        invalidPacketReasons[key] = (invalidPacketReasons[key] ?: 0L) + 1L
+        addEventLocked("Datagrama invalido: $key")
+    }
+
+    fun recordStalePacket(sender: String, sequence: Int) = synchronized(lock) {
         stalePackets++
+        val previous = previousSequence
+        if (sender == previousSender && previous != null) {
+            val delta = (sequence - previous + 65_536) % 65_536
+            when {
+                delta == 0 -> duplicatePackets++
+                delta >= 32_768 -> outOfOrderPackets++
+                else -> staleOtherPackets++
+            }
+        } else {
+            staleOtherPackets++
+        }
     }
 
     fun setControlMode(mode: String) = synchronized(lock) {
@@ -280,8 +436,14 @@ internal object ControllerDiagnostics {
             validPackets = validPackets,
             stateChanges = stateChanges,
             maintenancePackets = maintenancePackets,
+            receivedDatagrams = receivedDatagrams,
+            ackSentPackets = ackSentPackets,
+            ackSendErrors = ackSendErrors,
             invalidPackets = invalidPackets,
+            invalidPacketReasons = invalidPacketReasons.toMap(),
             stalePackets = stalePackets,
+            duplicatePackets = duplicatePackets,
+            outOfOrderPackets = outOfOrderPackets,
             estimatedLostPackets = estimatedLostPackets,
             estimatedLossPercent = lossPercent,
             packetsPerSecond = packetTimes.size,
@@ -290,6 +452,11 @@ internal object ControllerDiagnostics {
             lastPacketAgeMs = age,
             connected = connected,
             lastSequence = lastSequence,
+            protocolV1Packets = protocolV1Packets,
+            protocolV2Packets = protocolV2Packets,
+            protocolV4Packets = protocolV4Packets,
+            protocolV5Packets = protocolV5Packets,
+            intervalSampleCount = intervalSamples.size,
             circleX = circleX,
             circleY = circleY,
             buttons = buttons,
@@ -312,7 +479,8 @@ internal object ControllerDiagnostics {
             lastSocketErrorAgeMs = if (lastSocketErrorAtMs > 0L) (nowMs - lastSocketErrorAtMs).coerceAtLeast(0L) else null,
             lastAckError = lastAckError,
             lastNetworkEvent = lastNetworkEvent,
-            recentEvents = eventHistory.toList()
+            recentEvents = eventHistory.toList(),
+            lastControllerPacket = previousControlPacket
         )
     }
 
@@ -337,8 +505,19 @@ internal object ControllerDiagnostics {
         stateChanges = 0L
         maintenancePackets = 0L
         previousControlPacket = null
+        receivedDatagrams = 0L
+        ackSentPackets = 0L
+        ackSendErrors = 0L
         invalidPackets = 0L
+        invalidPacketReasons.clear()
         stalePackets = 0L
+        duplicatePackets = 0L
+        outOfOrderPackets = 0L
+        staleOtherPackets = 0L
+        protocolV1Packets = 0L
+        protocolV2Packets = 0L
+        protocolV4Packets = 0L
+        protocolV5Packets = 0L
         estimatedLostPackets = 0L
         lastPacketAtMs = 0L
         previousSequence = null
@@ -361,5 +540,6 @@ internal object ControllerDiagnostics {
         lastSocketErrorAtMs = 0L
         lastAckError = null
         lastNetworkEvent = null
+        resetMotionLocked()
     }
 }

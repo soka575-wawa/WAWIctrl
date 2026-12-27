@@ -1,94 +1,107 @@
-# WAWIctrl UDP protocol
+# WAWIctrl 3DCP protocol
 
-All multi-byte integers are big-endian. The Nintendo 3DS sender emits a `3DCP` v2 packet immediately when the controller state changes, including every sampled analog-axis change (up to about 60 packets per second during continuous movement). When the state remains unchanged, it sends a keepalive every 250 ms. The default destination port is UDP `4950`.
+All multi-byte integers are big-endian. The Nintendo 3DS sender transmits the current 3DCP v5 packet when controller state changes. Relative touchpad movement and clicks are sent as events; unchanged state is kept alive periodically. The default destination port is UDP `4950`.
 
-Android accepts both v1 and v2 input packets for backward compatibility. The current 3DS implementation sends v2.
+## Packet versions
 
-## Input packet: `3DCP` v2 (26 bytes)
+| Version | Size | Compatibility |
+|---|---:|---|
+| v1 | 20 bytes | Original buttons, Circle Pad and touchscreen coordinates |
+| v2 | 26 bytes | Adds right-stick axes and analog/digital L2/R2 |
+| v4 | 32 bytes | Legacy touchpad and input-source format |
+| v5 | 37 bytes | Current format; v4 fields plus raw New 3DS C-stick and ZL/ZR state. No motion-sensor fields. |
+
+Receivers support v1, v2 and v4 as well as the current v5 format. New senders emit v5; v4 remains accepted for older builds.
+
+## 3DCP v4 layout
 
 | Offset | Size | Field | Description |
-| ---: | ---: | --- | --- |
+|---:|---:|---|---|
 | 0 | 4 | Magic | ASCII `3DCP` |
-| 4 | 1 | Version | `2` |
+| 4 | 1 | Version | `4` |
 | 5 | 1 | Flags | Bit 0: touchscreen active; bit 1: L2 digital mode; bit 2: R2 digital mode; bit 3: L2 pressed; bit 4: R2 pressed; bits 5–7 reserved |
-| 6 | 2 | Sequence | Unsigned 16-bit sequence number, wraps at 65535 |
-| 8 | 4 | Buttons | Unsigned 32-bit bit field |
-| 12 | 2 | Circle Pad X | Signed 16-bit value |
-| 14 | 2 | Circle Pad Y | Signed 16-bit value |
-| 16 | 2 | Touch X | Unsigned 16-bit coordinate |
-| 18 | 2 | Touch Y | Unsigned 16-bit coordinate |
-| 20 | 2 | Right Stick X | Signed 16-bit value |
-| 22 | 2 | Right Stick Y | Signed 16-bit value |
-| 24 | 1 | L2 pressure | Unsigned value from 0 (released) to 255 (fully pressed) |
-| 25 | 1 | R2 pressure | Unsigned value from 0 (released) to 255 (fully pressed) |
-
-### Button bit assignments
-
-| Bit | 3DS control |
-| ---: | --- |
-| 0 | A |
-| 1 | B |
-| 2 | X |
-| 3 | Y |
-| 4 | L |
-| 5 | R |
-| 6 | Start |
-| 7 | Select |
-| 8 | D-pad Up |
-| 9 | D-pad Down |
-| 10 | D-pad Left |
-| 11 | D-pad Right |
-| 12 | L3 (left stick click) |
-| 13 | R3 (right stick click) |
-| 14 | Macro M1 active |
-| 15 | Macro M2 active |
-| 16 | Macro M3 active |
-| 17 | Macro M4 active |
-| 18–31 | Reserved |
-
-When a configured macro is active, its configured button mask is also ORed into the corresponding standard button bits (0–11). The macro-active bits (14–17) identify which macro region is pressed.
-
-The Circle Pad and right-stick ranges are nominally `-156..156`. The right-stick values are zero when no active right-stick touch is present. Android clamps axes and applies the configured deadzone/sensitivity during HID conversion. The Y axes are inverted when converted to the Android HID convention.
-
-For L2/R2, analog mode uses the pressure bytes. Digital mode uses the corresponding mode and pressed flags. A digital-mode flag can remain set while its pressed flag is clear, indicating that the trigger is configured as digital but is currently released.
-
-Touch coordinates are transported as telemetry; this does not inject Android touchscreen gestures. The 3DS touchscreen has a single touch point, so it activates at most one virtual control at a time.
-
-## Legacy input packet: `3DCP` v1 (20 bytes)
-
-Android continues to accept the earlier v1 format:
-
-| Offset | Size | Field | Description |
-| ---: | ---: | --- | --- |
-| 0 | 4 | Magic | ASCII `3DCP` |
-| 4 | 1 | Version | `1` |
-| 5 | 1 | Flags | Bit 0: touchscreen active; other bits reserved |
 | 6 | 2 | Sequence | Unsigned 16-bit sequence number |
-| 8 | 4 | Buttons | Unsigned 32-bit bit field; bits 12–31 are reserved |
-| 12 | 2 | Circle Pad X | Signed 16-bit value |
-| 14 | 2 | Circle Pad Y | Signed 16-bit value |
-| 16 | 2 | Touch X | Unsigned 16-bit coordinate |
-| 18 | 2 | Touch Y | Unsigned 16-bit coordinate |
+| 8 | 4 | Buttons | Unsigned 32-bit controller-button bitmask |
+| 12 | 2 | Circle Pad X | Signed 16-bit axis |
+| 14 | 2 | Circle Pad Y | Signed 16-bit axis |
+| 16 | 2 | Touch X | Unsigned 16-bit touchscreen coordinate |
+| 18 | 2 | Touch Y | Unsigned 16-bit touchscreen coordinate |
+| 20 | 2 | Right stick X | Signed 16-bit effective axis; New 3DS C-stick is used when active |
+| 22 | 2 | Right stick Y | Signed 16-bit effective axis; New 3DS C-stick is used when active |
+| 24 | 1 | L2 | Unsigned analog value, 0–255 |
+| 25 | 1 | R2 | Unsigned analog value, 0–255 |
+| 26 | 1 | Source flags | Bit 2: physical controls enabled; bit 3: touchscreen controls enabled; bit 4: New 3DS controls enabled; other bits reserved |
+| 27 | 1 | Touchpad flags | Bit 0: touchpad contact; bit 1: left click; bit 2: right click; bits 3–7 reserved in v4 |
+| 28 | 2 | Mouse delta X | Signed 16-bit relative movement |
+| 30 | 2 | Mouse delta Y | Signed 16-bit relative movement |
 
-In v1, right stick and trigger values are treated as neutral by Android. The current 3DS sender does not emit v1.
+The 3DS touchscreen layout can provide a virtual right stick and trigger values. On New Nintendo 3DS hardware, the physical C-stick supplies the right-stick axes when active. The additional ZL and ZR buttons are independent remappable physical sources; their factory mappings are digital L2 and R2. The New 3DS input-source switch enables or disables the C-stick and ZL/ZR together without disabling the regular physical controls or touchscreen controls.
 
-## Receiver acknowledgement: `3DCA` v1 (8 bytes)
+The receiver maps the right-stick axes and trigger values through the same controller paths used by the virtual touchscreen controls. Desktop gamepad backends expose these as the right stick and L2/R2; Android HID exposes the corresponding standard gamepad axes and buttons. Relative touchpad movement is delivered through a separate mouse device and scaled by the user's touchpad-sensitivity setting.
 
-The acknowledgement format is unchanged for both input packet versions.
+## 3DCP v5 extension
+
+The first 32 bytes retain the v4 layout and meanings. The final five bytes report the New 3DS physical source independently of the effective right-stick and remapped button outputs.
+
+In v5, touchpad flag bit 3 means the left mouse button is held and bit 4 means the right mouse button is held. These flags remain reserved in v4. A receiver keeps the corresponding OS mouse button down while the flag is set and releases it when the flag clears; a quick second tap still produces the existing double-click pulse. Relative touchpad movement is delivered through a separate mouse device and scaled by the user's touchpad-sensitivity setting. A second tap held or moved starts tap-drag; a quick second tap remains a double-click pulse.
 
 | Offset | Size | Field | Description |
-| ---: | ---: | --- | --- |
+|---:|---:|---|---|
+| 32 | 2 | New 3DS C-stick X | Signed 16-bit raw physical C-stick value; zero when unavailable or disabled |
+| 34 | 2 | New 3DS C-stick Y | Signed 16-bit raw physical C-stick value; zero when unavailable or disabled |
+| 36 | 1 | New 3DS button flags | Bit 0: physical ZL pressed; bit 1: physical ZR pressed; bits 2–7 reserved |
+
+The receiver can display the physical C-stick and ZL/ZR state while the standard right-stick and button mask continue to carry effective, possibly remapped controller controls. A software compatibility override on an original 3DS exposes the New 3DS source and remapping configuration, but cannot provide physical controls that the hardware does not contain.
+
+## Button bit assignments
+
+| Bit | Input |
+|---:|---|
+| 0–7 | A, B, X, Y, L, R, Start, Select |
+| 8–11 | Up, Down, Left, Right |
+| 12–13 | L3, R3 |
+| 14–17 | Macro 1–4 |
+| 18 | Guide/Home |
+
+Physical button remapping can direct a source to the standard button bits, L3/R3, a macro, Guide/Home, or digital L2/R2. The 3DS saves remaps to its configuration file. Existing version-1 remap files are migrated by preserving their original twelve mappings and adding the default New 3DS trigger mappings.
+
+## Receiver discovery 3DCD/3DCR v1
+
+Discovery is initiated by the 3DS from the Network settings page. It uses the same configured UDP port as 3DCP (default `4950`), so receivers do not need an additional listening port or firewall rule. The 3DS enumerates the usable host addresses in its local IPv4 subnet and sends the 14-byte request to each address as a unicast UDP datagram. It skips its own address and uses a temporary UDP socket separate from the controller/ACK socket, bound to a dedicated fixed local UDP port (starting at `4951`; up to eight consecutive ports are tried if occupied). The fixed source port is intentional: some 3DS SOC environments do not reliably deliver replies to sockets using an automatically assigned ephemeral port. This avoids the `SO_BROADCAST` socket option and means Desktop can receive discovery probes while bound to one specific local interface.
+
+The automatic scan is deliberately bounded to subnets with no more than 1022 usable host addresses (up to a /22). Invalid netmasks and larger subnets are not scanned; the manual IP/port fields remain available. Probing a closed UDP port can produce ICMP errors, which the 3DS treats as an expected response from a non-receiver rather than aborting the scan.
+
+**Request (14 bytes):**
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| 0 | 4 | Magic | ASCII `3DCD` |
+| 4 | 1 | Version | `1` |
+| 5 | 1 | Flags | Reserved, zero |
+| 6 | 8 | Nonce | Opaque request token echoed by the response |
+
+**Response (48 bytes):**
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
+| 0 | 4 | Magic | ASCII `3DCR` |
+| 4 | 1 | Version | `1` |
+| 5 | 1 | Platform | `1` Android, `2` Windows, `3` Linux |
+| 6 | 2 | UDP port | Receiver's active 3DCP listening port, unsigned big-endian |
+| 8 | 8 | Nonce | Must exactly match the request |
+| 16 | 32 | Name | ASCII receiver label, null-padded; max 31 characters |
+
+A receiver replies by unicast to the source IP and fixed local UDP port of the request, using its active UDP socket. The 3DS accepts only a response with the expected size, magic, version, supported platform, matching nonce, and source UDP port equal to the advertised receiver port. Duplicate IP/port pairs are collapsed. One result is selected automatically; multiple results are shown for explicit selection. The manual IP/port controls remain available. Android listens on all IPv4 interfaces; Desktop responds on the selected interface when the probe targets that interface's address. Selecting **All interfaces (0.0.0.0)** is optional and also allows controller packets on every IPv4 interface. Access-point client isolation or firewall rules can still block peer-to-peer UDP traffic; a failed scan does not prove that direct-IP connectivity is unavailable.
+
+## ACK 3DCA v1
+
+The receiver replies to a valid packet with an eight-byte ACK:
+
+| Offset | Size | Field | Description |
+|---:|---:|---|---|
 | 0 | 4 | Magic | ASCII `3DCA` |
 | 4 | 1 | Version | `1` |
-| 5 | 1 | Reserved | `0` |
-| 6 | 2 | Sequence | Sequence of the accepted input packet |
+| 5 | 1 | Flags | Reserved, zero |
+| 6 | 2 | Sequence | Sequence number being acknowledged |
 
-The Android receiver responds to the UDP source address and source port of every valid, accepted `3DCP` datagram. The 3DS checks the acknowledgement's sender and sequence age before showing the receiver as connected.
-
-## Network behavior and security
-
-The sender and receiver must be able to communicate directly over the same local network. Guest network isolation and hotspot client isolation can prevent packet or acknowledgement delivery. No cloud relay or Internet service is part of this protocol.
-
-Android filters duplicate and out-of-order sequence values per sender endpoint (source IPv4 address and UDP source port). A changed endpoint starts a new sender session immediately; if the same endpoint is reused after more than 1.8 seconds without an accepted packet, Android also resets the sequence window. This allows the receiver to recover when the 3DS homebrew restarts and its UDP source port changes.
-
-Packets are not encrypted or authenticated. Another device able to reach the UDP receiver could forge controller input. Use WAWIctrl only on a trusted local network.
+The sender validates the ACK magic, version, sender address, sender port and sequence window before marking the receiver connected.

@@ -20,8 +20,60 @@ class HidReportEncoderTest {
 
         for ((rawButton, expectedReportBits) in cases) {
             val report = HidReportEncoder.encode(packet(rawButton))
-            assertEquals(expectedReportBits, report[0].toInt() and 0xFF)
+            assertEquals(expectedReportBits, report[1].toInt() and 0xFF)
         }
+    }
+
+    @Test
+    fun mapsHomeGuideButtonToTheThirteenthHidButton() {
+        val v2 = packet(1L shl 18).copy(protocolVersion = 2)
+        val report = HidReportEncoder.encode(v2)
+        assertEquals(0x10, report[2].toInt() and 0xFF)
+    }
+
+    @Test
+    fun rightStickUsesItsOwnDeadzoneAndSensitivity() {
+        val v2 = packet(0L, circleX = 100, circleY = 100).copy(
+            protocolVersion = 2,
+            rightStickX = 100,
+            rightStickY = 100
+        )
+        val settings = ControllerTuningStore.Settings(
+            deadzonePercent = 0,
+            sensitivityPercent = 100,
+            rightDeadzonePercent = 0,
+            rightSensitivityPercent = 150
+        )
+        val report = HidReportEncoder.encode(v2, settings)
+        assertEquals(81, report[4].toInt()) // Circle Pad uses 100% sensitivity.
+        assertEquals(-81, report[5].toInt())
+        assertEquals(122, report[6].toInt()) // Right stick has independent tuning.
+        assertEquals(-122, report[7].toInt())
+    }
+
+    @Test
+    fun new3dsCStickUsesTheStandardRightStickHidAxes() {
+        val packet = packet(0L).copy(
+            protocolVersion = 5,
+            rightStickX = -31,
+            rightStickY = 42,
+            new3dsInputsEnabled = true,
+            new3dsCStickX = -31,
+            new3dsCStickY = 42,
+            new3dsZlPressed = true,
+            new3dsZrPressed = false
+        )
+        val report = HidReportEncoder.encode(
+            packet,
+            ControllerTuningStore.Settings(
+                deadzonePercent = 0,
+                sensitivityPercent = 100,
+                rightDeadzonePercent = 0,
+                rightSensitivityPercent = 100
+            )
+        )
+        assertEquals(-25, report[6].toInt())
+        assertEquals(-34, report[7].toInt())
     }
 
     @Test
@@ -30,7 +82,7 @@ class HidReportEncoderTest {
             packet(0L),
             extended = ExtendedControllerControls(leftStickClick = true, rightStickClick = true)
         )
-        assertEquals(0x03, report[1].toInt() and 0xFF)
+        assertEquals(0x03, report[2].toInt() and 0xFF)
     }
 
     @Test
@@ -49,23 +101,23 @@ class HidReportEncoderTest {
 
         for ((buttons, expectedHat) in cases) {
             val report = HidReportEncoder.encode(packet(buttons))
-            assertEquals(expectedHat, report[2].toInt() and 0xFF)
+            assertEquals(expectedHat, report[3].toInt() and 0xFF)
         }
     }
 
     @Test
     fun cancelsOpposingHorizontalDirectionsWithoutReversingThem() {
         val horizontalConflict = (1L shl 10) or (1L shl 11)
-        assertEquals(8, HidReportEncoder.encode(packet(horizontalConflict))[2].toInt() and 0xFF)
+        assertEquals(8, HidReportEncoder.encode(packet(horizontalConflict))[3].toInt() and 0xFF)
 
         val upWithHorizontalConflict = horizontalConflict or (1L shl 8)
-        assertEquals(0, HidReportEncoder.encode(packet(upWithHorizontalConflict))[2].toInt() and 0xFF)
+        assertEquals(0, HidReportEncoder.encode(packet(upWithHorizontalConflict))[3].toInt() and 0xFF)
     }
 
     @Test
-    fun neutralReportHasTenReleasedButtonsCenteredSticksNeutralHatAndTriggers() {
+    fun neutralGamepadReportHasAllButtonsReleasedCenteredSticksNeutralHatAndTriggers() {
         assertArrayEquals(
-            byteArrayOf(0, 0, 8, 0, 0, 0, 0, 0, 0),
+            byteArrayOf(1, 0, 0, 8, 0, 0, 0, 0, 0, 0),
             HidReportEncoder.neutral()
         )
     }
@@ -73,8 +125,8 @@ class HidReportEncoderTest {
     @Test
     fun leftStickAxesAreClampedAndVerticalAxisIsInverted() {
         val report = HidReportEncoder.encode(packet(0L, circleX = 999, circleY = 999))
-        assertEquals(127, report[3].toInt())
-        assertEquals(-127, report[4].toInt())
+        assertEquals(127, report[4].toInt())
+        assertEquals(-127, report[5].toInt())
     }
 
     @Test
@@ -83,8 +135,8 @@ class HidReportEncoderTest {
             packet(0L),
             extended = ExtendedControllerControls(rightStickX = 999, rightStickY = 999)
         )
-        assertEquals(127, report[5].toInt())
-        assertEquals(-127, report[6].toInt())
+        assertEquals(127, report[6].toInt())
+        assertEquals(-127, report[7].toInt())
     }
 
     @Test
@@ -93,13 +145,13 @@ class HidReportEncoderTest {
             packet(0L),
             extended = ExtendedControllerControls(leftTrigger = -10, rightTrigger = 300)
         )
-        assertEquals(0, report[7].toInt() and 0xFF)
-        assertEquals(255, report[8].toInt() and 0xFF)
+        assertEquals(0, report[8].toInt() and 0xFF)
+        assertEquals(255, report[9].toInt() and 0xFF)
     }
 
 
     @Test
-    fun floatingControlsExtendThe3dsPacketIntoTheNineByteReport() {
+    fun floatingControlsExtendThe3dsPacketIntoTheTenByteReport() {
         VirtualControlsState.reset()
         try {
             VirtualControlsState.setLeftStickClick(true)
@@ -113,12 +165,12 @@ class HidReportEncoderTest {
                 ControllerTuningStore.Settings(deadzonePercent = 0, sensitivityPercent = 100)
             )
 
-            assertEquals(1, report[0].toInt() and 0xFF) // Original 3DS A button remains intact.
-            assertEquals(0x03, report[1].toInt() and 0x03) // L3 + R3.
-            assertEquals(127, report[5].toInt()) // Right stick X.
-            assertEquals(127, report[6].toInt()) // Right stick Y with HID inversion.
-            assertEquals(255, report[7].toInt() and 0xFF) // L2 pressed.
-            assertEquals(128, report[8].toInt() and 0xFF) // R2 value.
+            assertEquals(1, report[1].toInt() and 0xFF) // Original 3DS A button remains intact.
+            assertEquals(0x03, report[2].toInt() and 0x03) // L3 + R3.
+            assertEquals(127, report[6].toInt()) // Right stick X.
+            assertEquals(127, report[7].toInt()) // Right stick Y with HID inversion.
+            assertEquals(255, report[8].toInt() and 0xFF) // L2 pressed.
+            assertEquals(128, report[9].toInt() and 0xFF) // R2 value.
         } finally {
             VirtualControlsState.reset()
         }
@@ -142,15 +194,15 @@ class HidReportEncoderTest {
             ControllerTuningStore.Settings(deadzonePercent = 0, sensitivityPercent = 100)
         )
 
-        assertEquals(0x03, report[1].toInt() and 0x03) // L3 + R3
-        assertEquals(127, report[5].toInt()) // Right stick X
-        assertEquals(127, report[6].toInt()) // Right stick Y after inversion
-        assertEquals(192, report[7].toInt() and 0xFF)
-        assertEquals(64, report[8].toInt() and 0xFF)
+        assertEquals(0x03, report[2].toInt() and 0x03) // L3 + R3
+        assertEquals(127, report[6].toInt()) // Right stick X
+        assertEquals(127, report[7].toInt()) // Right stick Y after inversion
+        assertEquals(192, report[8].toInt() and 0xFF)
+        assertEquals(64, report[9].toInt() and 0xFF)
     }
 
     @Test
-    fun v2DigitalTriggersUseButtonsAndKeepAnalogAxesNeutral() {
+    fun v2DigitalTriggerFlagsPreserveAnalogAxesAndSetDigitalButtons() {
         val v2 = packet(0L).copy(
             protocolVersion = 2,
             leftTriggerValue = 255,
@@ -166,9 +218,50 @@ class HidReportEncoderTest {
             ExtendedControllerControls()
         )
 
-        assertEquals(0x04, report[1].toInt() and 0x0C) // L2 only
-        assertEquals(0, report[7].toInt() and 0xFF)
-        assertEquals(0, report[8].toInt() and 0xFF)
+        assertEquals(0x04, report[2].toInt() and 0x0C) // L2 only
+        assertEquals(255, report[8].toInt() and 0xFF)
+        assertEquals(200, report[9].toInt() and 0xFF)
+    }
+
+    @Test
+    fun inversionSettingsReverseStickAxesAndDpadIndependently() {
+        val source = packet((1L shl 8) or (1L shl 11), circleX = 100, circleY = 100)
+        val inverted = ControllerTuningStore.Settings(
+            deadzonePercent = 0,
+            sensitivityPercent = 100,
+            rightDeadzonePercent = 0,
+            rightSensitivityPercent = 100,
+            invertStickX = true,
+            invertStickY = true,
+            invertDpadX = true,
+            invertDpadY = true
+        )
+        val report = HidReportEncoder.encode(source, inverted)
+        assertEquals(-81, report[4].toInt())
+        assertEquals(81, report[5].toInt())
+        assertEquals(5, report[3].toInt() and 0xFF)
+
+        val stickOnly = HidReportEncoder.encode(
+            packet(0L, circleX = 100, circleY = 100),
+            inverted.copy(invertDpadX = false, invertDpadY = false)
+        )
+        assertEquals(-81, stickOnly[4].toInt())
+        assertEquals(81, stickOnly[5].toInt())
+
+        val bothSticks = HidReportEncoder.encode(
+            packet(0L, circleX = 100, circleY = 100).copy(
+                protocolVersion = 2, rightStickX = 100, rightStickY = 100
+            ),
+            inverted.copy(invertDpadX = false, invertDpadY = false)
+        )
+        assertEquals(-81, bothSticks[6].toInt())
+        assertEquals(81, bothSticks[7].toInt())
+
+        val dpadOnly = HidReportEncoder.encode(
+            packet((1L shl 8) or (1L shl 11)),
+            inverted.copy(invertStickX = false, invertStickY = false)
+        )
+        assertEquals(5, dpadOnly[3].toInt() and 0xFF)
     }
 
     private fun packet(buttons: Long, circleX: Int = 0, circleY: Int = 0) = ControllerPacket(

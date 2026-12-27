@@ -2,6 +2,7 @@ package com.wiwi.wawictrl.android
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
@@ -97,5 +98,97 @@ class TouchPanelView @JvmOverloads constructor(
             val ny = (touchY / 240f).coerceIn(0f, 1f)
             canvas.drawCircle(left + nx * boxWidth, top + ny * boxHeight, 11f, marker)
         }
+    }
+}
+
+class MotionSensorDiagramView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null
+) : View(context, attrs) {
+    private val panel = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF101722.toInt() }
+    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF46536A.toInt(); style = Paint.Style.STROKE; strokeWidth = 2f
+    }
+    private val axis = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF344158.toInt(); strokeWidth = 2f }
+    private val accelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9B8CFF.toInt(); strokeWidth = 4f; strokeCap = Paint.Cap.ROUND }
+    private val gyroPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF31BE8B.toInt(); strokeWidth = 4f; strokeCap = Paint.Cap.ROUND }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 25f
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+    }
+    private val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF939DB1.toInt(); textSize = 19f }
+    private var accel: MotionSample? = null
+    private var gyro: MotionSample? = null
+    private var english = false
+
+    fun setSamples(accel: MotionSample?, gyro: MotionSample?, english: Boolean) {
+        if (this.accel != accel || this.gyro != gyro || this.english != english) {
+            this.accel = accel
+            this.gyro = gyro
+            this.english = english
+            invalidate()
+        }
+    }
+
+    fun setThemeColors(surface: Int, outline: Int, accent: Int, active: Int) {
+        panel.color = surface
+        border.color = outline
+        axis.color = outline
+        accelPaint.color = accent
+        gyroPaint.color = active
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val half = width / 2f
+        drawSensor(
+            canvas, 8f, 8f, half - 12f, height - 16f,
+            if (english) "ACCELEROMETER" else "ACELERÓMETRO", accel, accelPaint
+        )
+        drawSensor(
+            canvas, half + 4f, 8f, half - 12f, height - 16f,
+            if (english) "GYROSCOPE" else "GIROSCOPIO", gyro, gyroPaint
+        )
+    }
+
+    private fun drawSensor(
+        canvas: Canvas,
+        left: Float,
+        top: Float,
+        panelWidth: Float,
+        panelHeight: Float,
+        title: String,
+        sample: MotionSample?,
+        vectorPaint: Paint
+    ) {
+        val rect = RectF(left, top, left + panelWidth, top + panelHeight)
+        canvas.drawRoundRect(rect, 14f, 14f, panel)
+        canvas.drawRoundRect(rect, 14f, 14f, border)
+        canvas.drawText(title, left + 12f, top + 25f, textPaint)
+        val cx = left + panelWidth / 2f
+        val cy = top + panelHeight * 0.56f
+        val radius = min(panelWidth * 0.31f, panelHeight * 0.31f)
+        canvas.drawCircle(cx, cy, radius, border)
+        canvas.drawLine(cx - radius, cy, cx + radius, cy, axis)
+        canvas.drawLine(cx, cy - radius, cx, cy + radius, axis)
+        if (sample == null) {
+            canvas.drawText(
+                if (english) "NO DATA" else "SIN DATOS",
+                left + 12f, top + panelHeight - 12f, mutedPaint
+            )
+            return
+        }
+        val magnitude = maxOf(
+            1f, kotlin.math.abs(sample.x.toFloat()),
+            kotlin.math.abs(sample.y.toFloat()), kotlin.math.abs(sample.z.toFloat())
+        )
+        val endX = cx + (sample.x / magnitude).coerceIn(-1f, 1f) * radius * 0.78f
+        val endY = cy - (sample.y / magnitude).coerceIn(-1f, 1f) * radius * 0.78f
+        canvas.drawLine(cx, cy, endX, endY, vectorPaint)
+        canvas.drawCircle(endX, endY, 7f, vectorPaint)
+        val values = "X ${sample.x}   Y ${sample.y}   Z ${sample.z}"
+        canvas.drawText(values, left + 12f, top + panelHeight - 12f, mutedPaint)
     }
 }

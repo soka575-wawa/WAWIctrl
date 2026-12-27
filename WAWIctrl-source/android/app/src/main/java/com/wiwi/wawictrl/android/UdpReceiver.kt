@@ -7,14 +7,32 @@ import java.net.InetSocketAddress
 import java.net.SocketException
 import java.net.SocketTimeoutException
 
+private fun invalidDatagramReason(data: ByteArray, length: Int): String {
+    if (length < 5) return "too_short"
+    if (data[0] != '3'.code.toByte() || data[1] != 'D'.code.toByte() ||
+        data[2] != 'C'.code.toByte() || data[3] != 'P'.code.toByte()
+    ) return "bad_magic"
+
+    val version = data[4].toInt() and 0xFF
+    val expectedLength = when (version) {
+        1 -> ControllerPacket.SIZE_V1
+        2 -> ControllerPacket.SIZE_V2
+        4 -> ControllerPacket.SIZE_V4
+        5 -> ControllerPacket.SIZE_V5
+        else -> return "unsupported_version_$version"
+    }
+    return if (length == expectedLength) "invalid_packet" else "wrong_size_v$version"
+}
+
 /** UDP worker owned by ControllerStatusService; it retries socket failures while running. */
-class UdpReceiver(
+internal class UdpReceiver(
     private val port: Int,
     private val onListening: () -> Unit,
     private val onPacket: (String, ControllerPacket) -> Unit,
     private val onInvalidPacket: (String, Int) -> Unit,
     private val onStalePacket: (String, Int) -> Unit,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val onMotionPacket: (String, MotionPacket) -> Unit = { _, _ -> }
 ) {
     private val lifecycleLock = Any()
 
@@ -41,8 +59,16 @@ class UdpReceiver(
         }
     }
 
+    private fun monotonicNowMs(): Long = try {
+        SystemClock.elapsedRealtime()
+    } catch (_: RuntimeException) {
+        // Android framework clock methods are stubs in local JVM unit tests.
+        System.nanoTime() / 1_000_000L
+    }
+
     private fun receiveLoop() {
         val sequenceTracker = UdpSequenceTracker()
+        val motionSequenceTracker = UdpSequenceTracker()
         var retryAttempt = 0
         try {
             while (running) {
@@ -57,7 +83,7 @@ class UdpReceiver(
                     onListening()
                     retryAttempt = 0
 
-                    val buffer = ByteArray(64)
+                    val buffer = ByteArray(65_535)
                     while (running && !localSocket.isClosed) {
                         val datagram = DatagramPacket(buffer, buffer.size)
                         try {
@@ -68,17 +94,65 @@ class UdpReceiver(
 
                         if (!running) break
                         val source = datagram.address?.hostAddress ?: "desconocida"
+                        val discoveryNonce = ReceiverDiscoveryProtocol.decodeRequest(datagram.data, datagram.length)
+                        if (discoveryNonce != null) {
+                            try {
+                                val response = ReceiverDiscoveryProtocol.encodeResponse(discoveryNonce, port)
+                                localSocket.send(DatagramPacket(response, response.size, datagram.address, datagram.port))
+                            } catch (error: Exception) {
+                                ControllerDiagnostics.recordEvent(
+                                    "Receiver discovery reply failed: ${error.javaClass.simpleName}"
+                                )
+                            }
+                            continue
+                        }
+
+                        ControllerDiagnostics.recordDatagramReceived()
+                        if (datagram.length >= 4 &&
+                            datagram.data[0] == '3'.code.toByte() &&
+                            datagram.data[1] == 'D'.code.toByte() &&
+                            datagram.data[2] == 'M'.code.toByte() &&
+                            datagram.data[3] == 'S'.code.toByte()
+                        ) {
+                            val motion = MotionPacket.decode(datagram.data, datagram.length)
+                            if (motion == null) {
+                                ControllerDiagnostics.recordInvalidPacket("invalid_3dms")
+                                onInvalidPacket(source, datagram.length)
+                                continue
+                            }
+                            val senderEndpoint = source + ":" + datagram.port
+                            if (!motionSequenceTracker.accept(
+                                    senderEndpoint, motion.sequence, monotonicNowMs()
+                                )
+                            ) {
+                                ControllerDiagnostics.recordEvent(
+                                    "IMU datagram duplicated/out of order (seq=" + motion.sequence + ")"
+                                )
+                                continue
+                            }
+                            try {
+                                onMotionPacket(source, motion)
+                            } catch (error: Exception) {
+                                ControllerDiagnostics.recordEvent(
+                                    "IMU processing failed: " + error.javaClass.simpleName + ": " + error.message
+                                )
+                            }
+                            continue
+                        }
+
                         val decoded = ControllerPacket.decode(datagram.data, datagram.length)
                         if (decoded == null) {
-                            ControllerDiagnostics.recordInvalidPacket()
+                            ControllerDiagnostics.recordInvalidPacket(
+                                invalidDatagramReason(datagram.data, datagram.length)
+                            )
                             onInvalidPacket(source, datagram.length)
                             continue
                         }
 
-                        val now = SystemClock.elapsedRealtime()
+                        val now = monotonicNowMs()
                         val senderEndpoint = "${source}:${datagram.port}"
                         if (!sequenceTracker.accept(senderEndpoint, decoded.sequence, now)) {
-                            ControllerDiagnostics.recordStalePacket()
+                            ControllerDiagnostics.recordStalePacket(senderEndpoint, decoded.sequence)
                             onStalePacket(source, decoded.sequence)
                             continue
                         }
@@ -90,6 +164,7 @@ class UdpReceiver(
                             val ack = ControllerPacket.encodeAck(decoded.sequence)
                             val response = DatagramPacket(ack, ack.size, datagram.address, datagram.port)
                             localSocket.send(response)
+                            ControllerDiagnostics.recordAckSendSuccess()
                         } catch (error: Exception) {
                             ControllerDiagnostics.recordAckSendError(
                                 "${error.javaClass.simpleName}: ${error.message ?: "desconocido"}"

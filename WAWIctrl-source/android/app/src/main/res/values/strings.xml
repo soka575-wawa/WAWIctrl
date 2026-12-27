@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">WAWIctrl for Android</string>
     <string name="controller_keyboard_name">WAWIctrl Keyboard</string>
+    <string name="motion_touch_accessibility_name">WAWIctrl Motion Touch</string>
+    <string name="motion_touch_accessibility_description">Permite que WAWIctrl mantenga y mueva un gesto táctil según los sensores de movimiento de la 3DS. El indicador opcional solo muestra la posición del toque.</string>
 </resources>

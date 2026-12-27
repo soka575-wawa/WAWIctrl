@@ -11,6 +11,15 @@ ROOT = Path(__file__).resolve().parent
 ICON = ROOT / "src" / "wawictrl_desktop" / "assets" / "wawictrl-icon.png"
 
 
+def executable_basename(platform: str) -> str:
+    """Return the stable, user-facing executable name for a supported OS."""
+    if platform == "win32":
+        return "wawictrlforwindows"
+    if platform == "linux":
+        return "wawictrlforlinux"
+    raise ValueError(f"Unsupported WAWIctrl Desktop platform: {platform}")
+
+
 def _write_png_ico(png_path: Path, ico_path: Path) -> None:
     """Wrap the app PNG in a Windows ICO container (supported by modern Windows)."""
     png = png_path.read_bytes()
@@ -34,9 +43,10 @@ def main() -> int:
         if path.exists():
             shutil.rmtree(path)
     separator = ";" if sys.platform == "win32" else ":"
+    binary_name = executable_basename(sys.platform)
     command = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
-        "--onefile", "--windowed", "--name", "WAWIctrlDesktop",
+        "--onefile", "--windowed", "--name", binary_name,
         "--paths", str(ROOT / "src"),
         "--collect-submodules", "vgamepad" if sys.platform == "win32" else "evdev",
         "--add-data", f"{ICON}{separator}wawictrl_desktop/assets",
@@ -45,6 +55,12 @@ def main() -> int:
     ]
     if sys.platform == "win32":
         command += ["--collect-binaries", "vgamepad"]
+    else:
+        # Collect the Linux virtual gamepad backend; evdev is used by the mouse.
+        command += [
+            "--collect-submodules", "vgamepad",
+            "--hidden-import", "vgamepad",
+        ]
     print("Building one-file WAWIctrl Desktop for", sys.platform)
     with tempfile.TemporaryDirectory(prefix="wawictrl-icon-") as temp_dir:
         if sys.platform == "win32":
@@ -52,7 +68,7 @@ def main() -> int:
             _write_png_ico(ICON, ico_path)
             command += ["--icon", str(ico_path)]
         subprocess.run(command, cwd=ROOT, check=True)
-    output = ROOT / "dist" / ("WAWIctrlDesktop.exe" if sys.platform == "win32" else "WAWIctrlDesktop")
+    output = ROOT / "dist" / (binary_name + ".exe" if sys.platform == "win32" else binary_name)
     if not output.is_file():
         raise SystemExit(f"Expected executable was not created: {output}")
     print(f"Build complete: {output} ({output.stat().st_size:,} bytes)")

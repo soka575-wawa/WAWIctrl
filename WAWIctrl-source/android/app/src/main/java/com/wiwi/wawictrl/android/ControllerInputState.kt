@@ -3,7 +3,7 @@ package com.wiwi.wawictrl.android
 /**
  * Source-independent gamepad state consumed by the virtual HID encoder.
  * v1 uses the Android floating controls for extended inputs.
- * v2 carries the extended controls directly from the 3DS.
+ * v4/v5 carry the extended controls and source flags directly from the 3DS.
  */
 internal data class ControllerInputState(
     val buttonMask: Int = 0,
@@ -35,6 +35,8 @@ internal data class ControllerInputState(
             if (bit(rawButtons, 13) || extended.rightStickClick) {
                 buttons = buttons or (1 shl 9)
             }
+            // Protocol bit 18 is the controller's Guide/Home button.
+            if (bit(rawButtons, 18)) buttons = buttons or (1 shl 12)
 
             val leftDigitalMode = if (isV2) {
                 packet.leftTriggerDigitalMode
@@ -85,16 +87,11 @@ internal data class ControllerInputState(
                 leftStickY = packet.circleY,
                 rightStickX = if (isV2) packet.rightStickX else extended.rightStickX,
                 rightStickY = if (isV2) packet.rightStickY else extended.rightStickY,
-                leftTrigger = when {
-                    leftDigitalMode -> 0
-                    isV2 -> packet.leftTriggerValue
-                    else -> extended.leftTrigger
-                },
-                rightTrigger = when {
-                    rightDigitalMode -> 0
-                    isV2 -> packet.rightTriggerValue
-                    else -> extended.rightTrigger
-                }
+                // Digital mappings are additional button signals. Keep any analog
+                // pressure supplied by the touchscreen, even when a physical ZL/ZR
+                // mapping also marks the corresponding trigger as digital.
+                leftTrigger = if (isV2) packet.leftTriggerValue else extended.leftTrigger,
+                rightTrigger = if (isV2) packet.rightTriggerValue else extended.rightTrigger,
             )
         }
 

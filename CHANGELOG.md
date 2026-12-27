@@ -1,3 +1,35 @@
+## WAWIctrl 2.0 — development branch (unreleased)
+
+This branch consolidates the upcoming 2.0 work across Android, Nintendo 3DS, Windows and Linux. It is not yet a published or stable release.
+
+### Version identifiers
+- Android: versionName 2.0 / versionCode 22.
+- Nintendo 3DS: CIA metadata 2.0.0.
+- Windows/Linux Desktop: package and in-app version 2.0.
+
+### Nintendo 3DS and protocol
+- Current sender format is 3DCP v5; receivers retain support for v1, v2 and v4.
+- Adds New 3DS C-stick axes and physical ZL/ZR input state.
+- Adds automatic receiver discovery, independent left/right stick threshold actions and expanded physical-button remapping.
+- Adds mouse-style touchscreen gestures: tap click, double-click, pointer-only drag and tap-and-drag with a held mouse button.
+- Adds theme-aware pressed-state feedback for touch controls and analog trigger pressure.
+
+### Android
+- Decodes New 3DS input fields and shows them in the input monitor.
+- Supports touchpad pointer motion, click and held-button drag events through HID mouse reports.
+- Responds to automatic receiver-discovery probes.
+- Adds diagnostics for slow synchronous HID writes; moving HID output to a worker remains a separate optimization requiring additional design and hardware validation.
+
+### Windows/Linux Desktop
+- Adds a persistent PlayStation DualShock 4 / Xbox 360 virtual-controller profile selector.
+- Supports touchpad mouse events, New 3DS input monitoring and automatic receiver discovery.
+- Adds independent stick threshold actions and diagnostics for slow backend processing.
+- Keeps Linux /dev/uinput and Windows ViGEmBus output paths.
+
+### Validation
+- The integrated pre-version-bump baseline passed Desktop CI #299 and Platform CI #506 on commit 4d6bf9d0e206f6ba3f3835c6fae1580edb7eea1f.
+- Re-run CI after the 2.0 metadata/documentation commit and complete physical testing before publishing.
+- Android's CI release APK is unsigned unless the maintainer configures the existing private release signing properties.
 ## WAWIctrl 1.3 — 2026-12-17 (published stable release)
 
 All four platform targets use the same public version: **1.3**.
