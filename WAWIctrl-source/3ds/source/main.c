@@ -5,6 +5,7 @@
 #include <3ds/services/gsplcd.h>
 #include <3ds/services/cfgu.h>
 #include <3ds/services/mcuhwc.h>
+#include <3ds/ndsp/ndsp.h>
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -29,6 +30,7 @@
 #include "network_discovery.h"
 #include "motion_capture.h"
 #include "motion_protocol.h"
+#include "../build/wawictrl_logo.generated.h"
 
 #define SOC_ALIGN       0x1000
 #define SOC_BUFFER_SIZE 0x100000
@@ -62,6 +64,7 @@
 #define PHYSICAL_REMAP_CONFIG_FILE CONFIG_DIR "/physical_remap.txt"
 #define INPUT_SOURCES_CONFIG_FILE CONFIG_DIR "/input_sources.txt"
 #define STICK_ACTIONS_CONFIG_FILE CONFIG_DIR "/stick_actions.txt"
+#define SOUND_CONFIG_FILE CONFIG_DIR "/sound.txt"
 #define PHYSICAL_REMAP_COUNT 14
 #define REMAP_TARGET_COUNT 21
 #define NETWORK_LOG_FILE CONFIG_DIR "/network.log"
@@ -82,6 +85,129 @@ enum ControllerButton {
     BTN_LEFT   = 1u << 10,
     BTN_RIGHT  = 1u << 11
 };
+
+
+typedef enum {
+ SOUND_BACK=0, SOUND_CLICK, SOUND_CLOSE, SOUND_CONNECTION_SUCCESS,
+ SOUND_DISCONNECT, SOUND_EGG1, SOUND_EGG2, SOUND_EGG3,
+ SOUND_GAMEPAD_BUTTON, SOUND_SEARCH_RECEIVERS, SOUND_COUNT
+} WawiSoundId;
+typedef struct { const uint8_t *start; const uint8_t *end; } WawiAudioAsset;
+typedef struct {
+ uint8_t *samples; uint32_t dataSize, sampleCount, sampleRate; uint16_t channels;
+} WawiAudioClip;
+#define WAWI_AUDIO_VOICE_COUNT 24u
+#define WAWI_AUDIO_NORMAL_FIRST 0u
+#define WAWI_AUDIO_NORMAL_END 8u
+#define WAWI_AUDIO_EGG_FIRST 8u
+#define WAWI_AUDIO_EGG_END WAWI_AUDIO_VOICE_COUNT
+extern const uint8_t wawi_audio_back_start[], wawi_audio_back_end[];
+extern const uint8_t wawi_audio_click_start[], wawi_audio_click_end[];
+extern const uint8_t wawi_audio_close_start[], wawi_audio_close_end[];
+extern const uint8_t wawi_audio_connection_success_start[], wawi_audio_connection_success_end[];
+extern const uint8_t wawi_audio_disconnect_start[], wawi_audio_disconnect_end[];
+extern const uint8_t wawi_audio_egg1_start[], wawi_audio_egg1_end[];
+extern const uint8_t wawi_audio_egg2_start[], wawi_audio_egg2_end[];
+extern const uint8_t wawi_audio_egg3_start[], wawi_audio_egg3_end[];
+extern const uint8_t wawi_audio_gamepad_button_start[], wawi_audio_gamepad_button_end[];
+extern const uint8_t wawi_audio_search_receivers_start[], wawi_audio_search_receivers_end[];
+static const WawiAudioAsset wawiAudioAssets[SOUND_COUNT]={
+ {wawi_audio_back_start,wawi_audio_back_end},
+ {wawi_audio_click_start,wawi_audio_click_end},
+ {wawi_audio_close_start,wawi_audio_close_end},
+ {wawi_audio_connection_success_start,wawi_audio_connection_success_end},
+ {wawi_audio_disconnect_start,wawi_audio_disconnect_end},
+ {wawi_audio_egg1_start,wawi_audio_egg1_end},
+ {wawi_audio_egg2_start,wawi_audio_egg2_end},
+ {wawi_audio_egg3_start,wawi_audio_egg3_end},
+ {wawi_audio_gamepad_button_start,wawi_audio_gamepad_button_end},
+ {wawi_audio_search_receivers_start,wawi_audio_search_receivers_end}
+};
+static WawiAudioClip wawiAudioClips[SOUND_COUNT];
+static ndspWaveBuf wawiAudioWaveBuffers[WAWI_AUDIO_VOICE_COUNT];
+static u64 wawiAudioVoiceUntilMs[WAWI_AUDIO_VOICE_COUNT];
+static bool soundEnabled=true, audioReady=false;
+static unsigned int wawiNormalVoiceCursor=WAWI_AUDIO_NORMAL_FIRST;
+static unsigned int wawiEggVoiceCursor=WAWI_AUDIO_EGG_FIRST;
+static uint32_t wawiEggRandomState=0x6D2B79F5u;
+static unsigned int settingsLogoTapCount=0;
+static uint16_t audio_read_u16_le(const uint8_t *p){return (uint16_t)((uint16_t)p[0]|((uint16_t)p[1]<<8));}
+static uint32_t audio_read_u32_le(const uint8_t *p){
+ return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);
+}
+static bool audio_prepare_clip(WawiAudioClip *clip,const uint8_t *start,const uint8_t *end){
+ if(!clip||!start||!end||end<=start)return false;
+ size_t total=(size_t)(end-start);
+ if(total<12u||memcmp(start,"RIFF",4)||memcmp(start+8,"WAVE",4))return false;
+ const uint8_t *fmt=NULL,*pcm=NULL; uint32_t fmtSize=0,pcmSize=0; size_t off=12u;
+ while(off+8u<=total){
+  const uint8_t *chunk=start+off; uint32_t size=audio_read_u32_le(chunk+4);
+  size_t dataOff=off+8u;
+  if((size_t)size>total-dataOff)return false;
+  if(!memcmp(chunk,"fmt ",4)){fmt=start+dataOff;fmtSize=size;}
+  else if(!memcmp(chunk,"data",4)){pcm=start+dataOff;pcmSize=size;}
+  off=dataOff+(size_t)size+(size_t)(size&1u);
+ }
+ if(!fmt||fmtSize<16u||!pcm||!pcmSize)return false;
+ uint16_t format=audio_read_u16_le(fmt),channels=audio_read_u16_le(fmt+2);
+ uint32_t rate=audio_read_u32_le(fmt+4);
+ uint16_t align=audio_read_u16_le(fmt+12),bits=audio_read_u16_le(fmt+14);
+ if(format!=1u||(channels!=1u&&channels!=2u)||bits!=16u||
+    rate<8000u||rate>48000u||align!=channels*2u||pcmSize%align)return false;
+ size_t allocSize=((size_t)pcmSize+31u)&~(size_t)31u;
+ uint8_t *linearSamples=linearAlloc(allocSize); if(!linearSamples)return false;
+ memcpy(linearSamples,pcm,pcmSize); DSP_FlushDataCache(linearSamples,pcmSize);
+ clip->samples=linearSamples;clip->dataSize=pcmSize;clip->sampleCount=pcmSize/align;
+ clip->sampleRate=rate;clip->channels=channels;return true;
+}
+static void audio_stop_all(void){
+ if(!audioReady)return;
+ for(unsigned int i=0;i<WAWI_AUDIO_VOICE_COUNT;i++){
+  ndspChnReset((int)i);memset(&wawiAudioWaveBuffers[i],0,sizeof(wawiAudioWaveBuffers[i]));
+  wawiAudioVoiceUntilMs[i]=0;
+ }
+}
+static void audio_init(void){
+ if(audioReady||R_FAILED(ndspInit()))return;
+ audioReady=true;ndspSetOutputMode(NDSP_OUTPUT_STEREO);ndspSetMasterVol(1.0f);
+ wawiEggRandomState^=(uint32_t)osGetTime();if(!wawiEggRandomState)wawiEggRandomState=0xA341316Cu;
+ for(unsigned int i=0;i<SOUND_COUNT;i++)
+  (void)audio_prepare_clip(&wawiAudioClips[i],wawiAudioAssets[i].start,wawiAudioAssets[i].end);
+}
+static void audio_play(WawiSoundId sound){
+ if(!audioReady||!soundEnabled||sound>=SOUND_COUNT)return;
+ WawiAudioClip *clip=&wawiAudioClips[sound];
+ if(!clip->samples||!clip->sampleCount||!clip->sampleRate||!clip->dataSize)return;
+ bool egg=sound>=SOUND_EGG1&&sound<=SOUND_EGG3;
+ unsigned int first=egg?WAWI_AUDIO_EGG_FIRST:WAWI_AUDIO_NORMAL_FIRST;
+ unsigned int end=egg?WAWI_AUDIO_EGG_END:WAWI_AUDIO_NORMAL_END;
+ u64 now=osGetTime();unsigned int channel=first;bool available=false;
+ for(unsigned int i=first;i<end;i++)if(wawiAudioVoiceUntilMs[i]<=now){channel=i;available=true;break;}
+ if(!available){
+  unsigned int *cursor=egg?&wawiEggVoiceCursor:&wawiNormalVoiceCursor;
+  channel=first+((*cursor-first)%(end-first));*cursor=first+((channel-first+1u)%(end-first));
+ }
+ ndspChnReset((int)channel);memset(&wawiAudioWaveBuffers[channel],0,sizeof(wawiAudioWaveBuffers[channel]));
+ ndspChnSetInterp((int)channel,NDSP_INTERP_LINEAR);ndspChnSetRate((int)channel,(float)clip->sampleRate);
+ ndspChnSetFormat((int)channel,clip->channels==1u?NDSP_FORMAT_MONO_PCM16:NDSP_FORMAT_STEREO_PCM16);
+ float mix[12]={0.0f};mix[0]=0.68f;mix[1]=0.68f;ndspChnSetMix((int)channel,mix);
+ wawiAudioWaveBuffers[channel].data_vaddr=clip->samples;
+ wawiAudioWaveBuffers[channel].nsamples=clip->sampleCount;wawiAudioWaveBuffers[channel].looping=0;
+ ndspChnWaveBufAdd((int)channel,&wawiAudioWaveBuffers[channel]);
+ u64 ms=((u64)clip->sampleCount*1000u)/clip->sampleRate;if(ms<30u)ms=30u;
+ wawiAudioVoiceUntilMs[channel]=now+ms+70u;
+}
+static void audio_play_random_egg(void){
+ wawiEggRandomState^=wawiEggRandomState<<13;wawiEggRandomState^=wawiEggRandomState>>17;
+ wawiEggRandomState^=wawiEggRandomState<<5;
+ audio_play((WawiSoundId)(SOUND_EGG1+(wawiEggRandomState%3u)));
+}
+static void audio_shutdown(void){
+ if(audioReady){audio_stop_all();ndspExit();audioReady=false;}
+ for(unsigned int i=0;i<SOUND_COUNT;i++)if(wawiAudioClips[i].samples){
+  linearFree(wawiAudioClips[i].samples);memset(&wawiAudioClips[i],0,sizeof(wawiAudioClips[i]));
+ }
+}
 
 static u32 *socBuffer = NULL;
 static int udpSocket = -1;
@@ -550,6 +676,21 @@ static void load_saved_language(void) {
     fclose(file);
 }
 
+static bool save_sound_enabled(void) {
+    ensure_config_dir();
+    FILE *file = fopen(SOUND_CONFIG_FILE, "w");
+    if (!file) return false;
+    bool ok = fprintf(file, "%u\n", soundEnabled ? 1u : 0u) > 0;
+    if (fclose(file) != 0) ok = false;
+    return ok;
+}
+static void load_saved_sound_enabled(void) {
+    FILE *file = fopen(SOUND_CONFIG_FILE, "r");
+    unsigned int value = 1u; soundEnabled = true;
+    if (!file) return;
+    if (fscanf(file, "%u", &value) == 1) soundEnabled = value != 0u;
+    fclose(file);
+}
 static bool save_language(void) {
     ensure_config_dir();
     FILE *file = fopen(LANG_CONFIG_FILE, "w");
@@ -701,6 +842,21 @@ static void cycle_ui_theme(char statusMessage[96]) {
     invalidate_ui_cache();
 }
 
+static void toggle_sound_enabled(char statusMessage[96]) {
+    soundEnabled = !soundEnabled;
+    const bool saved = save_sound_enabled();
+    if (!soundEnabled) {
+        audio_stop_all();
+        snprintf(statusMessage, 96, "%s",
+            saved ? UI_TEXT("Sonido desactivado.", "Sound disabled.")
+                  : UI_TEXT("Sonido desactivado; no se pudo guardar.", "Sound disabled; could not save."));
+    } else {
+        snprintf(statusMessage, 96, "%s",
+            saved ? UI_TEXT("Sonido activado.", "Sound enabled.")
+                  : UI_TEXT("Sonido activado; no se pudo guardar.", "Sound enabled; could not save."));
+        audio_play(SOUND_CLICK);
+    }
+}
 static void toggle_language(char statusMessage[96]) {
     currentLanguage = currentLanguage == LANG_ES ? LANG_EN : LANG_ES;
     if (save_language())
@@ -1366,6 +1522,16 @@ static const char *stick_action_target_label(uint8_t target) {
 
 
 static void cleanup(void) {
+    if (audioReady) {
+        if (soundEnabled && wawiAudioClips[SOUND_CLOSE].samples) {
+            audio_play(SOUND_CLOSE);
+            u64 waitMs = ((u64)wawiAudioClips[SOUND_CLOSE].sampleCount * 1000u) /
+                         wawiAudioClips[SOUND_CLOSE].sampleRate;
+            if (waitMs > 450u) waitMs = 450u;
+            svcSleepThread((s64)(waitMs + 40u) * 1000000LL);
+        }
+        audio_shutdown();
+    }
     /* Stop the sensor worker before HID/SOC resources are released. */
     wawi_motion_capture_stop(&motionCapture);
     if (hidReady) {
@@ -2192,8 +2358,8 @@ static int ui_console_draw_text(PrintConsole *console, int x, int y, int maxWidt
     if (!console || !text || maxWidth < 8) return 0;
 
     const int screenWidth = console == &topConsole ? 400 : 320;
-    int column = x / 8;
-    int row = y / 8;
+    int column = (x + 4) / 8;
+    int row = (y + 4) / 8;
     if (column < 0 || row < 0 || row >= 30 || column >= screenWidth / 8) return 0;
 
     int maxCells = maxWidth / 8;
@@ -2340,6 +2506,23 @@ static void ui_draw_button(PrintConsole *console, int x, int y, int width, int h
     const int textY = ((y + (height - textHeight) / 2 + 4) / 8) * 8;
     ui_print_label(console, textX, textY, textWidth,
                    visible, UI_TEXT_COLOR, fill);
+}
+
+
+static void ui_draw_wawictrl_logo(PrintConsole *console,int x,int y,int width,int height){
+ if(!console||!console->frameBuffer||width<=0||height<=0)return;
+ const int screenWidth=console==&topConsole?400:320;u16 *fb=console->frameBuffer;
+ for(int dy=0;dy<height;dy++){
+  int py=y+dy;if(py<0||py>=240)continue;
+  unsigned int sy=(unsigned int)(((unsigned long)dy*WAWICTRL_LOGO_HEIGHT)/(unsigned int)height);
+  for(int dx=0;dx<width;dx++){
+   int px=x+dx;if(px<0||px>=screenWidth)continue;
+   unsigned int sx=(unsigned int)(((unsigned long)dx*WAWICTRL_LOGO_WIDTH)/(unsigned int)width);
+   unsigned int index=sy*WAWICTRL_LOGO_WIDTH+sx;
+   if(!(wawictrlLogoOpaqueMask[index>>3]&(uint8_t)(1u<<(index&7u))))continue;
+   fb[px*240+(239-py)]=wawictrlLogoPixels[index];
+  }
+ }
 }
 
 static void ui_draw_top_base(void) {
@@ -3086,11 +3269,26 @@ static void draw_tutorial_page(void) {
 }
 static void draw_input_sources_menu(void);
 
+
+static void draw_settings_footer(void) {
+ const int y=202;
+ ui_draw_panel(&bottomConsole,8,y,28,28,UI_PANEL_ALT,UI_BORDER);
+ ui_draw_wawictrl_logo(&bottomConsole,10,y+2,24,24);
+ ui_draw_button(&bottomConsole,40,y,88,28,
+  soundEnabled?UI_TEXT("SONIDO: SI","SOUND: ON"):UI_TEXT("SONIDO: NO","SOUND: OFF"),
+  soundEnabled?UI_ACCENT:UI_PANEL_ALT,soundEnabled);
+ ui_draw_button(&bottomConsole,132,y,76,28,UI_TEXT("TUTORIAL","TUTORIAL"),UI_PANEL_ALT,false);
+ ui_draw_button(&bottomConsole,216,y,96,28,UI_TEXT("FUENTES","INPUTS"),UI_PANEL_ALT,false);
+}
+static bool touch_on_settings_logo(const touchPosition *t){return t&&t->px>=8&&t->px<36&&t->py>=202&&t->py<230;}
+static bool touch_on_settings_sound(const touchPosition *t){return t&&t->px>=40&&t->px<128&&t->py>=202&&t->py<230;}
+static bool touch_on_settings_tutorial(const touchPosition *t){return t&&t->px>=132&&t->px<208&&t->py>=202&&t->py<230;}
+static bool touch_on_settings_inputs(const touchPosition *t){return t&&t->px>=216&&t->px<312&&t->py>=202&&t->py<230;}
+
 static void draw_bottom_controls(const char *statusMessage) {
     ui_draw_bottom_base();
     if (newHudEnabled) {
-        ui_fill_rect(&bottomConsole, 2, 2, 316, 236, UI_BORDER);
-        ui_fill_rect(&bottomConsole, 3, 3, 314, 234, UI_PANEL);
+        ui_draw_panel(&bottomConsole, 2, 2, 316, 236, UI_PANEL, UI_BORDER);
     }
     memset(bottomUiCache, 0, sizeof(bottomUiCache));
     memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
@@ -3222,16 +3420,14 @@ static void draw_bottom_controls(const char *statusMessage) {
             ? UI_TEXT("INTERFAZ: NUEVA", "INTERFACE: NEW")
             : UI_TEXT("INTERFAZ: CLASICA", "CLASSIC INTERFACE"));
         drawingUiRow = TOUCH_ROW_TUTORIAL;
-        draw_touch_button_pair(UI_TEXT("TUTORIAL", "TUTORIAL"),
-                               UI_TEXT("FUENTES ENTRADA", "INPUT SOURCES"));
+        draw_settings_footer();
     }
 
 }
 static void draw_input_sources_menu(void) {
     ui_draw_bottom_base();
     if (newHudEnabled) {
-        ui_fill_rect(&bottomConsole, 2, 2, 316, 236, UI_BORDER);
-        ui_fill_rect(&bottomConsole, 3, 3, 314, 234, UI_PANEL);
+        ui_draw_panel(&bottomConsole, 2, 2, 316, 236, UI_PANEL, UI_BORDER);
     }
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
@@ -4581,6 +4777,8 @@ int main(int argc, char **argv) {
     ensure_config_dir();
     log_network_event("Inicio de WAWIctrl", 0, "network.log startup/write check");
     load_saved_language();
+    load_saved_sound_enabled();
+    audio_init();
     load_physical_remap();
     load_editor_mode();
     load_ui_preferences();
