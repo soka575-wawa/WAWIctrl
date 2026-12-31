@@ -2663,7 +2663,7 @@ static void draw_status_hud(const char *targetIp, int targetPort,
         const UiColor connectionColor = receiverConnected && !lastError
             ? UI_GOOD : UI_WARNING;
         ui_draw_circle(&topConsole, 25, 64, 4, connectionColor, UI_TEXT_COLOR);
-        ui_print_label(&topConsole, 32, 56, 354, status, connectionColor, UI_PANEL);
+        ui_print_label(&topConsole, 32, 64, 354, status, connectionColor, UI_PANEL);
         ui_print_label(&topConsole, 18, 72, 366, endpoint, UI_TEXT_COLOR, UI_PANEL);
         snprintf(cachedConnection, sizeof(cachedConnection), "%s", status);
         snprintf(cachedEndpoint, sizeof(cachedEndpoint), "%s", endpoint);
@@ -2691,8 +2691,11 @@ static void draw_status_hud(const char *targetIp, int targetPort,
                 case 2u: buttonX = 80; buttonWidth = 24; break; /* X */
                 case 3u: buttonX = 104; buttonWidth = 24; break; /* Y */
                 case 4u: buttonX = 136; buttonWidth = 24; break; /* L */
+                case 6u: buttonX = 26; buttonWidth = 25; break; /* ST */
                 case 7u: buttonX = 51; buttonWidth = 25; break; /* SE */
+                case 8u: buttonX = 82; buttonWidth = 25; break; /* UP */
                 case 9u: buttonX = 107; buttonWidth = 25; break; /* DN */
+                case 10u: buttonX = 138; buttonWidth = 25; break; /* LT */
                 case 11u: buttonX = 163; buttonWidth = 25; break; /* RT */
                 default: break;
             }
@@ -3029,7 +3032,7 @@ static void draw_input_sources_menu(void);
 
 
 static bool touch_on_credits_logo(const touchPosition *t) {
-    return t && t->px >= 6 && t->px < 82 && t->py >= 160 && t->py < 236;
+    return t && t->px >= 6 && t->px < 63 && t->py >= 160 && t->py < 217;
 }
 
 static void draw_shortcuts_menu(void) {
@@ -3049,8 +3052,8 @@ static void draw_shortcuts_menu(void) {
 static void draw_credits_screen(void) {
     draw_screen_power_icon();
     draw_back_arrow_icon();
-    ui_draw_panel(&bottomConsole, 6, 160, 76, 76, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_wawictrl_logo(&bottomConsole, 8, 162, 72, 72);
+    ui_draw_panel(&bottomConsole, 6, 160, 57, 57, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_wawictrl_logo(&bottomConsole, 8, 162, 54, 54);
 
     ui_print_centered_label(&bottomConsole, 40,
                             UI_TEXT("CREDITOS", "CREDITS"),
@@ -3087,11 +3090,11 @@ static void draw_brightness_control(void) {
                    UI_TEXT("BRILLO", "BRIGHTNESS"), UI_PANEL_ALT, false);
 
     ui_draw_panel(&bottomConsole, 13, y + 3, 22, 18, UI_PANEL, UI_BORDER);
-    ui_fill_rect(&bottomConsole, 20, y + 8, 8, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 20, y + 11, 8, 2, UI_TEXT_COLOR);
 
     ui_draw_panel(&bottomConsole, 131, y + 3, 22, 18, UI_PANEL, UI_BORDER);
-    ui_fill_rect(&bottomConsole, 138, y + 8, 8, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 141, y + 5, 2, 8, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 138, y + 11, 8, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 141, y + 8, 2, 8, UI_TEXT_COLOR);
 }
 
 static void draw_bottom_controls(const char *statusMessage) {
@@ -3158,8 +3161,6 @@ static void draw_bottom_controls(const char *statusMessage) {
                 draw_touch_button_full(label);
             }
         } else {
-            print_ui_centered_line(UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION"));
-            drawingUiRow++;
             ui_set_text_style(UI_MUTED, UI_PANEL);
             print_ui_centered_line(UI_TEXT("IP/puerto en la misma red local.",
                                                   "IP/port on the same local network."));
@@ -3202,8 +3203,6 @@ static void draw_bottom_controls(const char *statusMessage) {
         char themeLabel[32];
         snprintf(themeLabel, sizeof(themeLabel), UI_TEXT("COLOR: %s", "COLOR: %s"),
                  current_theme_name());
-        print_ui_centered_line(UI_TEXT("AJUSTES", "SETTINGS"));
-        drawingUiRow++;
         ui_set_text_style(UI_MUTED, UI_PANEL);
         print_ui_centered_line(UI_TEXT("Idioma, editor y preferencias.",
                                        "Language, editor and preferences."));

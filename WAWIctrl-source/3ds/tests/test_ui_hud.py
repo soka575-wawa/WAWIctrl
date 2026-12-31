@@ -86,8 +86,10 @@ class HudUiTests(unittest.TestCase):
 
     def test_section_subtitles_have_a_small_gap_before_buttons(self):
         settings = function_body("draw_bottom_controls")
-        self.assertIn('print_ui_centered_line(UI_TEXT("AJUSTES", "SETTINGS"));\n        drawingUiRow++;', settings)
-        self.assertIn('print_ui_centered_line(UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION"));\n            drawingUiRow++;', settings)
+        self.assertNotIn('UI_TEXT("AJUSTES", "SETTINGS")', settings)
+        self.assertNotIn('UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION")', settings)
+        self.assertIn('UI_TEXT("Idioma, editor y preferencias.",', settings)
+        self.assertIn('UI_TEXT("IP/puerto en la misma red local.",', settings)
         self.assertIn("drawingUiRow++;", function_body("draw_shortcuts_menu"))
 
     def test_editor_help_view_uses_hud_renderer(self):
@@ -115,12 +117,14 @@ class HudUiTests(unittest.TestCase):
 
     def test_credits_page_uses_transparent_hd_logo_and_tap_easter_egg(self):
         credits = function_body("draw_credits_screen")
-        self.assertIn("ui_draw_panel(&bottomConsole, 6, 160, 76, 76", credits)
-        self.assertIn("ui_draw_wawictrl_logo(&bottomConsole, 8, 162, 72, 72);", credits)
+        self.assertIn("ui_draw_panel(&bottomConsole, 6, 160, 57, 57", credits)
+        self.assertIn("ui_draw_wawictrl_logo(&bottomConsole, 8, 162, 54, 54);", credits)
         self.assertIn("android_foreground.png", (ROOT / "Makefile").read_text(encoding="utf-8"))
         self.assertIn("touch_on_credits_logo(&pressedTouch)", MAIN)
         self.assertIn("creditsLogoTapCount >= 26u", MAIN)
         self.assertIn('"gracias wiwi<3"', credits)
+        hitbox = function_body("touch_on_credits_logo")
+        self.assertIn("t->px < 63 && t->py >= 160 && t->py < 217", hitbox)
 
     def test_settings_grid_order_and_single_brightness_control(self):
         settings = function_body("draw_bottom_controls")
@@ -146,9 +150,9 @@ class HudUiTests(unittest.TestCase):
         self.assertIn('UI_TEXT("BRILLO", "BRIGHTNESS")', button)
         self.assertIn("ui_draw_panel(&bottomConsole, 13, y + 3, 22, 18", button)
         self.assertIn("ui_draw_panel(&bottomConsole, 131, y + 3, 22, 18", button)
-        self.assertIn("ui_fill_rect(&bottomConsole, 20, y + 8, 8, 2", button)
-        self.assertIn("ui_fill_rect(&bottomConsole, 138, y + 8, 8, 2", button)
-        self.assertIn("ui_fill_rect(&bottomConsole, 141, y + 5, 2, 8", button)
+        self.assertIn("ui_fill_rect(&bottomConsole, 20, y + 11, 8, 2", button)
+        self.assertIn("ui_fill_rect(&bottomConsole, 138, y + 11, 8, 2", button)
+        self.assertIn("ui_fill_rect(&bottomConsole, 141, y + 8, 2, 8", button)
         self.assertIn("t->px >= 131 && t->px < 153", hitbox)
         self.assertIn("t->px >= 13 && t->px < 35", hitbox)
         self.assertIn("set_display_brightness(brightnessLevel - 1", MAIN)
@@ -180,7 +184,7 @@ class HudUiTests(unittest.TestCase):
         self.assertIn('ui_print_label(&topConsole, 18, 97, 174,', hud)
         self.assertIn('ui_print_label(&topConsole, 214, 97, 170,', hud)
         self.assertIn('ui_print_label(&topConsole, 18, 177, 360,', hud)
-        self.assertIn('ui_print_label(&topConsole, 32, 56, 354, status', hud)
+        self.assertIn('ui_print_label(&topConsole, 32, 64, 354, status', hud)
 
     def test_physical_input_buttons_are_centered_in_their_panel(self):
         hud = function_body("draw_status_hud")
@@ -188,8 +192,11 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("case 2u: buttonX = 80; buttonWidth = 24;", hud)
         self.assertIn("case 3u: buttonX = 104; buttonWidth = 24;", hud)
         self.assertIn("case 4u: buttonX = 136; buttonWidth = 24;", hud)
+        self.assertIn("case 6u: buttonX = 26; buttonWidth = 25;", hud)
         self.assertIn("case 7u: buttonX = 51; buttonWidth = 25;", hud)
+        self.assertIn("case 8u: buttonX = 82; buttonWidth = 25;", hud)
         self.assertIn("case 9u: buttonX = 107; buttonWidth = 25;", hud)
+        self.assertIn("case 10u: buttonX = 138; buttonWidth = 25;", hud)
         self.assertIn("case 11u: buttonX = 163; buttonWidth = 25;", hud)
 
     def test_shared_button_geometry_and_hitboxes_match(self):
