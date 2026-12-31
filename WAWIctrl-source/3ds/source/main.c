@@ -3631,7 +3631,7 @@ static void handle_stick_actions_touch(
 
     if (!stickActionStickSelected) {
         if (touch->px >= 8 && touch->px < 312 &&
-            touch->py >= 78 && touch->py < 118) {
+            touch->py >= 78 && touch->py < 122) {
             selectedStickAction = touch->px < 160 ? 0u : 1u;
             stickActionStickSelected = true;
             *modeChanged = true;
@@ -4317,18 +4317,24 @@ static void handle_template_menu_touch(
         return;
     }
 
-    if (touch->py >= 40 && touch->py < 128) {
-        unsigned int row = (touch->py - 40u) / 48u;
-        unsigned int column = touch->px < 160u ? 0u : 1u;
-        selectedTemplateSlot = row * 2u + column;
-        if (selectedTemplateSlot < TOUCH_LAYOUT_TEMPLATE_COUNT) {
-            *forceUiRefresh = true;
+    if (touch->py >= 40 && touch->py < 128 &&
+        touch->px >= 8 && touch->px < 312) {
+        const unsigned int row = (touch->py - 40u) / 48u;
+        const unsigned int column = touch->px < 160u ? 0u : 1u;
+        const unsigned int left = column == 0u ? 8u : 162u;
+        const unsigned int top = 40u + row * 48u;
+        if (row < 2u && touch->px >= left && touch->px < left + 150u &&
+            touch->py >= top && touch->py < top + 40u) {
+            selectedTemplateSlot = row * 2u + column;
+            if (selectedTemplateSlot < TOUCH_LAYOUT_TEMPLATE_COUNT)
+                *forceUiRefresh = true;
         }
         return;
     }
 
-    if (touch->py >= 152 && touch->py < 176) {
-        if (touch->px < 160) {
+    if (touch->py >= 152 && touch->py < 176 &&
+        touch->px >= 8 && touch->px < 312) {
+        if (touch->px >= 8 && touch->px < 158) {
             char name[TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH] = "";
             if (touchLayout.templateOccupied[selectedTemplateSlot]) {
                 snprintf(name, sizeof(name), "%s",
