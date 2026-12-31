@@ -761,11 +761,16 @@ static void toggle_hud_style(char statusMessage[96]) {
 }
 
 static void toggle_sound_setting(char statusMessage[96]) {
-    soundEnabled = !soundEnabled;
+    const bool enabling = !soundEnabled;
+    if (soundEnabled) ui_play_sound(UI_SOUND_CLICK);
+    soundEnabled = enabling;
     const bool saved = save_ui_preferences();
     if (soundEnabled) {
         ui_sound_init();
         ui_play_sound(UI_SOUND_CLICK);
+    } else {
+        ui_sound_wait_for_playback();
+        ui_sound_shutdown();
     }
     snprintf(statusMessage, 96, UI_TEXT(
         saved ? "Sonidos %s." : "Sonidos %s; no se pudo guardar.",
