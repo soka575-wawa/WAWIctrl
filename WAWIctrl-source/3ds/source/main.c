@@ -2484,8 +2484,8 @@ static void ui_print_label(PrintConsole *console, int x, int y, int width,
     size_t length = strlen(label);
     int maxCells = width / 8;
     if (length > (size_t)maxCells) length = (size_t)maxCells;
-    int col = x / 8 + 1;
-    int row = y / 8 + 1;
+    int col = (x + 4) / 8 + 1;
+    int row = (y + 4) / 8 + 1;
     consoleSelect(console);
     printf("\x1b[%d;%dH\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um%.*s\x1b[0m",
            row, col,
