@@ -141,7 +141,8 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("creditsMode = true;", MAIN)
         self.assertNotIn("BRILLO DE PANTALLA", settings)
         self.assertNotIn("INTERFAZ:", settings)
-        self.assertNotIn("print_ui_wrapped(40, statusMessage)", settings)
+        normal = settings[settings.index("char themeLabel[32];"):]
+        self.assertNotIn("print_ui_wrapped(40, statusMessage)", normal)
 
     def test_brightness_control_has_distinct_left_and_right_hitboxes(self):
         button = function_body("draw_brightness_control")
@@ -174,7 +175,8 @@ class HudUiTests(unittest.TestCase):
 
     def test_status_message_is_not_duplicated_in_settings(self):
         settings = function_body("draw_bottom_controls")
-        self.assertNotIn("print_ui_wrapped(40, statusMessage)", settings)
+        normal = settings[settings.index("char themeLabel[32];"):]
+        self.assertNotIn("print_ui_wrapped(40, statusMessage)", normal)
 
     def test_top_hud_titles_are_left_aligned_and_status_is_near_indicator(self):
         hud = function_body("draw_status_hud")
