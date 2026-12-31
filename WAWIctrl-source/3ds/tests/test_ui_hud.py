@@ -3,6 +3,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import wave
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MAIN = (ROOT / "source" / "main.c").read_text(encoding="utf-8")
@@ -109,8 +110,24 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("creditsLogoTapCount >= 26u", MAIN)
         self.assertIn('"gracias wiwi<3"', MAIN)
         self.assertIn("wawi_audio_egg1_start", MAIN)
-        self.assertIn('.incbin "../assets/egg1.wav"',
-                      (ROOT / "source" / "audio_assets.s").read_text(encoding="utf-8"))
+        audio_assembly = (ROOT / "source" / "audio_assets.s").read_text(encoding="utf-8")
+        audio_dir = ROOT.parent / "assets" / "audio"
+        effect_names = (
+            "back", "click", "close", "connection_success", "disconnect",
+            "egg1", "egg2", "egg3", "gamepad_button", "search_receivers"
+        )
+        for name in effect_names:
+            self.assertIn(f'.incbin "../../assets/audio/{name}.wav"', audio_assembly)
+            audio_path = audio_dir / f"{name}.wav"
+            self.assertTrue(audio_path.is_file(), audio_path)
+            with wave.open(str(audio_path), "rb") as clip:
+                self.assertIn(clip.getnchannels(), (1, 2), name)
+                self.assertEqual(clip.getsampwidth(), 2, name)
+                self.assertGreaterEqual(clip.getframerate(), 8000, name)
+                self.assertLessEqual(clip.getframerate(), 48000, name)
+                self.assertGreater(clip.getnframes(), 0, name)
+        self.assertTrue((audio_dir / "banner.wav").is_file())
+        self.assertFalse(any((ROOT / "assets").glob("*.wav")))
         self.assertIn("RGB565", README)
         self.assertFalse((ROOT / "assets" / "sounds").exists())
         self.assertFalse((ROOT / "tools" / "install_sounds_to_sd.sh").exists())

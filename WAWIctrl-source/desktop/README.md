@@ -1,29 +1,27 @@
 # WAWIctrl for Windows and Linux
 
-WAWIctrl for Windows and WAWIctrl for Linux are the desktop receiver builds for **WAWIctrl for Nintendo 3DS**. It receives 3DCP packets over local UDP (default port **4950**) and exposes controller input as a virtual gamepad or global keyboard events.
+WAWIctrl Desktop is the PC receiver for the Nintendo 3DS controller. It receives local UDP traffic (default port `4950`) and emits virtual gamepad, keyboard or mouse input.
 
-This branch prepares the upcoming **WAWIctrl 2.0** release; the published stable version remains 1.3. The package metadata and in-app footer report version 2.0. The Windows application is titled **WAWIctrl for Windows** and builds as `wawictrlforwindows.exe`; Linux is titled **WAWIctrl for Linux** and builds as `wawictrlforlinux`. The published 1.3 release keeps its original filenames; these names apply to the 2.0 build.
+**Branch:** `2.0hud` release-candidate preparation. **Version:** 2.0. The public stable release remains 1.3; no 2.0 release has been published.
+
+Windows builds are titled **WAWIctrl for Windows** and produce `wawictrlforwindows.exe`. Linux builds are titled **WAWIctrl for Linux** and produce `wawictrlforlinux`.
 
 ## Features
 
-- Decodes 3DCP v1 (20 bytes), v2 (26 bytes), v4 (32 bytes) and v5 (37 bytes), and sends 3DCA v1 acknowledgements.
-- Supports analog and digital L2/R2; the input screen displays trigger mode and live pressure/state.
-- Provides a persistent virtual controller profile selector for PlayStation DualShock 4 and Xbox 360. Switch Pro emulation is not included.
-- Handles relative touchpad mouse movement, left/right clicks and held-button dragging from the 3DS.
-- Displays New 3DS C-stick and physical ZL/ZR inputs when available in 3DCP v5.
-- Responds to 3DS automatic receiver-discovery probes (3DCD v1) on the active UDP listener.
-- Linux virtual gamepad and keyboard output use `/dev/uinput`.
-- Windows virtual gamepad output uses `vgamepad` and ViGEmBus 1.22.0. The app can download the official installer, verify its SHA-256 against Microsoft's WinGet manifest and launch it through Windows UAC. This is a one-time system-driver installation; restart WAWIctrl afterward.
-- Windows keyboard output uses Win32 `SendInput` and does not need a virtual gamepad driver.
-- Displays active LAN IPv4 interfaces and lets the user select the address to which the UDP receiver binds.
-- Diagnostics include packet rate, sequence gaps, stale/invalid packets, socket recovery, ACK send errors and backend errors. Copied reports omit sender IP/MAC addresses.
-- Includes keyboard remapping, M1–M4 shortcuts, three profiles, independent left/right stick dead-zone and sensitivity, HOME/Guide mapping, five palettes, Spanish/English, first-run tutorial and reset to defaults.
+- Receives 3DCP v1 (20 bytes), v2 (26 bytes), v4 (32 bytes) and v5 (37 bytes); sends 3DCA v1 acknowledgements.
+- Responds to 3DS automatic receiver-discovery probes (3DCD v1).
+- Shows New 3DS C-stick axes and physical ZL/ZR input values when the sender supplies them in v5.
+- Offers PlayStation DualShock 4 and Xbox 360 virtual-controller profiles. Switch Pro emulation is not included.
+- Supports analog/digital L2/R2, keyboard mapping, M1–M4 shortcuts, three profiles, independent stick dead-zone/sensitivity, five palettes and Spanish/English.
+- Receives 3DMS v1 motion batches. Gyroscope angular velocity or gravity-based roll/pitch tilt can drive a selected stick, D-pad directions or relative mouse movement.
+- Receives 3DS touchpad relative motion, left/right click events and held-button dragging.
+- Diagnostics include packet rate, sequence gaps, stale/invalid packets, socket recovery, ACK send errors and backend timing. Copied reports omit sender IP/MAC addresses.
 
 ## Linux requirements
 
-The official Linux executable is built on Ubuntu 22.04 LTS (x86_64, GLIBC 2.35 baseline). Its compatibility target is Ubuntu 22.04 or newer and Ubuntu-based distributions with glibc 2.35 or newer, including Linux Mint 21/22 and later Ubuntu-based releases. Ubuntu 20.04 and older, ARM and 32-bit Linux are not covered.
+The official Linux executable is built on Ubuntu 22.04 LTS x86_64 (GLIBC 2.35 baseline) and the same executable is smoke-tested on Ubuntu 24.04. Ubuntu 20.04 and older, ARM and 32-bit Linux are not covered by this binary.
 
-Minimal Ubuntu-based installations may need these Qt/X11 runtime libraries:
+Minimal Ubuntu-based installations may need Qt/X11 runtime libraries:
 
 ```bash
 sudo apt update
@@ -35,9 +33,7 @@ sudo apt install -y libegl1 libgl1 libdbus-1-3 libfontconfig1 libfreetype6 \
   libxcb-xkb1 libxcb-util1 libxkbcommon0 libxkbcommon-x11-0
 ```
 
-The Linux executable has no separate file-manager/desktop-launcher icon. The running application window still displays the WAWIctrl logo.
-
-Linux gamepad and keyboard output additionally require access to `/dev/uinput`. On Linux Mint/Ubuntu, one possible setup is:
+Linux gamepad, keyboard and mouse output require access to `/dev/uinput`. On Mint/Ubuntu, one possible setup is:
 
 ```bash
 sudo modprobe uinput
@@ -52,9 +48,11 @@ Log out and back in so the new group membership applies. Verify with `ls -l /dev
 
 ## Windows requirements
 
-Windows 10/11 x64 is supported. **Virtual gamepad mode requires the separate ViGEmBus 1.22.0 system driver**; it is not bundled into the executable. From the connection page, choose **Install gamepad driver**. WAWIctrl downloads the official Nefarius release, verifies its SHA-256 against Microsoft's WinGet manifest and opens the installer through standard Windows UAC approval. Restart WAWIctrl after installation.
+Windows 10/11 x64 is supported. Virtual gamepad mode requires the separate ViGEmBus 1.22.0 system driver; it is not bundled into the executable. From the connection page, choose **Install gamepad driver**. WAWIctrl downloads the official Nefarius installer, verifies its SHA-256 against Microsoft's WinGet manifest and launches it through standard Windows UAC approval. Restart WAWIctrl afterward.
 
-ViGEmBus was retired in 2023, so it is a legacy compatibility dependency rather than a maintained driver strategy. Do not use repackaged installers from third-party download sites. Keyboard mode does not require ViGEmBus.
+ViGEmBus was retired in 2023 and is a legacy compatibility dependency. Do not use repackaged installers from third-party download sites. Keyboard mode uses Win32 `SendInput` and does not need ViGEmBus.
+
+The Windows executable is not Authenticode-signed. Obtain it only from the official repository/release page and verify a published SHA-256 manifest when available. Do not disable Microsoft Defender or SmartScreen, or create broad exclusions, to run a file that is flagged.
 
 ## Run from source
 
@@ -81,19 +79,19 @@ python -m pip install -e ".[dev]"
 python -m wawictrl_desktop
 ```
 
-## Build a portable one-file executable
+## Build a portable executable
 
-Build on the target operating system; PyInstaller does not cross-compile Windows and Linux executables.
+Build on the target operating system; PyInstaller does not cross-compile Windows and Linux.
 
 - Linux: `bash build.sh` creates `dist/wawictrlforlinux`.
-- Windows PowerShell: `.\build.ps1` creates `dist/wawictrlforwindows.exe`.
+- Windows PowerShell: `.\build.ps1` creates `dist\wawictrlforwindows.exe`.
 
-The one-file executable bundles the Python application and its packaged dependencies, but it is not a universal static binary. Linux still needs compatible system GLIBC/Qt/X11 libraries and `/dev/uinput` permissions. Windows virtual gamepad output still needs the separate ViGEmBus driver.
+The one-file executable bundles the Python application and packaged dependencies, but is not a universal static binary. Linux still needs compatible system GLIBC/Qt/X11 libraries and `/dev/uinput` permissions. Windows gamepad mode still needs the separate ViGEmBus driver.
 
 ## Network, testing and security
 
-The PC is the receiver. Select the active LAN interface, enter its displayed IPv4 address in the 3DS settings, use UDP port 4950 on both sides and allow inbound UDP 4950 through the PC firewall. The receiver binds to the selected local address so acknowledgements are sent from that interface. Automatic discovery also requires peer-to-peer traffic between wireless clients; disable AP/client isolation and avoid guest/IoT networks that separate devices. See [network discovery troubleshooting](../docs/NETWORK_DISCOVERY.md).
+Select the active LAN interface, enter its displayed IPv4 address in the 3DS settings, use the same UDP port on both sides and allow inbound UDP 4950 through the PC firewall. Automatic discovery needs peer-to-peer Wi-Fi traffic; disable AP/client isolation or use a network that permits clients to communicate.
 
-CI has passed desktop unit tests, GUI smoke tests, syntax checks, Windows/Linux packaging and packaged startup tests. The same Ubuntu 22.04 Linux executable also passed a startup test on Ubuntu 24.04. These checks do not replace testing the actual gamepad driver, input injection and target games on each host.
+CI unit tests, GUI smoke tests, syntax checks, packaged startup tests and the Ubuntu 22.04-to-24.04 forward-compatibility test are the automated gates. They do not replace testing real controller drivers, keyboard/mouse injection and games on physical hosts.
 
-3DCP/3DCA is not encrypted or authenticated. Use a trusted local network. See [the protocol documentation](../docs/PROTOCOL.md) for packet fields and acknowledgement details.
+3DCP/3DCA/3DMS are not encrypted or authenticated. Use a trusted local network. See [protocol documentation](../docs/PROTOCOL.md) and [network discovery troubleshooting](../docs/NETWORK_DISCOVERY.md).

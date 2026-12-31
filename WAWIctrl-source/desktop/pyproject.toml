@@ -8,7 +8,7 @@ version = "2.0"
 description = "Cross-platform desktop receiver for WAWIctrl Nintendo 3DS controllers"
 readme = "README.md"
 requires-python = ">=3.10"
-license = "GPL-3.0-only"
+license = "GPL-3.0-or-later"
 authors = [{ name = "soka575-wawa" }]
 dependencies = [
   "PySide6-Essentials>=6.8,<7",

@@ -149,3 +149,17 @@ Additional physical compatibility tests remain open for devices, ROMs,
 games, ViGEmBus configurations and Linux distributions not explicitly tested.
 The project does not claim universal compatibility. UDP remains unauthenticated
 and unencrypted; use WAWIctrl only on trusted local networks.
+
+
+## 2.0 release-candidate source audit — 31 December 2026
+
+Scope: branch `2.0hud`; repository tree, documentation, platform build metadata, 3DS sound/branding assets, protocol paths, and Android/Desktop motion documentation.
+
+Findings and changes:
+- Corrected Android protocol documentation to describe the current 3DCP v5 sender and legacy v1/v2/v4 receiver support; clarified 3DMS input mapping and the absence of global SensorManager sensor injection.
+- Corrected 3DS documentation: the current UI is HUD-only, the obsolete `wawictrl-hud-logo.png` path is not used, and the HD source logo is generated from the shared branding asset.
+- Reorganized WAV source assets under `WAWIctrl-source/assets/audio/`; all ten menu/controller effects remain linked into the binary and the banner audio remains a bannertool input. No audible feature was removed.
+- Enabled Desktop CI on `2.0hud` and corrected the Desktop package SPDX license to match the repository's GPL-3.0-or-later declaration.
+- Replaced Windows Defender exclusion/bypass advice with safer file verification guidance.
+
+Automated validation for this audit is recorded in the final 2.0hud GitHub Actions runs. CI does not replace physical testing of the 3DS, Android HID/IME and Shizuku, Windows ViGEmBus or Linux uinput on real hosts.

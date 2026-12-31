@@ -40,7 +40,7 @@ Run the result:
 
     ./dist/wawictrlforlinux
 
-Linux virtual gamepad and keyboard output require permission to access
+Linux virtual gamepad, keyboard and mouse output require permission to access
 /dev/uinput. On Mint/Ubuntu, a possible setup is:
 
     sudo modprobe uinput
@@ -92,7 +92,8 @@ Python dependencies are declared in pyproject.toml:
 - PyInstaller: one-file packaging.
 
 The Linux executable bundles Python/Qt application dependencies but still
-uses compatible system GLIBC and Qt/X11 libraries. The Windows executable
+uses compatible system GLIBC and Qt/X11 libraries. The receiver accepts 3DMS
+motion batches and maps gyro/tilt to stick, D-pad or relative mouse input. The Windows executable
 does not bundle the ViGEmBus system driver.
 
 BUILD OUTPUTS
@@ -101,7 +102,7 @@ BUILD OUTPUTS
 - Linux: dist/wawictrlforlinux
 - Windows: dist/wawictrlforwindows.exe
 
-The Linux app uses /dev/uinput for gamepad and keyboard output. The Windows
+The Linux app uses /dev/uinput for gamepad, keyboard and mouse output. The Windows
 gamepad app uses ViGEmBus. Keyboard mode uses the OS keyboard injection
 interfaces and does not need a virtual gamepad driver.
 

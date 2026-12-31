@@ -20,7 +20,7 @@ export APP_ICON
 BANNERTOOL ?= bannertool
 MAKEROM ?= makerom
 BANNER_IMAGE := assets/banner.png
-BANNER_AUDIO := assets/banner.wav
+BANNER_AUDIO := ../assets/audio/banner.wav
 RSF_PATH := assets/WAWIctrl.rsf
 
 $(LOGO_HEADER): $(TOPDIR)/../assets/branding/android_foreground.png $(TOPDIR)/tools/png_to_rgb565_header.py

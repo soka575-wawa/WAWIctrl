@@ -1,6 +1,6 @@
 # WAWIctrl 2.0 release build and verification guide
 
-**Status: preparation only. WAWIctrl 2.0 is not yet published.** The current public stable release remains 1.3. Do not create or move the 1.3 tag while preparing 2.0.
+**Status: preparation only. WAWIctrl 2.0 is not yet published. The current release-candidate branch is `2.0hud`.** The current public stable release remains 1.3. Do not create or move the 1.3 tag while preparing 2.0.
 
 ## Unified version identifiers
 - Android: versionName `2.0`, versionCode `22`.
@@ -50,7 +50,7 @@ Output: dist\wawictrlforwindows.exe. Virtual gamepad output requires the separat
 
 ## Linux Desktop
 
-The supported CI baseline is x86_64 Ubuntu 22.04, with the same build smoke-tested on Ubuntu 24.04. Linux virtual gamepad/keyboard output requires access to /dev/uinput.
+The supported CI baseline is x86_64 Ubuntu 22.04, with the same build smoke-tested on Ubuntu 24.04. Linux virtual gamepad, keyboard and mouse output require access to `/dev/uinput`.
 
 ```bash
 cd WAWIctrl-source/desktop
@@ -70,4 +70,4 @@ Output: dist/wawictrlforlinux.
 - [ ] Build final release assets, verify SHA-256 manifest and confirm the Android signing certificate.
 - [ ] Publish release notes, assets and tag only after all checks above pass.
 
-The pre-version-bump feature baseline passed Desktop CI #299 and Platform CI #506. Those runs do not validate the subsequent 2.0 metadata changes. The unsigned CI APK must not be used as a public update.
+The pre-version-bump feature baseline passed Desktop CI #299 and Platform CI #506. Those historical runs do not replace fresh CI on the final `2.0hud` commit. The unsigned CI APK must not be used as a public update.

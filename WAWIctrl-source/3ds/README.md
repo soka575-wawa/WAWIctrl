@@ -1,126 +1,83 @@
 # WAWIctrl for Nintendo 3DS
 
-Nintendo 3DS homebrew for WAWIctrl version 2.0 (development build). The CIA metadata is 2.0.0; the currently published stable release remains 1.3.
+Nintendo 3DS controller/sender for the WAWIctrl 2.0 release candidate (`2.0hud`). CIA metadata is 2.0.0; the currently published stable release remains 1.3.
 
 ## Features
 
-- Sends current `3DCP` v5 packets immediately when controller state changes (up to about 60 packets per second during analog movement) and a 250 ms keepalive while unchanged.
-- Receives `3DCA` v1 acknowledgements and displays receiver connectivity. Android and Desktop receivers accept `3DCP` v1, v2, v4 and v5.
-- Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, analog/digital L2/R2, L3/R3, virtual HOME/Guide, macro buttons and touchscreen mouse events. New 3DS also sends C-stick and physical ZL/ZR state.
-- Saves receiver IP, UDP port, language, brightness preference, sound preference and shortcut combinations on the SD card.
-- Discovers compatible Android/Desktop receivers over local IPv4 from Network settings; manual IP and port entry remain available.
-- Shows the battery percentage in the upper-screen status header and lets the user adjust both LCD brightness levels together (1–5) from Settings.
-- Migrates old settings from `sdmc:/3ds/3DSController` to `sdmc:/3ds/WAWIctrl`.
-- Spanish and English interface.
-- Can be built as a `.3dsx` for Homebrew Launcher or as an installable `.cia`.
+- Sends 3DCP v5 controller packets (37 bytes), immediately on state changes, at up to about 60 packets/s during analog movement and with a 250 ms idle keepalive.
+- Receives 3DCA v1 acknowledgements. Android and Desktop receivers retain compatibility with 3DCP v1, v2, v4 and v5.
+- Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, virtual right stick, analog/digital L2/R2, L3/R3, HOME/Guide, M1–M4 macro buttons and touchscreen mouse events.
+- New 3DS models additionally send C-stick axes and physical ZL/ZR state. Unsupported New 3DS inputs are reported unavailable on original 3DS hardware.
+- Discovers compatible Android/Desktop receivers over local IPv4 from Network settings; manual IP and UDP-port configuration remain available.
+- Includes independent left/right stick-threshold actions (hold or one-shot pulse), expanded physical-button remapping and four saved touchscreen layout slots.
+- Saves receiver IP/port, language, theme, brightness, sound preference, shortcuts and touchscreen layout on the SD card.
+- Spanish/English interface, five color themes, first-run tutorial, diagnostics and rotating network error log.
+- Builds as `.3dsx` for Homebrew Launcher or `.cia` for installation with FBI.
 
 ## Touchscreen controller
 
-The lower-screen controller supplements the physical 3DS controls with:
+The lower-screen controller supplements the physical controls with a virtual right stick; analog/digital L2/R2; L3/R3; virtual L/R; four configurable macro buttons; and a laptop-style touchpad.
 
-- A virtual right stick.
-- L2 and R2 triggers, each independently configurable for analog pressure or digital on/off operation.
-- L3 and R3 stick-click buttons, plus virtual L and R buttons.
-- Four macro buttons (M1–M4), each configurable to emit a combination of standard controller buttons.
-- Laptop-style touchpad gestures: tap for click, double tap for double-click, ordinary drag for pointer movement without clicking, and tap-and-drag to hold a mouse button until finger-up.
-- A layout editor to move, resize, hide, restore and save virtual controls, including per-button Hold mode.
-- Four layout slots stored together in `layout.txt`: Default, Compact and two user templates; user templates can be saved, selected and renamed.
-- Physical 3DS button remapping to standard buttons, D-pad, L3/R3, M1–M4, HOME/Guide and digital L2/R2.
-- Independent left/right stick threshold actions that can hold a mapped button or emit a one-shot pulse.
-- A tap-to-edit / drag-to-move interaction toggle in the layout editor.
-- First-run tutorial, available again from Settings.
+Touchpad gestures include tap-to-click, double tap, pointer-only drag and tap-and-drag with a held mouse button. The layout editor can move, resize, hide, restore and save controls. The 3DS touchscreen has one active touch point, so only one virtual control can be pressed at a time.
 
-The right stick provides dynamic touch feedback. Five themes are available, and the language, theme, brightness preference, shortcuts and custom layout are saved on the SD card. The upper display can be turned off while the lower touchscreen remains active. Brightness changes do not switch either display on or off; WAWIctrl restores the system brightness on exit when the original setting can be read.
+## Interface and audio
 
-The 3DS touchscreen has one touch point, so it can press one virtual control at a time. A macro can still emit its configured combination of buttons.
+The redesigned HUD is the only interface in this branch; the old classic interface and its preference have been removed. The current Settings screen includes language/editor, brightness and sound preferences, color theme/shortcuts, input sources/tutorial, reset and credits pages.
 
-## Interface
+The credits-page logo is generated from the high-resolution source `../assets/branding/android_foreground.png` as a 54×54 RGB565 header during the build. The old low-resolution `wawictrl-hud-logo.png` asset is not used or required.
 
-The 2.0 HUD is the default 3DS interface. Settings can switch back to the classic interface; both choices are saved on the SD card. The five existing color themes and controller features are shared by both interfaces.
-
-Menu and controller sounds are embedded directly in the 3DSX/CIA from `assets/*.wav`; they do not need to be copied to the SD card. Settings includes a persistent sound on/off control. The WAWIctrl logo at the lower-left of Settings plays one of three random easter-egg sounds; 26 logo taps display `gracias wiwi<3` in the existing settings status area.
-
-The build converts `assets/wawictrl-hud-logo.png` to a compact RGB565 header using Python 3 standard-library code. It does not require Pillow or an SD-card sound installer.
+All menu/controller effects are embedded in the executable from `../assets/audio/` at build time. `banner.wav` is used by bannertool to create the HOME Menu banner. No audio files need to be copied to the SD card. The Settings screen has a persistent sound on/off control; tapping the credits logo plays one of three easter-egg sounds, and 26 taps reveal `gracias wiwi<3`.
 
 ## Requirements
 
-For `.3dsx`:
-- devkitPro with devkitARM.
-- libctru and the 3DS development environment configured.
+For `.3dsx`: devkitPro with devkitARM, libctru and the 3DS development environment.
 
-For `.cia`, also install:
-- `bannertool`.
-- `makerom`.
+For `.cia`, also install `bannertool` and `makerom` and make both commands available in `PATH`.
 
-## Build a 3DSX
+## Build
 
 From this directory:
 
 ```bash
-make clean
-make
+python3 -m unittest discover -s tests -v
+make clean all cia
 ```
 
-This generates `WAWIctrl.3dsx` and `WAWIctrl.smdh`. Copy both into:
+This generates `WAWIctrl.3dsx`, `WAWIctrl.smdh` and `WAWIctrl.cia`. Copy the 3DSX and SMDH to `sdmc:/3ds/WAWIctrl/` for Homebrew Launcher, or copy the CIA to the SD card and install it with FBI.
 
-```text
-sdmc:/3ds/WAWIctrl/
-```
+The Makefile generates the logo header from the shared high-resolution PNG using Python 3 standard-library code; Pillow is not required.
 
-Then launch WAWIctrl from Homebrew Launcher.
-
-## Build a CIA
-
-After installing `makerom` and `bannertool` and making both commands available in `PATH`:
-
-```bash
-make clean
-make cia
-```
-
-This generates `WAWIctrl.cia`. Copy it to the SD card and install it with FBI.
-
-**Before distributing a CIA:** the configured `UniqueId` is `0xF0A01` (full Title ID `000400000F0A0100`). It did not appear in the public TID-DB homebrew or NUS title lists checked on 11 December 2026, but this is not a global uniqueness guarantee. Check the current homebrew Title ID database and the target console's installed titles before distribution. Keep the ID stable for future updates of the same installation.
-
-See [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md) for the current v5 packet layout and v1/v2/v4 receiver compatibility.
-
-## Banner and audio assets
-
-`assets/banner.png` and `assets/banner.wav` are the 3DS banner artwork/audio. The menu and controller effects (`back.wav`, `click.wav`, `close.wav`, `connection_success.wav`, `disconnect.wav`, `gamepad_button.wav`, `search_receivers.wav`) and the three `egg*.wav` clips are embedded into the executable at build time.
+**Title ID:** the configured `UniqueId` is `0xF0A01` (full Title ID `000400000F0A0100`). Keep it unchanged for updates of the same installation. A local/database check does not guarantee global uniqueness; verify the target console and current homebrew title database before distributing a CIA.
 
 ## First connection
 
 1. Connect the 3DS and Android device or PC running WAWIctrl Desktop to the same Wi-Fi network or phone hotspot.
-2. Open WAWIctrl for Android or WAWIctrl Desktop and note the receiver's local IPv4 address.
-3. Set that address as the 3DS receiver IP. The source default `192.168.1.100` is only an example and will usually need to be changed.
-4. Keep the Android UDP port and 3DS destination port set to the same value (default `4950`).
-5. Verify that the Android app receives packets and the 3DS status changes to receiver confirmed.
+2. Start the receiver and note its local IPv4 address.
+3. Enter that address in the 3DS Network settings; `192.168.1.100` is only a source default/example.
+4. Use the same UDP destination/listening port on both sides (default `4950`).
+5. Confirm that valid packets arrive and the 3DS status changes to receiver confirmed.
+
+Automatic discovery requires peer-to-peer traffic between Wi-Fi clients. Guest/client isolation can block it; manual IP/port entry remains available.
 
 ### Default shortcuts
 
 - Change receiver IP: hold **L + R + D-pad Up + X + Start + Select**.
 - Toggle LCD backlight: hold **L + R + D-pad Down + B + Start + Select**.
 
-Both shortcuts can be customized from the touchscreen controls. Do not confuse the IP shortcut with the on-screen menu buttons.
+Both shortcuts can be customized. Brightness controls do not switch either screen on/off; WAWIctrl restores the original brightness on exit when it can read that value.
 
-## Settings
+## SD-card configuration and network log
 
-The app stores its settings under `sdmc:/3ds/WAWIctrl/`. Changing the receiver IP from the console persists it on the SD card. The reset action restores the default port, language, theme, brightness, shortcuts and touchscreen layout but intentionally preserves the receiver IP.
+Settings are stored under `sdmc:/3ds/WAWIctrl/`. Migration from `sdmc:/3ds/3DSController` is performed when matching legacy files are present. Reset restores controller/layout preferences but intentionally preserves the receiver IP.
 
-## Network error log
-
-WAWIctrl creates and updates a diagnostic log automatically on every launch:
-
-`sdmc:/3ds/WAWIctrl/network.log`
-
-It records startup, network subsystem and UDP socket initialization, send failures, socket recovery and successful recovery after an error. The log rotates when it reaches approximately 32 KiB. No setting or manual action is required to enable it. If the SD card cannot create or write the file, WAWIctrl displays the filesystem error on the upper screen instead of silently discarding it.
+The network log is written automatically to `sdmc:/3ds/WAWIctrl/network.log`, rotates at approximately 32 KiB and records network startup, UDP errors and socket recovery. SD write errors are surfaced on-screen.
 
 ## Python diagnostic receiver
 
-A desktop can be used to verify the 3DS network packet stream:
+A desktop can inspect the 3DS packet stream:
 
 ```bash
 python3 tools/udp_receiver.py --port 4950
 ```
 
-The diagnostic receiver accepts `3DCP` v1, v2, v4 and v5 packets, displays the available stick, trigger, touchpad and New 3DS input fields, and sends the same `3DCA` acknowledgements as the Android receiver.
+The diagnostic receiver accepts 3DCP v1/v2/v4/v5, displays available sticks/triggers/touchpad/New 3DS fields and sends 3DCA acknowledgements. See [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md).

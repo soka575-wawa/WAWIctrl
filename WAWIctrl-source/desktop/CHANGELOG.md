@@ -1,13 +1,13 @@
-## 2.0 — development branch (unreleased)
+## 2.0 — release-candidate preparation (unreleased)
 
-- Upgrades the current 3DS sender/receiver data path to 3DCP v5 while retaining v1, v2 and v4 receiver compatibility.
-- Adds New 3DS C-stick and physical ZL/ZR input monitoring.
-- Adds automatic 3DS receiver discovery and configurable left/right stick threshold actions.
-- Adds a controller profile selector for PlayStation DualShock 4 and Xbox 360.
-- Adds relative touchpad mouse movement, left/right click events and held-button drag support.
-- Adds timing diagnostics for slow packet-to-backend processing operations.
+- Receives 3DCP v5 and 3DMS v1 while retaining 3DCP v1/v2/v4 support.
+- Adds New 3DS C-stick/ZL/ZR monitoring and automatic receiver discovery.
+- Maps gyroscope angular velocity or gravity-based tilt to a selected stick, D-pad or relative mouse.
+- Supports PlayStation DualShock 4 and Xbox 360 virtual-controller profiles, touchpad mouse gestures and backend timing diagnostics.
+- Current candidate branch is `2.0hud`; physical testing with ViGEmBus, Linux uinput and target games remains required.
 
-This is a development build, not a published release. The 2.0 package version is set in pyproject.toml and the in-app footer; physical driver/game testing remains required.
+This is not a published release. See the repository-root `RELEASE_NOTES_2.0.md` and `RELEASE_CHECKLIST_2.0.md`.
+
 # WAWIctrl Desktop changelog
 
 ## 1.3 — 2026-12-17 (published)

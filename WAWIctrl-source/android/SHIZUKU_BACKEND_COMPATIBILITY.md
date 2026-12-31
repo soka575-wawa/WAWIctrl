@@ -57,20 +57,8 @@ The Infinix + Shizuku 13.6.0 fallback test is complete; the two regression
 combinations above have not yet been repeated on this branch.
 
 
-## Experimental Android motion input
+## Motion input in the 2.0 candidate
 
-The motion branch can register a second virtual Linux input device through
-`/system/bin/uinput`, using Shizuku's shell identity. The device advertises
-`INPUT_PROP_ACCELEROMETER`, the six mapped sensor axes, and `MSC_TIMESTAMP`.
-Android's InputReader can then expose accelerometer and gyroscope instances
-through `InputDevice.getSensorManager()` on Android 12+ builds that include the
-standard DualShock 4 sensor key layout and configuration.
+The Android 2.0 product path is the 3DMS v1 UDP stream handled by `MotionPacket.kt`, `MotionControlEngine.kt` and `MotionTouchAccessibilityService.kt`. It maps calibrated gyro/tilt samples to the selected gamepad stick, D-pad, relative HID mouse or an explicitly enabled Accessibility touch gesture. Validated batches can also be broadcast to companion apps.
 
-This is separate from the normal WAWIctrl gamepad HID device. It does not add
-motion values to the system-wide `SensorManager` returned by
-`getSystemService`, and not every game enumerates per-controller sensors.
-The ROM must include `/system/bin/uinput`, allow the Shizuku shell identity to
-open `/dev/uinput`, and retain the Sony VID/PID sensor mapping. The Android
-Inputs page reports whether the virtual input device and its sensor types were
-actually enumerated. If this path is unavailable, the existing app broadcast
-contract remains available to companion applications.
+The older `/system/bin/uinput` sensor-device experiment described in `ANDROID_MOTION_COMPATIBILITY.md` is historical research and is not started by the current product. WAWIctrl does not register global Android sensors or inject into SensorService.

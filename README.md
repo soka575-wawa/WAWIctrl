@@ -2,16 +2,16 @@
 
 **Turn a Nintendo 3DS into a configurable wireless controller for Android or a Windows/Linux PC.**
 
-**Latest stable release: [WAWIctrl 1.3](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3).** WAWIctrl version 2.0 is being prepared on the `2.0` development branch: Android `versionName 2.0` / `versionCode 22`, Nintendo 3DS CIA metadata `2.0.0`, and Windows/Linux Desktop package and in-app version `2.0`. These are unreleased development builds; use the 1.3 downloads below until 2.0 is published.
+**Latest stable release: [WAWIctrl 1.3](https://github.com/soka575-wawa/WAWIctrl/releases/tag/1.3).** WAWIctrl 2.0 is being prepared on the `2.0hud` release-candidate branch: Android `versionName 2.0` / `versionCode 22`, Nintendo 3DS CIA metadata `2.0.0`, and Windows/Linux Desktop package and in-app version `2.0`. These are unreleased development builds; use the 1.3 downloads below until 2.0 is published.
 
 WAWIctrl sends controller state over a local Wi-Fi network using UDP port **4950**. The Nintendo 3DS is the controller/sender; Android or the desktop application is the receiver.
 
 ## Repository branches
 
 - `main` tracks the latest published stable release.
-- `2.0` is the unified development and release-candidate branch for the next version across Android, Nintendo 3DS, Windows and Linux.
+- `2.0hud` is the current release-candidate preparation branch for Android, Nintendo 3DS, Windows and Linux. It is not a published release.
 
-Development work for 2.0 is integrated into this branch; release-specific or experimental parallel branches are retired after their changes are merged.
+Only commits present on `2.0hud` are part of this candidate. The published stable release remains 1.3 until a separate 2.0 release is intentionally published.
 
 ## Downloads
 
@@ -38,7 +38,7 @@ The published 1.3 assets retain their historical executable names `WAWIctrlDeskt
 - Touch layout editor, independent stick-threshold button actions (hold or one-shot pulse), and configurable physical-button remapping.
 - Laptop-style touchpad: tap click, double-tap, pointer-only drag, and tap-and-drag with a held mouse button.
 - Automatic receiver discovery on the local IPv4 subnet, plus manual IP/port configuration.
-- Five themes, Spanish/English, shortcuts, brightness settings and persistent layouts.
+- Five themes, Spanish/English, shortcuts, brightness settings and persistent layouts. The current interface is the redesigned HUD; the removed classic interface is not available.
 - Immediate state-change sending, analog sampling up to about 60 Hz, 250 ms idle keepalive and rotating network diagnostics.
 
 ### Android receiver
@@ -47,6 +47,7 @@ The published 1.3 assets retain their historical executable names `WAWIctrlDeskt
 - Automatic receiver discovery responses, foreground UDP service, Wi-Fi monitoring, socket recovery and ACK error reporting.
 - WAWIctrl Keyboard IME, per-game profiles, optional Key Mapper UUID triggers and restore-last-mode startup.
 - Live diagnostics for packet rate, stale/invalid traffic, estimated loss, intervals/jitter, service/socket uptime and slow HID writes.
+- Optional 3DMS motion controls can map gyro/tilt to a gamepad stick, D-pad, relative mouse or a separately enabled Android Accessibility touch gesture. WAWIctrl does not register global SensorManager sensors.
 - Keeps Android's existing generic HID descriptor; no Xbox/PlayStation identity selector is added in this release.
 
 ### Windows/Linux desktop receiver
@@ -54,6 +55,7 @@ The published 1.3 assets retain their historical executable names `WAWIctrlDeskt
 - Virtual gamepad profiles for PlayStation DualShock 4 and Xbox 360, plus global keyboard output.
 - Relative touchpad mouse movement, left/right clicks and held-button drag support.
 - Automatic receiver discovery, New 3DS input monitor, network/packet diagnostics and privacy-conscious copied reports.
+- Optional 3DMS motion controls map gyroscope/tilt to a selected stick, D-pad or relative mouse.
 - Windows vgamepad/ViGEmBus backend and Linux `/dev/uinput` backend.
 - Three profiles, key remapping, M1–M4 shortcuts, stick dead-zone/sensitivity controls, five palettes, Spanish/English and reset.
 
@@ -102,20 +104,7 @@ The published 1.3 assets retain their historical executable names `WAWIctrlDeskt
 
 ### Windows requirements
 
-A NOTE FOR WINDOWS USERS:
-How to Allow & Keep WAWIctrlDesktop.exe on Windows
-
-Windows Defender flags WAWIctrlDesktop.exe as a false positive (Trojan:Win32/Wacatac.B!ml). Here is how to safely allow it:
-• Create a dedicated folder: Make a new folder somewhere easy to find (like C:\3DS\WAWIctrl).
-• Add the folder to Windows Security Exclusions:
-• Open the Start Menu and search for Windows Security.
-• Go to Virus & threat protection → Manage settings (under Virus & threat protection settings).
-• Scroll down to Exclusions → Add or remove exclusions.
-• Click Add an exclusion → Folder, and select your new WAWIctrl folder.
-• Download directly into that folder:
-• In Chrome, go to Settings → Downloads and enable Ask where to save each file before downloading.
-• Re-download WAWIctrlDesktop.exe from the official soka575-wawa/WAWIctrl GitHub Releases page and save it straight into your excluded folder.
-• Bypass SmartScreen on first launch: When you open WAWIctrlDesktop.exe and see the "Windows protected your PC" popup, click More info → Run anyway.
+Windows security note: the executable is not Authenticode-signed. Download only from the official repository/release page and verify the SHA-256 manifest when provided. Do not disable Defender or SmartScreen, or create broad exclusions, to run a flagged file. Treat an antivirus alert as unresolved until the exact binary has been checked; a suspected false positive can be submitted to Microsoft for analysis.
 
 - Windows 10/11 x64.
 - Keyboard mode uses `SendInput` and needs no virtual gamepad driver.

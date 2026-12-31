@@ -7,9 +7,11 @@
 - [x] Android application ID set to `com.wawi.wawictrl` for debug and release APKs; 1.3's package ID is intentionally not reused.
 - [x] Nintendo 3DS CIA metadata set to 2.0.0; SMDH application title is WAWIctrl for Nintendo 3DS.
 - [x] Windows/Linux Desktop package and in-app version set to 2.0; application labels are WAWIctrl for Windows / WAWIctrl for Linux.
-- [ ] Re-run Platform CI and Desktop CI on the version-bumped branch head.
+- [ ] Fresh Platform CI and Desktop CI pass on the exact final `2.0hud` audit commit, including Windows/Linux packaging.
 
 ## Feature baseline
+
+- [x] The latest pre-audit Platform CI run on `2.0hud` passed Android unit tests, lint, APK builds, 3DS tests and CIA/3DSX/SMDH builds (run 839, commit `60f338f26f06f001b68446caceb8f31a877e6001`). This predates the full audit changes below; a fresh run on the final audit commit is still required.
 - [x] Pre-version-bump integrated baseline passed Platform CI #506 and Desktop CI #299 on commit `4d6bf9d0e206f6ba3f3835c6fae1580edb7eea1f`.
 - [x] 3DS touch-layout/gesture tests passed in Platform CI #506.
 - [x] Android unit tests, lint and APK builds passed in Platform CI #506.
@@ -34,4 +36,4 @@
 - [ ] Confirm version labels, release notes, filenames and checksums agree across all four platforms.
 - [ ] Publish WAWIctrl 2.0 and create the 2.0 release tag only after all gates pass.
 
-CI artifacts for the pre-version-bump commit are test outputs, not public release assets. The CI release APK may be unsigned and must not be distributed as an update.
+The release-candidate CI artifacts are build outputs for testing, not a published release. No GitHub Release or 2.0 tag is to be created until the remaining gates are complete. The CI release APK may be unsigned and must not be distributed as an update.

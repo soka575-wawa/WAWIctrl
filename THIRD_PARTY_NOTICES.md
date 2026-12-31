@@ -60,6 +60,17 @@ runtime dependencies.
 - Project: https://github.com/hamcrest/JavaHamcrest
 - License: BSD 3-Clause (New BSD License)
 
+## Windows/Linux Desktop dependencies
+
+These third-party components are declared by `WAWIctrl-source/desktop/pyproject.toml`:
+
+- **PySide6-Essentials / Qt for Python** — LGPL-3.0 (also offered under GPL/commercial terms by the upstream project): https://doc.qt.io/qtforpython-6/licenses.html
+- **psutil** — BSD 3-Clause: https://github.com/giampaolo/psutil
+- **evdev** — BSD 3-Clause: https://github.com/gvalkov/python-evdev
+- **vgamepad** — MIT: https://github.com/yannbouteiller/vgamepad
+- **PyInstaller** (build-time optional dependency) — GPL-2.0-or-later with the bootloader exception for distributing generated executables: https://pyinstaller.org/en/stable/license.html
+
+The Windows virtual gamepad also depends on the separately installed ViGEmBus driver. It is not embedded as a WAWIctrl application library; see the Desktop README for its legacy status and installer verification behavior.
 ## Project license
 
 WAWIctrl's own code is distributed under GNU General Public License
