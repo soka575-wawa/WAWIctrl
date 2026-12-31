@@ -129,7 +129,7 @@ static bool soundEnabled=true, audioReady=false;
 static unsigned int wawiNormalVoiceCursor=WAWI_AUDIO_NORMAL_FIRST;
 static unsigned int wawiEggVoiceCursor=WAWI_AUDIO_EGG_FIRST;
 static uint32_t wawiEggRandomState=0x6D2B79F5u;
-static unsigned int settingsLogoTapCount=0;
+static unsigned int creditsLogoTapCount=0;
 static uint16_t audio_read_u16_le(const uint8_t *p){return (uint16_t)((uint16_t)p[0]|((uint16_t)p[1]<<8));}
 static uint32_t audio_read_u32_le(const uint8_t *p){
  return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);
@@ -245,6 +245,9 @@ static bool receiverDiscoveryMenuMode = false;
 static bool remapChoosingTarget = false;
 static bool inputSourcesMenuMode = false;
 static bool inputSourcesReturnToGamepad = false;
+static bool shortcutsMenuMode = false;
+static bool creditsMode = false;
+static bool creditsEggRevealed = false;
 static bool stickActionsMenuMode = false;
 static bool stickActionStickSelected = false;
 static bool stickActionButtonMenuMode = false;
@@ -410,7 +413,8 @@ static void apply_ui_theme(void) {
 #define TOUCH_ROW_THEME 16
 #define TOUCH_ROW_CONFIRM 12
 #define TOUCH_ROW_TUTORIAL 26
-#define TOUCH_ROW_SETTINGS_FOOTER 20
+#define TOUCH_ROW_SETTINGS_MIDDLE 20
+#define TOUCH_ROW_SETTINGS_FOOTER 24
 #define TOUCH_ROW_CAPTURE 9
 static char topUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
 static char bottomUiCache[UI_CACHE_ROWS][UI_CACHE_WIDTH];
@@ -1622,6 +1626,8 @@ static void toggle_screen_power(char statusMessage[96]) {
 /* Salir de modo mando siempre vuelve a encender ambas pantallas. */
 static void enter_settings_mode(char statusMessage[96]) {
     controllerMode = false;
+    shortcutsMenuMode = false;
+    creditsMode = false;
     (void)set_screen_power(false, false, statusMessage);
     layoutEditorMode = false;
     layoutEditorDetail = false;
@@ -1637,6 +1643,8 @@ static void enter_settings_mode(char statusMessage[96]) {
 
 static void enter_gamepad_mode(char statusMessage[96]) {
     controllerMode = true;
+    shortcutsMenuMode = false;
+    creditsMode = false;
     layoutEditorMode = false;
     layoutEditorDetail = false;
     layoutMacroEditMode = false;
@@ -2655,7 +2663,7 @@ static void draw_status_hud(const char *targetIp, int targetPort,
         const UiColor connectionColor = receiverConnected && !lastError
             ? UI_GOOD : UI_WARNING;
         ui_draw_circle(&topConsole, 25, 64, 4, connectionColor, UI_TEXT_COLOR);
-        ui_print_label(&topConsole, 32, 60, 354, status, connectionColor, UI_PANEL);
+        ui_print_label(&topConsole, 32, 56, 354, status, connectionColor, UI_PANEL);
         ui_print_label(&topConsole, 18, 72, 366, endpoint, UI_TEXT_COLOR, UI_PANEL);
         snprintf(cachedConnection, sizeof(cachedConnection), "%s", status);
         snprintf(cachedEndpoint, sizeof(cachedEndpoint), "%s", endpoint);
@@ -2676,8 +2684,20 @@ static void draw_status_hud(const char *targetIp, int targetPort,
         if (!buttonCacheValid || wasPressed != isPressed) {
             const int row = (int)(i / 6u);
             const int column = (int)(i % 6u);
-            ui_draw_button(&topConsole, 20 + column * 28, 108 + row * 24,
-                           26, 16, inputNames[i],
+            int buttonX = 20 + column * 28;
+            int buttonWidth = 26;
+            switch (i) {
+                case 0u: buttonX = 24; buttonWidth = 24; break; /* A */
+                case 2u: buttonX = 80; buttonWidth = 24; break; /* X */
+                case 3u: buttonX = 104; buttonWidth = 24; break; /* Y */
+                case 4u: buttonX = 136; buttonWidth = 24; break; /* L */
+                case 7u: buttonX = 51; buttonWidth = 25; break; /* SE */
+                case 9u: buttonX = 107; buttonWidth = 25; break; /* DN */
+                case 11u: buttonX = 163; buttonWidth = 25; break; /* RT */
+                default: break;
+            }
+            ui_draw_button(&topConsole, buttonX, 108 + row * 24,
+                           buttonWidth, 16, inputNames[i],
                            isPressed ? UI_ACCENT : UI_PANEL_ALT, isPressed);
         }
     }
@@ -2941,17 +2961,14 @@ static void draw_config_tabs(void) {
                    UI_TEXT("RED", "NETWORK"), configTab == 0 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 0);
     ui_draw_button(&bottomConsole, 120, 8, 80, 24,
-                   UI_TEXT("ATAJOS", "SHORTCUTS"), configTab == 1 ? UI_ACCENT : UI_PANEL_ALT,
-                   configTab == 1);
+                   UI_TEXT("MANDO", "GAMEPAD"), UI_PANEL_ALT, false);
     ui_draw_button(&bottomConsole, 204, 8, 80, 24,
                    UI_TEXT("AJUSTES", "SETTINGS"), configTab == 2 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 2);
-    draw_back_arrow_icon();
 }
 
 static int config_tab_from_touch(const touchPosition *touch) {
     if (!touch || touch->py >= 32 || touch->px >= 320) return -1;
-    if (touch->px >= 288) return touch->py < 32 ? -2 : -1;
     if (touch->px >= 36 && touch->px < 116) return 0;
     if (touch->px >= 120 && touch->px < 200) return 1;
     if (touch->px >= 204 && touch->px < 284) return 2;
@@ -3011,12 +3028,53 @@ static void draw_tutorial_page(void) {
 static void draw_input_sources_menu(void);
 
 
-static void draw_settings_footer(void) {
-    ui_draw_panel(&bottomConsole, 6, 186, 52, 52, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_wawictrl_logo(&bottomConsole, 8, 188, 48, 48);
+static bool touch_on_credits_logo(const touchPosition *t) {
+    return t && t->px >= 6 && t->px < 82 && t->py >= 160 && t->py < 236;
 }
-static bool touch_on_settings_logo(const touchPosition *t) {
-    return t && t->px >= 6 && t->px < 58 && t->py >= 186 && t->py < 238;
+
+static void draw_shortcuts_menu(void) {
+    draw_screen_power_icon();
+    draw_back_arrow_icon();
+    print_ui_centered_line(UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS"));
+    drawingUiRow++;
+    ui_set_text_style(UI_MUTED, UI_PANEL);
+    print_ui_centered_line(UI_TEXT("Captura combinaciones de botones.",
+                                   "Hold buttons to assign a shortcut."));
+    drawingUiRow = TOUCH_ROW_SHORTCUTS;
+    ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
+    draw_touch_button_pair(UI_TEXT("ATAJO PARA IP", "IP SHORTCUT"),
+                           UI_TEXT("ATAJO PANTALLA", "SCREEN SHORTCUT"));
+}
+
+static void draw_credits_screen(void) {
+    draw_screen_power_icon();
+    draw_back_arrow_icon();
+    ui_draw_panel(&bottomConsole, 6, 160, 76, 76, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_wawictrl_logo(&bottomConsole, 8, 162, 72, 72);
+
+    ui_print_centered_label(&bottomConsole, 40,
+                            UI_TEXT("CREDITOS", "CREDITS"),
+                            UI_ACCENT, UI_PANEL);
+    ui_print_centered_label(&bottomConsole, 72,
+                            UI_TEXT("Hecho por:", "Made by:"),
+                            UI_TEXT_COLOR, UI_PANEL);
+    ui_print_centered_label(&bottomConsole, 88,
+                            "Soka (wawa) y wiwi",
+                            UI_TEXT_COLOR, UI_PANEL);
+    ui_print_centered_label(&bottomConsole, 120,
+                            UI_TEXT("Agradecimientos especiales a:",
+                                    "Special thanks to:"),
+                            UI_ACCENT, UI_PANEL);
+    ui_print_centered_label(&bottomConsole, 136,
+                            "G. Casar, I. Arques y A.",
+                            UI_TEXT_COLOR, UI_PANEL);
+    ui_print_centered_label(&bottomConsole, 152,
+                            "Gutierrez",
+                            UI_TEXT_COLOR, UI_PANEL);
+    if (creditsEggRevealed) {
+        ui_print_label(&bottomConsole, 92, 204, 216,
+                       "gracias wiwi<3", UI_ACCENT, UI_PANEL);
+    }
 }
 static bool touch_on_brightness_step(const touchPosition *t, bool increase) {
     if (!t || !touch_in_rows(t->py, TOUCH_ROW_BRIGHTNESS, 4)) return false;
@@ -3027,8 +3085,13 @@ static void draw_brightness_control(void) {
     const int y = ((int)TOUCH_ROW_BRIGHTNESS - 1) * UI_CELL_SIZE + 8;
     ui_draw_button(&bottomConsole, 8, y, 150, 24,
                    UI_TEXT("BRILLO", "BRIGHTNESS"), UI_PANEL_ALT, false);
-    ui_draw_button(&bottomConsole, 13, y + 3, 22, 18, "-", UI_PANEL, false);
-    ui_draw_button(&bottomConsole, 131, y + 3, 22, 18, "+", UI_PANEL, false);
+
+    ui_draw_panel(&bottomConsole, 13, y + 3, 22, 18, UI_PANEL, UI_BORDER);
+    ui_fill_rect(&bottomConsole, 20, y + 8, 8, 2, UI_TEXT_COLOR);
+
+    ui_draw_panel(&bottomConsole, 131, y + 3, 22, 18, UI_PANEL, UI_BORDER);
+    ui_fill_rect(&bottomConsole, 138, y + 8, 8, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 141, y + 5, 2, 8, UI_TEXT_COLOR);
 }
 
 static void draw_bottom_controls(const char *statusMessage) {
@@ -3042,6 +3105,16 @@ static void draw_bottom_controls(const char *statusMessage) {
 
     if (tutorialMode) {
         draw_tutorial_page();
+        return;
+    }
+
+    if (creditsMode) {
+        draw_credits_screen();
+        return;
+    }
+
+    if (shortcutsMenuMode && comboCaptureMode == CAPTURE_NONE) {
+        draw_shortcuts_menu();
         return;
     }
 
@@ -3072,7 +3145,9 @@ static void draw_bottom_controls(const char *statusMessage) {
     if (configTab == 0) {
         if (receiverDiscoveryMenuMode && discoveredReceiverCount > 1) {
             print_ui_centered_line(UI_TEXT("RECEPTORES ENCONTRADOS", "FOUND RECEIVERS"));
+            drawingUiRow++;
             ui_set_text_style(UI_MUTED, UI_PANEL);
+            drawingUiRow++;
             print_ui_centered_line(UI_TEXT("Toca un receptor para conectarte.",
                                                   "Tap a receiver to connect."));
             drawingUiRow = 8;
@@ -3084,6 +3159,7 @@ static void draw_bottom_controls(const char *statusMessage) {
             }
         } else {
             print_ui_centered_line(UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION"));
+            drawingUiRow++;
             ui_set_text_style(UI_MUTED, UI_PANEL);
             print_ui_centered_line(UI_TEXT("IP/puerto en la misma red local.",
                                                   "IP/port on the same local network."));
@@ -3107,16 +3183,6 @@ static void draw_bottom_controls(const char *statusMessage) {
             drawingUiRow = 24;
             draw_touch_button_full(UI_TEXT("BUSCAR RECEPTORES", "FIND RECEIVERS"));
         }
-    } else if (configTab == 1) {
-        const char *shortcutsTitle = UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS");
-        print_ui_centered_line(shortcutsTitle);
-        ui_set_text_style(UI_MUTED, UI_PANEL);
-        print_ui_centered_line(UI_TEXT("Captura combinaciones de botones.",
-                                              "Hold buttons to assign a shortcut."));
-        drawingUiRow = 8;
-        ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
-        draw_touch_button_pair(UI_TEXT("ATAJO PARA IP", "IP SHORTCUT"),
-                               UI_TEXT("ATAJO PANTALLA", "SCREEN SHORTCUT"));
     } else if (resetConfirmPending) {
         print_ui_centered_line(UI_TEXT("RESTABLECER CONFIGURACION?",
                                                 "RESET CONFIGURATION?"));
@@ -3137,6 +3203,7 @@ static void draw_bottom_controls(const char *statusMessage) {
         snprintf(themeLabel, sizeof(themeLabel), UI_TEXT("COLOR: %s", "COLOR: %s"),
                  current_theme_name());
         print_ui_centered_line(UI_TEXT("AJUSTES", "SETTINGS"));
+        drawingUiRow++;
         ui_set_text_style(UI_MUTED, UI_PANEL);
         print_ui_centered_line(UI_TEXT("Idioma, editor y preferencias.",
                                        "Language, editor and preferences."));
@@ -3153,11 +3220,15 @@ static void draw_bottom_controls(const char *statusMessage) {
                                     : UI_TEXT("SONIDO: NO", "SOUND: OFF"),
                        soundEnabled ? UI_ACCENT : UI_PANEL_ALT, soundEnabled);
         drawingUiRow = TOUCH_ROW_THEME;
-        draw_touch_button_pair(themeLabel, UI_TEXT("FUENTES", "INPUTS"));
+        draw_touch_button_pair(themeLabel, UI_TEXT("ATAJOS", "SHORTCUTS"));
+
+        drawingUiRow = TOUCH_ROW_SETTINGS_MIDDLE;
+        draw_touch_button_pair(UI_TEXT("FUENTES", "INPUTS"),
+                               UI_TEXT("TUTORIAL", "TUTORIAL"));
+
         drawingUiRow = TOUCH_ROW_SETTINGS_FOOTER;
-        draw_touch_button_pair(UI_TEXT("TUTORIAL", "TUTORIAL"),
-                               UI_TEXT("RESTABLECER", "RESET"));
-        draw_settings_footer();
+        draw_touch_button_pair(UI_TEXT("RESTABLECER", "RESET"),
+                               UI_TEXT("CREDITOS", "CREDITS"));
     }
 
 }
@@ -4669,8 +4740,10 @@ int main(int argc, char **argv) {
             pressedTouch.px = touchX;
             pressedTouch.py = touchY;
 
-            /* All real back arrows use one sound route, independent of the current sub-menu. */
+            /* The main menu has no back arrow; only actual sub-pages use this sound. */
             if (!controllerMode && !tutorialMode &&
+                (creditsMode || shortcutsMenuMode || inputSourcesMenuMode ||
+                 layoutEditorMode || comboCaptureMode != CAPTURE_NONE) &&
                 touch_on_game_config(&pressedTouch))
                 audio_play(SOUND_BACK);
 
@@ -4763,12 +4836,23 @@ int main(int argc, char **argv) {
                     set_motion_sensors_enabled(!motionSensorsEnabled, statusMessage);
                 }
                 forceUiRefresh = true;
-            } else if (touch_on_game_config(&pressedTouch)) {
-                /* La misma flecha permite volver al mando desde Red, Atajos o Ajustes. */
-                receiverDiscoveryMenuMode = false;
-                enter_gamepad_mode(statusMessage);
-                modeChanged = true;
+            } else if (touch_on_game_config(&pressedTouch) &&
+                        (creditsMode || shortcutsMenuMode || comboCaptureMode != CAPTURE_NONE)) {
+                if (creditsMode) creditsMode = false;
+                if (shortcutsMenuMode) shortcutsMenuMode = false;
+                if (comboCaptureMode != CAPTURE_NONE) comboCaptureMode = CAPTURE_NONE;
+                statusMessage[0] = '\0';
                 forceUiRefresh = true;
+            } else if (creditsMode) {
+                if (touch_on_credits_logo(&pressedTouch)) {
+                    audio_play_random_egg();
+                    creditsLogoTapCount++;
+                    if (creditsLogoTapCount >= 26u) {
+                        creditsLogoTapCount = 0;
+                        creditsEggRevealed = true;
+                    }
+                    forceUiRefresh = true;
+                }
             } else if (comboCaptureMode != CAPTURE_NONE) {
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_CAPTURE, false)) {
                     audio_play(SOUND_CLICK);
@@ -4786,9 +4870,30 @@ int main(int argc, char **argv) {
                     screenComboWasActive = (held & configuredScreenCombo) == configuredScreenCombo;
                     forceUiRefresh = true;
                 }
+            } else if (shortcutsMenuMode) {
+                if (touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
+                    audio_play(SOUND_CLICK);
+                    if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {
+                        begin_combo_capture(CAPTURE_IP_COMBO, statusMessage);
+                        ipComboWasActive = false;
+                        screenComboWasActive = false;
+                        forceUiRefresh = true;
+                    } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, true)) {
+                        begin_combo_capture(CAPTURE_SCREEN_COMBO, statusMessage);
+                        ipComboWasActive = false;
+                        screenComboWasActive = false;
+                        forceUiRefresh = true;
+                    }
+                }
             } else if (touchY < 32) {
                 int requestedTab = config_tab_from_touch(&pressedTouch);
-                if (requestedTab >= 0 && requestedTab != configTab) {
+                if (requestedTab == 1) {
+                    audio_play(SOUND_CLICK);
+                    receiverDiscoveryMenuMode = false;
+                    enter_gamepad_mode(statusMessage);
+                    modeChanged = true;
+                    forceUiRefresh = true;
+                } else if (requestedTab >= 0 && requestedTab != configTab) {
                     audio_play(SOUND_CLICK);
                     configTab = requestedTab;
                     receiverDiscoveryMenuMode = false;
@@ -4846,19 +4951,6 @@ int main(int argc, char **argv) {
                 if (recentEndpointCount > 4)
                     select_recent_endpoint(4, targetIp, &targetAddress, &targetPort, &destination, statusMessage);
                 forceUiRefresh = true;
-            } else if (configTab == 1 && touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
-                audio_play(SOUND_CLICK);
-                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {
-                    begin_combo_capture(CAPTURE_IP_COMBO, statusMessage);
-                    ipComboWasActive = false;
-                    screenComboWasActive = false;
-                    forceUiRefresh = true;
-                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, true)) {
-                    begin_combo_capture(CAPTURE_SCREEN_COMBO, statusMessage);
-                    ipComboWasActive = false;
-                    screenComboWasActive = false;
-                    forceUiRefresh = true;
-                }
             } else if (configTab == 2 && resetConfirmPending &&
                        touch_in_rows(touchY, TOUCH_ROW_CONFIRM, 4)) {
                 audio_play(SOUND_CLICK);
@@ -4913,35 +5005,40 @@ int main(int argc, char **argv) {
                     forceUiRefresh = true;
                 } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_THEME, true)) {
                     audio_play(SOUND_CLICK);
+                    shortcutsMenuMode = true;
+                    modeChanged = true;
+                    forceUiRefresh = true;
+                }
+            } else if (configTab == 2 && !resetConfirmPending &&
+                        touch_in_rows(touchY, TOUCH_ROW_SETTINGS_MIDDLE, 4)) {
+                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SETTINGS_MIDDLE, false)) {
+                    audio_play(SOUND_CLICK);
                     inputSourcesReturnToGamepad = false;
                     inputSourcesMenuMode = true;
                     modeChanged = true;
+                    forceUiRefresh = true;
+                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SETTINGS_MIDDLE, true)) {
+                    audio_play(SOUND_CLICK);
+                    tutorialMode = true;
+                    tutorialPage = 0;
+                    statusMessage[0] = '\0';
                     forceUiRefresh = true;
                 }
             } else if (configTab == 2 && !resetConfirmPending &&
                         touch_in_rows(touchY, TOUCH_ROW_SETTINGS_FOOTER, 4)) {
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SETTINGS_FOOTER, false)) {
                     audio_play(SOUND_CLICK);
-                    tutorialMode = true;
-                    tutorialPage = 0;
+                    resetConfirmPending = true;
                     statusMessage[0] = '\0';
                     forceUiRefresh = true;
                 } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SETTINGS_FOOTER, true)) {
                     audio_play(SOUND_CLICK);
-                    resetConfirmPending = true;
-                    statusMessage[0] = '\0';
+                    creditsMode = true;
+                    creditsEggRevealed = false;
+                    creditsLogoTapCount = 0;
+                    modeChanged = true;
                     forceUiRefresh = true;
                 }
-            } else if (configTab == 2 && !resetConfirmPending &&
-                        touchY >= 186 && touchY < 238 &&
-                        touch_on_settings_logo(&pressedTouch)) {
-                audio_play_random_egg();
-                settingsLogoTapCount++;
-                if (settingsLogoTapCount >= 26u) {
-                    settingsLogoTapCount = 0;
-                    snprintf(statusMessage, sizeof(statusMessage), "%s", "gracias wiwi<3");
-                }
-                forceUiRefresh = true;
             }
         }
 

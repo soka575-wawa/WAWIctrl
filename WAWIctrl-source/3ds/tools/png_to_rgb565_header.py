@@ -80,7 +80,7 @@ def read_rgba_png(path: pathlib.Path) -> tuple[int, int, bytes]:
 
 
 def resize_rgba_area(width: int, height: int, pixels: bytes,
-                    output_width: int = 48, output_height: int = 48) -> tuple[int, int, bytes]:
+                    output_width: int = 72, output_height: int = 72) -> tuple[int, int, bytes]:
     """Downsample RGBA using area coverage and premultiplied-alpha averaging."""
     if width == output_width and height == output_height:
         return width, height, pixels
@@ -132,7 +132,7 @@ def c_array(values: list[int] | bytearray, per_line: int, fmt: str) -> str:
 
 def convert(source: pathlib.Path, destination: pathlib.Path) -> None:
     width, height, rgba = read_rgba_png(source)
-    width, height, rgba = resize_rgba_area(width, height, rgba, 48, 48)
+    width, height, rgba = resize_rgba_area(width, height, rgba, 72, 72)
     rgb565: list[int] = []
     opaque = bytearray((width * height + 7) // 8)
     for index in range(width * height):

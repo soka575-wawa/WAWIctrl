@@ -48,10 +48,10 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("fflush(stdout);", MAIN)
         self.assertNotIn("static void ui_font_glyph(", MAIN)
 
-    def test_logo_is_drawn_in_settings_footer_only(self):
+    def test_logo_is_drawn_in_credits_screen(self):
         self.assertIn('#include "../build/wawictrl_logo.generated.h"', MAIN)
         self.assertIn("ui_draw_wawictrl_logo", MAIN)
-        self.assertIn("draw_settings_footer();", function_body("draw_bottom_controls"))
+        self.assertIn("draw_credits_screen();", function_body("draw_bottom_controls"))
         self.assertIn('ui_draw_text_scaled(&topConsole, 18, 16, 180, "WAWIctrl"', function_body("draw_status_hud"))
 
     def test_lower_menu_uses_a_single_inset_panel(self):
@@ -68,9 +68,27 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("204, 8, 80, 24", tabs)
         self.assertIn("4, 4, 28, 24", function_body("draw_screen_power_icon"))
         self.assertIn("288, 4, 28, 24", function_body("draw_back_arrow_icon"))
+        self.assertIn('UI_TEXT("MANDO", "GAMEPAD")', function_body("draw_config_tabs"))
+        self.assertNotIn("draw_back_arrow_icon();", function_body("draw_config_tabs"))
+        self.assertIn("requestedTab == 1", MAIN)
         self.assertIn("touch_on_brightness_step(&pressedTouch, false)", MAIN)
         self.assertIn("touch_on_brightness_step(&pressedTouch, true)", MAIN)
         self.assertIn("TOUCH_ROW_SETTINGS_FOOTER", MAIN)
+
+    def test_shortcuts_and_credits_are_settings_subpages(self):
+        settings = function_body("draw_bottom_controls")
+        self.assertIn("shortcutsMenuMode && comboCaptureMode == CAPTURE_NONE", settings)
+        self.assertIn("if (creditsMode)", settings)
+        self.assertIn("draw_shortcuts_menu(void)", MAIN)
+        self.assertIn("draw_credits_screen(void)", MAIN)
+        self.assertIn("TOUCH_ROW_SETTINGS_MIDDLE 20", MAIN)
+        self.assertIn("TOUCH_ROW_SETTINGS_FOOTER 24", MAIN)
+
+    def test_section_subtitles_have_a_small_gap_before_buttons(self):
+        settings = function_body("draw_bottom_controls")
+        self.assertIn('print_ui_centered_line(UI_TEXT("AJUSTES", "SETTINGS"));\n        drawingUiRow++;', settings)
+        self.assertIn('print_ui_centered_line(UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION"));\n            drawingUiRow++;', settings)
+        self.assertIn("drawingUiRow++;", function_body("draw_shortcuts_menu"))
 
     def test_editor_help_view_uses_hud_renderer(self):
         self.assertIn("draw_gamepad_help_hud();", function_body("draw_gamepad_help"))
@@ -86,7 +104,7 @@ class HudUiTests(unittest.TestCase):
                       "SOUND_SEARCH_RECEIVERS", "SOUND_CONNECTION_SUCCESS",
                       "SOUND_GAMEPAD_BUTTON", "SOUND_CLOSE"):
             self.assertIn(token, MAIN)
-        self.assertIn("settingsLogoTapCount >= 26u", MAIN)
+        self.assertIn("creditsLogoTapCount >= 26u", MAIN)
         self.assertIn('"gracias wiwi<3"', MAIN)
         self.assertIn("wawi_audio_egg1_start", MAIN)
         self.assertIn('.incbin "../assets/egg1.wav"',
@@ -95,12 +113,14 @@ class HudUiTests(unittest.TestCase):
         self.assertFalse((ROOT / "assets" / "sounds").exists())
         self.assertFalse((ROOT / "tools" / "install_sounds_to_sd.sh").exists())
 
-    def test_settings_logo_uses_colored_full_resolution_source_and_frame(self):
-        footer = function_body("draw_settings_footer")
-        self.assertIn("ui_draw_panel(&bottomConsole, 6, 186, 52, 52", footer)
-        self.assertIn("ui_draw_wawictrl_logo(&bottomConsole, 8, 188, 48, 48);", footer)
+    def test_credits_page_uses_transparent_hd_logo_and_tap_easter_egg(self):
+        credits = function_body("draw_credits_screen")
+        self.assertIn("ui_draw_panel(&bottomConsole, 6, 160, 76, 76", credits)
+        self.assertIn("ui_draw_wawictrl_logo(&bottomConsole, 8, 162, 72, 72);", credits)
         self.assertIn("android_foreground.png", (ROOT / "Makefile").read_text(encoding="utf-8"))
-        self.assertIn("touch_on_settings_logo(&pressedTouch)", MAIN)
+        self.assertIn("touch_on_credits_logo(&pressedTouch)", MAIN)
+        self.assertIn("creditsLogoTapCount >= 26u", MAIN)
+        self.assertIn('"gracias wiwi<3"', credits)
 
     def test_settings_grid_order_and_single_brightness_control(self):
         settings = function_body("draw_bottom_controls")
@@ -108,9 +128,13 @@ class HudUiTests(unittest.TestCase):
         self.assertIn('UI_TEXT("EDITAR MANDO", "EDIT GAMEPAD")', settings)
         self.assertIn("draw_brightness_control();", settings)
         self.assertIn('UI_TEXT("SONIDO: SI", "SOUND: ON")', settings)
-        self.assertIn('draw_touch_button_pair(themeLabel, UI_TEXT("FUENTES", "INPUTS"));', settings)
-        self.assertIn('draw_touch_button_pair(UI_TEXT("TUTORIAL", "TUTORIAL"),', settings)
-        self.assertIn('UI_TEXT("RESTABLECER", "RESET")', settings)
+        self.assertIn('draw_touch_button_pair(themeLabel, UI_TEXT("ATAJOS", "SHORTCUTS"));', settings)
+        self.assertIn('draw_touch_button_pair(UI_TEXT("FUENTES", "INPUTS"),', settings)
+        self.assertIn('UI_TEXT("TUTORIAL", "TUTORIAL")', settings)
+        self.assertIn('draw_touch_button_pair(UI_TEXT("RESTABLECER", "RESET"),', settings)
+        self.assertIn('UI_TEXT("CREDITOS", "CREDITS")', settings)
+        self.assertIn("shortcutsMenuMode = true;", MAIN)
+        self.assertIn("creditsMode = true;", MAIN)
         self.assertNotIn("BRILLO DE PANTALLA", settings)
         self.assertNotIn("INTERFAZ:", settings)
         normal = settings[settings.index('print_ui_centered_line(UI_TEXT("AJUSTES"'):]
@@ -120,8 +144,11 @@ class HudUiTests(unittest.TestCase):
         button = function_body("draw_brightness_control")
         hitbox = function_body("touch_on_brightness_step")
         self.assertIn('UI_TEXT("BRILLO", "BRIGHTNESS")', button)
-        self.assertIn('ui_draw_button(&bottomConsole, 13, y + 3, 22, 18, "-"', button)
-        self.assertIn('ui_draw_button(&bottomConsole, 131, y + 3, 22, 18, "+"', button)
+        self.assertIn("ui_draw_panel(&bottomConsole, 13, y + 3, 22, 18", button)
+        self.assertIn("ui_draw_panel(&bottomConsole, 131, y + 3, 22, 18", button)
+        self.assertIn("ui_fill_rect(&bottomConsole, 20, y + 8, 8, 2", button)
+        self.assertIn("ui_fill_rect(&bottomConsole, 138, y + 8, 8, 2", button)
+        self.assertIn("ui_fill_rect(&bottomConsole, 141, y + 5, 2, 8", button)
         self.assertIn("t->px >= 131 && t->px < 153", hitbox)
         self.assertIn("t->px >= 13 && t->px < 35", hitbox)
         self.assertIn("set_display_brightness(brightnessLevel - 1", MAIN)
@@ -153,11 +180,17 @@ class HudUiTests(unittest.TestCase):
         self.assertIn('ui_print_label(&topConsole, 18, 97, 174,', hud)
         self.assertIn('ui_print_label(&topConsole, 214, 97, 170,', hud)
         self.assertIn('ui_print_label(&topConsole, 18, 177, 360,', hud)
-        self.assertIn('ui_print_label(&topConsole, 32, 60, 354, status', hud)
+        self.assertIn('ui_print_label(&topConsole, 32, 56, 354, status', hud)
 
     def test_physical_input_buttons_are_centered_in_their_panel(self):
         hud = function_body("draw_status_hud")
-        self.assertIn("ui_draw_button(&topConsole, 20 + column * 28, 108 + row * 24,", hud)
+        self.assertIn("case 0u: buttonX = 24; buttonWidth = 24;", hud)
+        self.assertIn("case 2u: buttonX = 80; buttonWidth = 24;", hud)
+        self.assertIn("case 3u: buttonX = 104; buttonWidth = 24;", hud)
+        self.assertIn("case 4u: buttonX = 136; buttonWidth = 24;", hud)
+        self.assertIn("case 7u: buttonX = 51; buttonWidth = 25;", hud)
+        self.assertIn("case 9u: buttonX = 107; buttonWidth = 25;", hud)
+        self.assertIn("case 11u: buttonX = 163; buttonWidth = 25;", hud)
 
     def test_shared_button_geometry_and_hitboxes_match(self):
         pair = function_body("draw_touch_button_pair")
@@ -178,8 +211,8 @@ class HudUiTests(unittest.TestCase):
                 check=True,
             )
             generated = output.read_text(encoding="utf-8")
-            self.assertIn("#define WAWICTRL_LOGO_WIDTH 48u", generated)
-            self.assertIn("#define WAWICTRL_LOGO_HEIGHT 48u", generated)
+            self.assertIn("#define WAWICTRL_LOGO_WIDTH 72u", generated)
+            self.assertIn("#define WAWICTRL_LOGO_HEIGHT 72u", generated)
             self.assertIn("wawictrlLogoOpaqueMask", generated)
             self.assertIn("resize_rgba_area", converter.read_text(encoding="utf-8"))
 
