@@ -1529,7 +1529,6 @@ static void cleanup(void) {
             audio_play(SOUND_CLOSE);
             u64 waitMs = ((u64)wawiAudioClips[SOUND_CLOSE].sampleCount * 1000u) /
                          wawiAudioClips[SOUND_CLOSE].sampleRate;
-            if (waitMs > 450u) waitMs = 450u;
             svcSleepThread((s64)(waitMs + 40u) * 1000000LL);
         }
         audio_shutdown();
