@@ -4856,6 +4856,8 @@ int main(int argc, char **argv) {
     bool ipComboWasActive = false;
     bool screenComboWasActive = false;
     bool touchWasActive = false;
+    bool previousReceiverConnectedForSound = false;
+    uint32_t previousGamepadSoundButtons = 0;
     bool hasLastAttemptedState = false;
     bool hasLastSentState = false;
     bool lastSendFailed = false;
@@ -4928,15 +4930,18 @@ int main(int argc, char **argv) {
 
             /* Los sonidos de menu se emiten solo cuando el toque activa una opcion real. */
             if (touch_on_screen_power(&pressedTouch)) {
+                audio_play(SOUND_CLICK);
                 toggle_screen_power(statusMessage);
                 forceUiRefresh = true;
             } else if (tutorialMode) {
                 if (touch_in_rows(touchY, TOUCH_ROW_TUTORIAL, 4)) {
                     if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_TUTORIAL, false)) {
+                        audio_play(SOUND_BACK);
                         /* Boton izquierdo: cerrar el tutorial. */
                         tutorialMode = false;
                         (void)save_tutorial_seen();
                     } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_TUTORIAL, true)) {
+                        audio_play(SOUND_CLICK);
                         /* Boton derecho: avanzar o finalizar. */
                         if (tutorialPage < 3) {
                             tutorialPage++;
@@ -4950,14 +4955,17 @@ int main(int argc, char **argv) {
             } else if (controllerMode) {
                 /* La flecha superior derecha sale del modo mando hacia las secciones. */
                 if (touch_on_game_config(&pressedTouch)) {
+                    audio_play(SOUND_CLICK);
                     enter_settings_mode(statusMessage);
                     modeChanged = true;
                     forceUiRefresh = true;
                 }
             } else if (layoutEditorMode) {
+                audio_play(SOUND_CLICK);
                 handle_layout_editor_touch(&pressedTouch, &modeChanged, &forceUiRefresh);
             } else if (inputSourcesMenuMode) {
                 if (editor_back_touched(&pressedTouch)) {
+                    audio_play(SOUND_BACK);
                     inputSourcesMenuMode = false;
                     new3dsOverrideConfirmPending = false;
                     unavailableNew3dsTapCount = 0;
@@ -4968,6 +4976,7 @@ int main(int argc, char **argv) {
                     modeChanged = true;
                 } else if (new3dsOverrideConfirmPending) {
                     if (touchY >= 146 && touchY < 198) {
+                        audio_play(SOUND_CLICK);
                         if (touchX < 160) {
                             new3dsOverrideConfirmPending = false;
                             statusMessage[0] = '\0';
@@ -4982,10 +4991,13 @@ int main(int argc, char **argv) {
                         }
                     }
                 } else if (touchY >= 58 && touchY < 88) {
+                    audio_play(SOUND_CLICK);
                     set_physical_controls_enabled(!physicalControlsEnabled);
                 } else if (touchY >= 104 && touchY < 134) {
+                    audio_play(SOUND_CLICK);
                     set_touchscreen_controls_enabled(!touchscreenControlsEnabled);
                 } else if (touchY >= 150 && touchY < 180) {
+                    audio_play(SOUND_CLICK);
                     if (new3ds_input_sources_available()) {
                         set_new3ds_controls_enabled(!new3dsControlsEnabled);
                     } else {
@@ -5000,10 +5012,12 @@ int main(int argc, char **argv) {
                         }
                     }
                 } else if (touchY >= 196 && touchY < 226) {
+                    audio_play(SOUND_CLICK);
                     set_motion_sensors_enabled(!motionSensorsEnabled, statusMessage);
                 }
                 forceUiRefresh = true;
             } else if (touch_on_game_config(&pressedTouch)) {
+                audio_play(SOUND_BACK);
                 /* La misma flecha permite volver al mando desde Red, Atajos o Ajustes. */
                 receiverDiscoveryMenuMode = false;
                 enter_gamepad_mode(statusMessage);
@@ -5011,6 +5025,7 @@ int main(int argc, char **argv) {
                 forceUiRefresh = true;
             } else if (comboCaptureMode != CAPTURE_NONE) {
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_CAPTURE, false)) {
+                    audio_play(SOUND_CLICK);
                     bool saved = finish_combo_capture(held, statusMessage);
                     if (saved) {
                         ipComboWasActive = (held & configuredIpCombo) == configuredIpCombo;
@@ -5018,6 +5033,7 @@ int main(int argc, char **argv) {
                     }
                     forceUiRefresh = true;
                 } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_CAPTURE, true)) {
+                    audio_play(SOUND_BACK);
                     comboCaptureMode = CAPTURE_NONE;
                     statusMessage[0] = '\0';
                     ipComboWasActive = (held & configuredIpCombo) == configuredIpCombo;
@@ -5027,6 +5043,7 @@ int main(int argc, char **argv) {
             } else if (touchY < 32) {
                 int requestedTab = config_tab_from_touch(&pressedTouch);
                 if (requestedTab >= 0 && requestedTab != configTab) {
+                    audio_play(SOUND_CLICK);
                     configTab = requestedTab;
                     receiverDiscoveryMenuMode = false;
                     forceUiRefresh = true;
@@ -5035,6 +5052,7 @@ int main(int argc, char **argv) {
                 for (unsigned int i = 0; i < discoveredReceiverCount; ++i) {
                     const unsigned int row = 8u + i * 4u;
                     if (touch_on_full_width_row(&pressedTouch, (int)row, 4)) {
+                        audio_play(SOUND_CLICK);
                         (void)select_discovered_receiver(i, targetIp, &targetAddress, &targetPort,
                                                           &destination, statusMessage);
                         receiverDiscoveryMenuMode = false;
@@ -5045,10 +5063,12 @@ int main(int argc, char **argv) {
                 }
             } else if (configTab == 0 && touch_on_full_width_row(&pressedTouch, 24, 4)) {
                             ackPending = false;
+                audio_play(SOUND_SEARCH_RECEIVERS);
                 (void)discover_receivers(targetIp, &targetAddress, &targetPort,
                                          &destination, statusMessage);
                 forceUiRefresh = true;
             } else if (configTab == 0 && touch_in_rows(touchY, TOUCH_ROW_IP_PORT, 4)) {
+                audio_play(SOUND_CLICK);
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_IP_PORT, false)) {
                     change_target_ip(targetIp, &targetAddress, &destination, statusMessage);
                 } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_IP_PORT, true)) {
@@ -5056,6 +5076,7 @@ int main(int argc, char **argv) {
                 }
                 forceUiRefresh = true;
             } else if (configTab == 0 && touch_in_rows(touchY, 12, 4)) {
+                audio_play(SOUND_CLICK);
                 if (touch_on_pair_button(&pressedTouch, 12, false)) {
                     if (recentEndpointCount > 0)
                         select_recent_endpoint(0, targetIp, &targetAddress, &targetPort, &destination, statusMessage);
@@ -5065,6 +5086,7 @@ int main(int argc, char **argv) {
                 }
                 forceUiRefresh = true;
             } else if (configTab == 0 && touch_in_rows(touchY, 16, 4)) {
+                audio_play(SOUND_CLICK);
                 if (touch_on_pair_button(&pressedTouch, 16, false)) {
                     if (recentEndpointCount > 2)
                         select_recent_endpoint(2, targetIp, &targetAddress, &targetPort, &destination, statusMessage);
@@ -5074,10 +5096,12 @@ int main(int argc, char **argv) {
                 }
                 forceUiRefresh = true;
             } else if (configTab == 0 && touch_on_full_width_row(&pressedTouch, 20, 4)) {
+                audio_play(SOUND_CLICK);
                 if (recentEndpointCount > 4)
                     select_recent_endpoint(4, targetIp, &targetAddress, &targetPort, &destination, statusMessage);
                 forceUiRefresh = true;
             } else if (configTab == 1 && touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
+                audio_play(SOUND_CLICK);
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {
                     begin_combo_capture(CAPTURE_IP_COMBO, statusMessage);
                     ipComboWasActive = false;
@@ -5091,6 +5115,7 @@ int main(int argc, char **argv) {
                 }
             } else if (configTab == 2 && resetConfirmPending &&
                        touch_in_rows(touchY, TOUCH_ROW_CONFIRM, 4)) {
+                audio_play(SOUND_CLICK);
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_CONFIRM, false)) {
                     reset_configuration(targetIp, &targetPort, &destination, statusMessage);
                     resetConfirmPending = false;
@@ -5105,6 +5130,7 @@ int main(int argc, char **argv) {
                 forceUiRefresh = true;
             } else if (configTab == 2 && !resetConfirmPending &&
                        touch_in_rows(touchY, TOUCH_ROW_SHORTCUTS, 4)) {
+                audio_play(SOUND_CLICK);
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_SHORTCUTS, false)) {
                     toggle_language(statusMessage);
                     forceUiRefresh = true;
@@ -5121,6 +5147,7 @@ int main(int argc, char **argv) {
                 }
             } else if (configTab == 2 && !resetConfirmPending &&
                        touch_in_rows(touchY, TOUCH_ROW_BRIGHTNESS, 4)) {
+                audio_play(SOUND_CLICK);
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_BRIGHTNESS, false)) {
                     (void)set_display_brightness(brightnessLevel - 1, statusMessage);
                 } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_BRIGHTNESS, true)) {
@@ -5129,6 +5156,7 @@ int main(int argc, char **argv) {
                 forceUiRefresh = true;
             } else if (configTab == 2 && !resetConfirmPending &&
                        touch_in_rows(touchY, TOUCH_ROW_THEME, 4)) {
+                audio_play(SOUND_CLICK);
                 if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_THEME, false)) {
                     cycle_ui_theme(statusMessage);
                 } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_THEME, true)) {
@@ -5138,15 +5166,27 @@ int main(int argc, char **argv) {
                 forceUiRefresh = true;
             } else if (configTab == 2 && !resetConfirmPending &&
                        touch_on_full_width_row(&pressedTouch, TOUCH_ROW_INTERFACE, 4)) {
+                audio_play(SOUND_CLICK);
                 toggle_hud_style(statusMessage);
                 forceUiRefresh = true;
             } else if (configTab == 2 && !resetConfirmPending &&
-                       touch_in_rows(touchY, TOUCH_ROW_TUTORIAL, 4)) {
-                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_TUTORIAL, false)) {
+                       touchY >= 202 && touchY < 230) {
+                if (touch_on_settings_logo(&pressedTouch)) {
+                    audio_play_random_egg();
+                    settingsLogoTapCount++;
+                    if (settingsLogoTapCount >= 26u) {
+                        settingsLogoTapCount = 0;
+                        snprintf(statusMessage, sizeof(statusMessage), "%s", "gracias wiwi<3");
+                    }
+                } else if (touch_on_settings_sound(&pressedTouch)) {
+                    toggle_sound_enabled(statusMessage);
+                } else if (touch_on_settings_tutorial(&pressedTouch)) {
+                    audio_play(SOUND_CLICK);
                     tutorialMode = true;
                     tutorialPage = 0;
                     statusMessage[0] = '\0';
-                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_TUTORIAL, true)) {
+                } else if (touch_on_settings_inputs(&pressedTouch)) {
+                    audio_play(SOUND_CLICK);
                     inputSourcesReturnToGamepad = false;
                     inputSourcesMenuMode = true;
                     modeChanged = true;
@@ -5243,7 +5283,9 @@ int main(int argc, char **argv) {
             actionRightX, actionRightY, frameNowMs, &stickActionOutput
         );
         buttons |= stickActionOutput.buttonMask;
-
+        if ((buttons & ~previousGamepadSoundButtons) != 0u)
+            audio_play(SOUND_GAMEPAD_BUTTON);
+        previousGamepadSoundButtons = buttons;
 
         ControllerFrameState currentState = {
             .flags = (uint8_t)((touchControlsActive ? 1u : 0u) |
@@ -5467,6 +5509,11 @@ int main(int argc, char **argv) {
         }
         if (receiverConnected && osGetTime() - lastReceiverAckMs > RECEIVER_TIMEOUT_MS) {
             receiverConnected = false;
+        }
+        if (receiverConnected != previousReceiverConnectedForSound) {
+            if (receiverConnected) audio_play(SOUND_CONNECTION_SUCCESS);
+            else audio_play(SOUND_DISCONNECT);
+            previousReceiverConnectedForSound = receiverConnected;
         }
         const char *connectionStatus;
         if (lastError) {
