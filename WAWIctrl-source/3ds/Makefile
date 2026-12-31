@@ -76,7 +76,6 @@ export OFILES_SOURCES := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
 export OFILES_BIN :=
 export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
 
-$(OFILES): $(LOGO_HEADER)
 export INCLUDE := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
                   $(foreach dir,$(LIBDIRS),-I$(dir)/include) \
                   -I$(CURDIR)/$(BUILD)
@@ -108,7 +107,7 @@ $(OUTPUT).smdh: $(APP_ICON)
 	@$(BANNERTOOL) makesmdh -s "$(APP_TITLE)" -l "$(APP_DESCRIPTION)" -p "$(APP_AUTHOR)" -i "$(APP_ICON)" -f visible -o "$@"
 
 $(OUTPUT).3dsx: $(OUTPUT).elf $(_3DSXDEPS)
-$(OFILES_SOURCES):
+$(OFILES_SOURCES): $(LOGO_HEADER)
 $(OUTPUT).elf: $(OFILES)
 
 -include $(DEPSDIR)/*.d
