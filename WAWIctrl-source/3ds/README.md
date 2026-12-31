@@ -7,7 +7,7 @@ Nintendo 3DS homebrew for WAWIctrl version 2.0 (development build). The CIA meta
 - Sends current `3DCP` v5 packets immediately when controller state changes (up to about 60 packets per second during analog movement) and a 250 ms keepalive while unchanged.
 - Receives `3DCA` v1 acknowledgements and displays receiver connectivity. Android and Desktop receivers accept `3DCP` v1, v2, v4 and v5.
 - Sends A/B/X/Y, L/R, Start/Select, D-pad, Circle Pad, right stick, analog/digital L2/R2, L3/R3, virtual HOME/Guide, macro buttons and touchscreen mouse events. New 3DS also sends C-stick and physical ZL/ZR state.
-- Saves receiver IP, UDP port, language, brightness preference and shortcut combinations on the SD card.
+- Saves receiver IP, UDP port, language, brightness preference, sound preference and shortcut combinations on the SD card.
 - Discovers compatible Android/Desktop receivers over local IPv4 from Network settings; manual IP and port entry remain available.
 - Shows the battery percentage in the upper-screen status header and lets the user adjust both LCD brightness levels together (1–5) from Settings.
 - Migrates old settings from `sdmc:/3ds/3DSController` to `sdmc:/3ds/WAWIctrl`.
@@ -38,7 +38,9 @@ The 3DS touchscreen has one touch point, so it can press one virtual control at 
 
 The 2.0 HUD is the default 3DS interface. Settings can switch back to the classic interface; both choices are saved on the SD card. The five existing color themes and controller features are shared by both interfaces.
 
-UI sounds are not implemented in this branch yet. Final WAV assets will be integrated into the 3DS build after they are added to the repository. This version does not load UI sounds from the SD card, create a sounds directory, or install sound files with a helper script.
+Menu and controller sounds are embedded directly in the 3DSX/CIA from `assets/*.wav`; they do not need to be copied to the SD card. Settings includes a persistent sound on/off control. The WAWIctrl logo at the lower-left of Settings plays one of three random easter-egg sounds; 26 logo taps display `gracias wiwi<3` in the existing settings status area.
+
+The build converts `assets/wawictrl-hud-logo.png` to a compact RGB565 header using Python 3 standard-library code. It does not require Pillow or an SD-card sound installer.
 
 ## Requirements
 
@@ -84,7 +86,7 @@ See [`../docs/PROTOCOL.md`](../docs/PROTOCOL.md) for the current v5 packet layou
 
 ## Banner and audio assets
 
-`assets/banner.png` and `assets/banner.wav` contain the custom banner artwork and audio included with this release.
+`assets/banner.png` and `assets/banner.wav` are the 3DS banner artwork/audio. The menu and controller effects (`back.wav`, `click.wav`, `close.wav`, `connection_success.wav`, `disconnect.wav`, `gamepad_button.wav`, `search_receivers.wav`) and the three `egg*.wav` clips are embedded into the executable at build time.
 
 ## First connection
 
