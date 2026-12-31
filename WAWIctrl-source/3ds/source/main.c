@@ -2493,6 +2493,19 @@ static void ui_print_label(PrintConsole *console, int x, int y, int width,
            (int)length, label);
 }
 
+static void ui_print_centered_label(PrintConsole *console, int y, const char *label,
+                                    UiColor foreground, UiColor background) {
+    if (!console || !label) return;
+    const int screenWidth = console == &topConsole ? 400 : 320;
+    const int maxWidth = screenWidth - 16;
+    char visible[UI_CACHE_WIDTH];
+    const int maxCells = maxWidth / 8;
+    snprintf(visible, sizeof(visible), "%.*s", maxCells, label);
+    const int textWidth = (int)strlen(visible) * 8;
+    const int x = ((screenWidth - textWidth) / 2 + 4) / 8 * 8;
+    ui_print_label(console, x, y, textWidth, visible, foreground, background);
+}
+
 static void ui_draw_button(PrintConsole *console, int x, int y, int width, int height,
                            const char *label, UiColor fill, bool selected) {
     ui_draw_panel(console, x, y, width, height, fill,
@@ -3079,6 +3092,13 @@ static void draw_status(const char *targetIp, int targetPort,
     }
 }
 
+static void print_ui_centered_line(const char *label) {
+    if (!label || drawingUiRow > UI_CACHE_ROWS) return;
+    const int y = ((int)drawingUiRow - 1) * UI_CELL_SIZE;
+    ui_print_centered_label(&bottomConsole, y, label, uiLineFg, uiLineBg);
+    drawingUiRow++;
+}
+
 static void draw_touch_button_pair(const char *leftLabel, const char *rightLabel) {
     const int y = ((int)drawingUiRow - 1) * UI_CELL_SIZE + 8;
     ui_draw_button(&bottomConsole, 8, y, 150, 24, leftLabel, UI_PANEL_ALT, false);
@@ -3328,10 +3348,10 @@ static void draw_bottom_controls(const char *statusMessage) {
         draw_screen_power_icon();
         draw_back_arrow_icon();
         ui_set_text_style(UI_ACCENT, UI_PANEL);
-        print_ui_line(40, "%s", UI_TEXT("CONFIGURAR ATAJO", "CONFIGURE SHORTCUT"));
+        print_ui_centered_line(UI_TEXT("CONFIGURAR ATAJO", "CONFIGURE SHORTCUT"));
         ui_set_text_style(UI_MUTED, UI_PANEL);
-        print_ui_wrapped(40, UI_TEXT("Manten pulsados los botones que formaran el atajo.",
-                                      "Hold the buttons that will form the shortcut."));
+        print_ui_centered_line(UI_TEXT("Manten pulsados los botones que formaran el atajo.",
+                                              "Hold the buttons that will form the shortcut."));
         drawingUiRow = 9;
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_pair(UI_TEXT("GUARDAR", "SAVE"),
@@ -3345,10 +3365,10 @@ static void draw_bottom_controls(const char *statusMessage) {
 
     if (configTab == 0) {
         if (receiverDiscoveryMenuMode && discoveredReceiverCount > 1) {
-            print_ui_line(40, "%s", UI_TEXT("RECEPTORES ENCONTRADOS", "FOUND RECEIVERS"));
+            print_ui_centered_line(UI_TEXT("RECEPTORES ENCONTRADOS", "FOUND RECEIVERS"));
             ui_set_text_style(UI_MUTED, UI_PANEL);
-            print_ui_wrapped(40, UI_TEXT("Toca un receptor para conectarte.",
-                                          "Tap a receiver to connect."));
+            print_ui_centered_line(UI_TEXT("Toca un receptor para conectarte.",
+                                                  "Tap a receiver to connect."));
             drawingUiRow = 8;
             ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
             for (unsigned int i = 0; i < discoveredReceiverCount; ++i) {
@@ -3357,10 +3377,10 @@ static void draw_bottom_controls(const char *statusMessage) {
                 draw_touch_button_full(label);
             }
         } else {
-            print_ui_line(40, "%s", UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION"));
+            print_ui_centered_line(UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION"));
             ui_set_text_style(UI_MUTED, UI_PANEL);
-            print_ui_wrapped(40, UI_TEXT("IP/puerto en la misma red local.",
-                                          "IP/port on the same local network."));
+            print_ui_centered_line(UI_TEXT("IP/puerto en la misma red local.",
+                                                  "IP/port on the same local network."));
             drawingUiRow = 8;
             ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
             draw_touch_button_pair(UI_TEXT("CAMBIAR IP", "CHANGE IP"),
@@ -3383,17 +3403,17 @@ static void draw_bottom_controls(const char *statusMessage) {
         }
     } else if (configTab == 1) {
         const char *shortcutsTitle = UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS");
-        print_ui_line(40, "%s", shortcutsTitle);
+        print_ui_centered_line(shortcutsTitle);
         ui_set_text_style(UI_MUTED, UI_PANEL);
-        print_ui_wrapped(40, UI_TEXT("Captura combinaciones de botones.",
-                                      "Hold buttons to assign a shortcut."));
+        print_ui_centered_line(UI_TEXT("Captura combinaciones de botones.",
+                                              "Hold buttons to assign a shortcut."));
         drawingUiRow = 8;
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_pair(UI_TEXT("ATAJO PARA IP", "IP SHORTCUT"),
                                UI_TEXT("ATAJO PANTALLA", "SCREEN SHORTCUT"));
     } else if (resetConfirmPending) {
-        print_ui_line(40, "%s", UI_TEXT("RESTABLECER CONFIGURACION?",
-                                        "RESET CONFIGURATION?"));
+        print_ui_centered_line(UI_TEXT("RESTABLECER CONFIGURACION?",
+                                                "RESET CONFIGURATION?"));
         ui_set_text_style(UI_MUTED, UI_PANEL);
         print_ui_wrapped(40, UI_TEXT(
             "Se restauran idioma, paleta, brillo, puerto, atajos y diseno del mando. La IP se conserva.",
@@ -3410,10 +3430,10 @@ static void draw_bottom_controls(const char *statusMessage) {
         char themeLabel[32];
         snprintf(themeLabel, sizeof(themeLabel), UI_TEXT("COLOR: %s", "COLOR: %s"),
                  current_theme_name());
-        print_ui_line(40, "%s", UI_TEXT("AJUSTES", "SETTINGS"));
+        print_ui_centered_line(UI_TEXT("AJUSTES", "SETTINGS"));
         ui_set_text_style(UI_MUTED, UI_PANEL);
-        print_ui_wrapped(40, UI_TEXT("Idioma, brillo y paleta.",
-                                      "Language, brightness and theme."));
+        print_ui_centered_line(UI_TEXT("Idioma, brillo y paleta.",
+                                              "Language, brightness and theme."));
         if (statusMessage && statusMessage[0]) {
             ui_set_text_style(UI_WARNING, UI_PANEL);
             print_ui_wrapped(40, statusMessage);
@@ -3502,9 +3522,9 @@ static void draw_stick_actions_menu(void) {
 
     const char *title = UI_TEXT("ACCIONES DE JOYSTICK", "STICK ACTIONS");
     if (stickActionButtonMenuMode) {
-        ui_print_label(&bottomConsole, 40, 4, 240,
-                       UI_TEXT("ELIGE EL BOTON", "CHOOSE A BUTTON"),
-                       UI_ACCENT, UI_BACKGROUND);
+        ui_print_centered_label(&bottomConsole, 4,
+                                UI_TEXT("ELIGE EL BOTON", "CHOOSE A BUTTON"),
+                                UI_ACCENT, UI_BACKGROUND);
         for (unsigned int target = 0; target <= STICK_ACTION_NONE; ++target) {
             unsigned int row = target / 3u;
             unsigned int column = target % 3u;
@@ -3524,9 +3544,9 @@ static void draw_stick_actions_menu(void) {
     ui_print_label(&bottomConsole, (320 - (int)strlen(title) * 8) / 2, 32,
                    (int)strlen(title) * 8, title, UI_ACCENT, UI_BACKGROUND);
     if (!stickActionStickSelected) {
-        ui_print_label(&bottomConsole, 8, 46, 304,
-                       UI_TEXT("Elige un joystick.", "Choose a joystick."),
-                       UI_MUTED, UI_BACKGROUND);
+        ui_print_centered_label(&bottomConsole, 46,
+                             UI_TEXT("Elige un joystick.", "Choose a joystick."),
+                             UI_MUTED, UI_BACKGROUND);
         ui_draw_button(&bottomConsole, 8, 78, 148, 44, "",
                        selectedStickAction == 0 ? UI_ACCENT : UI_PANEL_ALT,
                        selectedStickAction == 0);
@@ -3557,11 +3577,11 @@ static void draw_stick_actions_menu(void) {
     }
 
     const StickActionConfig *action = &stickActions[selectedStickAction];
-    ui_print_label(&bottomConsole, 8, 44, 304,
-                   selectedStickAction == 0
-                       ? UI_TEXT("JOYSTICK IZQUIERDO", "LEFT STICK")
-                       : UI_TEXT("JOYSTICK DERECHO", "RIGHT STICK"),
-                   UI_TEXT_COLOR, UI_BACKGROUND);
+    ui_print_centered_label(&bottomConsole, 44,
+                            selectedStickAction == 0
+                                ? UI_TEXT("JOYSTICK IZQUIERDO", "LEFT STICK")
+                                : UI_TEXT("JOYSTICK DERECHO", "RIGHT STICK"),
+                            UI_TEXT_COLOR, UI_BACKGROUND);
     char buttonLabel[48];
     const char *targetLabel = action->target == STICK_ACTION_NONE
         ? UI_TEXT("NINGUNO", "NONE")
@@ -3575,8 +3595,8 @@ static void draw_stick_actions_menu(void) {
     snprintf(thresholdLabel, sizeof(thresholdLabel),
              UI_TEXT("RANGO DE ACTIVACION: %u%%", "ACTIVATION RANGE: %u%%"),
              (unsigned int)action->thresholdPercent);
-    ui_print_label(&bottomConsole, 8, 100, 304, thresholdLabel,
-                   UI_TEXT_COLOR, UI_BACKGROUND);
+    ui_print_centered_label(&bottomConsole, 100, thresholdLabel,
+                            UI_TEXT_COLOR, UI_BACKGROUND);
     ui_draw_button(&bottomConsole, 8, 118, 148, 28,
                    UI_TEXT("RANGO -", "RANGE -"), UI_PANEL_ALT, false);
     ui_draw_button(&bottomConsole, 164, 118, 148, 28,
@@ -4154,9 +4174,9 @@ static void draw_physical_remap_menu(void) {
     draw_back_arrow_icon();
 
     if (!remapChoosingTarget) {
-        ui_print_label(&bottomConsole, 56, 4, 208,
-                       UI_TEXT("REMAPEO FISICO", "PHYSICAL REMAPPING"),
-                       UI_ACCENT, UI_BACKGROUND);
+        ui_print_centered_label(&bottomConsole, 4,
+                                UI_TEXT("REMAPEO FISICO", "PHYSICAL REMAPPING"),
+                                UI_ACCENT, UI_BACKGROUND);
         const unsigned int visibleCount =
             (new3ds_input_sources_available() && new3dsControlsEnabled)
                 ? PHYSICAL_REMAP_COUNT : 12u;
@@ -4180,7 +4200,7 @@ static void draw_physical_remap_menu(void) {
     snprintf(heading, sizeof(heading), "%s -> %s",
              physical_button_label(remapSelectedPhysical),
              remapTargetNames[physicalRemap[remapSelectedPhysical]]);
-    ui_print_label(&bottomConsole, 40, 4, 240, heading, UI_ACCENT, UI_BACKGROUND);
+    ui_print_centered_label(&bottomConsole, 4, heading, UI_ACCENT, UI_BACKGROUND);
 
     for (unsigned int target = 0; target < REMAP_TARGET_COUNT; ++target) {
         unsigned int row = target / 3u;
@@ -4261,9 +4281,9 @@ static void draw_layout_template_menu(void) {
     drawingBottomUi = true;
     draw_screen_power_icon();
     draw_back_arrow_icon();
-    ui_print_label(&bottomConsole, 72, 4, 176,
-                   UI_TEXT("PLANTILLAS DE MANDO", "GAMEPAD TEMPLATES"),
-                   UI_ACCENT, UI_BACKGROUND);
+    ui_print_centered_label(&bottomConsole, 4,
+                            UI_TEXT("PLANTILLAS DE MANDO", "GAMEPAD TEMPLATES"),
+                            UI_ACCENT, UI_BACKGROUND);
 
     for (unsigned int slot = 0; slot < TOUCH_LAYOUT_TEMPLATE_COUNT; ++slot) {
         unsigned int column = slot % 2u;
@@ -4384,9 +4404,9 @@ static void draw_layout_hidden_list(void) {
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
     draw_screen_power_icon();
-    ui_print_label(&bottomConsole, 40, 4, 240,
-                   UI_TEXT("CONTROLES ELIMINADOS", "REMOVED CONTROLS"),
-                   UI_ACCENT, UI_BACKGROUND);
+    ui_print_centered_label(&bottomConsole, 4,
+                            UI_TEXT("CONTROLES ELIMINADOS", "REMOVED CONTROLS"),
+                            UI_ACCENT, UI_BACKGROUND);
     draw_back_arrow_icon();
 
     unsigned int hiddenCount = 0;
@@ -4406,10 +4426,10 @@ static void draw_layout_hidden_list(void) {
     }
 
     if (hiddenCount == 0) {
-        ui_print_label(&bottomConsole, 12, 48, 296,
-                       UI_TEXT("No hay botones eliminados.",
-                               "No removed buttons."),
-                       UI_MUTED, UI_BACKGROUND);
+        ui_print_centered_label(&bottomConsole, 48,
+                                UI_TEXT("No hay botones eliminados.",
+                                        "No removed buttons."),
+                                UI_MUTED, UI_BACKGROUND);
     }
     if (layoutEditorStatus[0]) {
         ui_print_label(&bottomConsole, 8, 228, 280,

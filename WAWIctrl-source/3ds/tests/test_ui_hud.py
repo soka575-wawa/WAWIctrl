@@ -138,6 +138,8 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("ui_draw_panel(&topConsole, 8, 176, 384, 56, UI_PANEL, UI_BORDER);", MAIN)
         self.assertIn("ui_draw_button(&bottomConsole, 36, 8, 80, 24", MAIN)
         self.assertIn("ui_draw_button(&bottomConsole, 8, y, 150, 24", MAIN)
+        self.assertIn("ui_print_centered_label(&bottomConsole, y, label", MAIN)
+        self.assertIn("print_ui_centered_line(UI_TEXT(\"AJUSTES\", \"SETTINGS\"))", MAIN)
 
 
     def test_supplied_logo_png_generates_rgb565_header(self):
