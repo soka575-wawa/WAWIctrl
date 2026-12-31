@@ -123,6 +123,7 @@ class HudUiTests(unittest.TestCase):
         self.assertIn('"CREADOS CON:"', credits)
         self.assertIn('"Ibis Paint, FL Studio y"', credits)
         self.assertIn('"KROG DSN 12 for 3DS"', credits)
+        self.assertIn("ui_print_label(&bottomConsole, 92, 232, 216,", credits)
         self.assertIn("android_foreground.png", (ROOT / "Makefile").read_text(encoding="utf-8"))
         self.assertIn("touch_on_credits_logo(&pressedTouch)", MAIN)
         self.assertIn("creditsLogoTapCount >= 26u", MAIN)

@@ -3116,7 +3116,7 @@ static void draw_credits_screen(void) {
     ui_print_label(&bottomConsole, 72, 216, 240,
                    "KROG DSN 12 for 3DS", UI_TEXT_COLOR, UI_PANEL);
     if (creditsEggRevealed) {
-        ui_print_label(&bottomConsole, 92, 204, 216,
+        ui_print_label(&bottomConsole, 92, 232, 216,
                        "gracias wiwi<3", UI_ACCENT, UI_PANEL);
     }
 }
