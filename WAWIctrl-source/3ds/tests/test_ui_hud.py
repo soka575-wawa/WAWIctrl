@@ -93,18 +93,46 @@ class HudUiTests(unittest.TestCase):
         self.assertFalse((ROOT / "assets" / "sounds").exists())
         self.assertFalse((ROOT / "tools" / "install_sounds_to_sd.sh").exists())
 
-    def test_settings_footer_has_separate_logo_and_sound_hitboxes(self):
+    def test_settings_footer_has_native_size_logo_and_separate_controls(self):
+        footer = function_body("draw_settings_footer")
+        self.assertIn("ui_draw_wawictrl_logo(&bottomConsole, 8, 188, 48, 48);", footer)
+        self.assertIn("ui_draw_button(&bottomConsole, 64, y, 80, 24", footer)
         for token in ("touch_on_settings_logo(&pressedTouch)",
                       "touch_on_settings_sound(&pressedTouch)",
                       "touch_on_settings_tutorial(&pressedTouch)",
                       "touch_on_settings_inputs(&pressedTouch)"):
             self.assertIn(token, MAIN)
 
+    def test_back_and_power_sounds_are_directional(self):
+        loop = MAIN[MAIN.index("while (aptMainLoop()) {"):]
+        self.assertIn("if (!controllerMode && !tutorialMode &&", loop)
+        self.assertIn("audio_play(poweringOn ? SOUND_CLICK : SOUND_BACK);", loop)
+        self.assertIn("if (both_screens_off() && touchPressed) {\n            audio_play(SOUND_CLICK);", loop)
+
+    def test_no_permanent_wawictrl_udp_footer(self):
+        hud = function_body("draw_status_hud")
+        self.assertIn("diagnostic[0] = '\\0';", hud)
+        self.assertNotIn('WAWIctrl  |  UDP 4950', hud)
+        self.assertIn("ui_draw_panel(&topConsole, 8, 170, 384, 66", hud)
+
+    def test_shared_button_geometry_and_hitboxes_match(self):
+        pair = function_body("draw_touch_button_pair")
+        full = function_body("draw_touch_button_full")
+        rows = function_body("touch_in_rows")
+        self.assertIn("150, 24", pair)
+        self.assertIn("304, 24", full)
+        self.assertIn("top + 24u", rows)
+        self.assertIn("+ 8u", rows)
+
     def test_button_text_is_rounded_to_nearest_console_cell(self):
         self.assertIn("int column = (x + 4) / 8;", MAIN)
         self.assertIn("int row = (y + 4) / 8;", MAIN)
         self.assertIn("int col = (x + 4) / 8 + 1;", MAIN)
         self.assertIn("int row = (y + 4) / 8 + 1;", MAIN)
+        self.assertIn("ui_draw_panel(&topConsole, 8, 176, 384, 56, UI_PANEL, UI_BORDER);", MAIN)
+        self.assertIn("ui_draw_button(&bottomConsole, 36, 8, 80, 24", MAIN)
+        self.assertIn("ui_draw_button(&bottomConsole, 8, y, 150, 24", MAIN)
+
 
     def test_supplied_logo_png_generates_rgb565_header(self):
         source = ROOT / "assets" / "wawictrl-hud-logo.png"

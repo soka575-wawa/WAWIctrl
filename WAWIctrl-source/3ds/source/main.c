@@ -2528,10 +2528,11 @@ static void ui_draw_wawictrl_logo(PrintConsole *console,int x,int y,int width,in
 
 static void ui_draw_top_base(void) {
     ui_fill_rect(&topConsole, 0, 0, 400, 240, UI_BACKGROUND);
-    ui_draw_panel(&topConsole, 8, 2, 384, 14, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_panel(&topConsole, 8, 16, 384, 40, UI_PANEL, UI_BORDER);
-    ui_draw_panel(&topConsole, 8, 56, 384, 40, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_panel(&topConsole, 8, 104, 384, 64, UI_PANEL, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 0, 384, 16, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 16, 384, 32, UI_PANEL, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 48, 384, 48, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 96, 384, 80, UI_PANEL, UI_BORDER);
+    ui_draw_panel(&topConsole, 8, 176, 384, 56, UI_PANEL, UI_BORDER);
 }
 
 static void ui_draw_bottom_base(void) {
@@ -2697,7 +2698,7 @@ static void draw_status_hud(const char *targetIp, int targetPort,
                        UI_TEXT("MOVIMIENTO / IMU", "MOTION / IMU"),
                        UI_ACCENT, UI_PANEL);
 
-        ui_draw_panel(&topConsole, 8, 170, 384, 62, UI_PANEL, UI_BORDER);
+        ui_draw_panel(&topConsole, 8, 170, 384, 66, UI_PANEL, UI_BORDER);
         ui_print_label(&topConsole, 18, 177, 140,
                        UI_TEXT("DIAGNOSTICO", "DIAGNOSTICS"),
                        UI_ACCENT, UI_PANEL);
@@ -2769,8 +2770,8 @@ static void draw_status_hud(const char *targetIp, int targetPort,
         if (!buttonCacheValid || wasPressed != isPressed) {
             const int row = (int)(i / 6u);
             const int column = (int)(i % 6u);
-            ui_draw_button(&topConsole, 17 + column * 28, 110 + row * 18,
-                           25, 15, inputNames[i],
+            ui_draw_button(&topConsole, 16 + column * 28, 108 + row * 24,
+                           26, 16, inputNames[i],
                            isPressed ? UI_ACCENT : UI_PANEL_ALT, isPressed);
         }
     }
@@ -2841,12 +2842,14 @@ static void draw_status_hud(const char *targetIp, int targetPort,
     } else if (statusMessage && statusMessage[0]) {
         snprintf(diagnostic, sizeof(diagnostic), "%s", statusMessage);
     } else {
-        snprintf(diagnostic, sizeof(diagnostic), "WAWIctrl  |  UDP 4950");
+        diagnostic[0] = '\0';
     }
     if (!diagnosticCacheValid || strcmp(cachedFooter, diagnostic) != 0) {
-        ui_fill_rect(&topConsole, 17, 220, 374, 10, UI_PANEL);
-        ui_print_label(&topConsole, 18, 221, 366, diagnostic,
-                       touchActive ? UI_TEXT_COLOR : UI_WARNING, UI_PANEL);
+        ui_fill_rect(&topConsole, 17, 210, 374, 12, UI_PANEL);
+        if (diagnostic[0]) {
+            ui_print_label(&topConsole, 18, 212, 366, diagnostic,
+                           touchActive ? UI_TEXT_COLOR : UI_WARNING, UI_PANEL);
+        }
         snprintf(cachedFooter, sizeof(cachedFooter), "%s", diagnostic);
     }
     diagnosticCacheValid = true;
@@ -3077,27 +3080,28 @@ static void draw_status(const char *targetIp, int targetPort,
 }
 
 static void draw_touch_button_pair(const char *leftLabel, const char *rightLabel) {
-    int y = ((int)drawingUiRow - 1) * UI_CELL_SIZE + 2;
-    ui_draw_button(&bottomConsole, 8, y, 148, 28, leftLabel, UI_PANEL_ALT, false);
-    ui_draw_button(&bottomConsole, 164, y, 148, 28, rightLabel, UI_PANEL_ALT, false);
+    const int y = ((int)drawingUiRow - 1) * UI_CELL_SIZE + 8;
+    ui_draw_button(&bottomConsole, 8, y, 150, 24, leftLabel, UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 162, y, 150, 24, rightLabel, UI_PANEL_ALT, false);
     drawingUiRow += 4;
 }
 
 static void draw_touch_button_full(const char *label) {
-    int y = ((int)drawingUiRow - 1) * UI_CELL_SIZE + 2;
-    ui_draw_button(&bottomConsole, 8, y, 304, 28, label, UI_PANEL_ALT, false);
+    const int y = ((int)drawingUiRow - 1) * UI_CELL_SIZE + 8;
+    ui_draw_button(&bottomConsole, 8, y, 304, 24, label, UI_PANEL_ALT, false);
     drawingUiRow += 4;
 }
 
 static bool touch_in_column(uint16_t touchX, bool rightButton) {
-    unsigned int left = rightButton ? 164u : 8u;
-    unsigned int right = rightButton ? 312u : 156u;
+    const unsigned int left = rightButton ? 162u : 8u;
+    const unsigned int right = rightButton ? 312u : 158u;
     return touchX >= left && touchX < right;
 }
 
 static bool touch_in_rows(uint16_t touchY, unsigned int firstRow, unsigned int rowCount) {
-    unsigned int top = (firstRow - 1) * UI_CELL_SIZE;
-    unsigned int bottom = (firstRow + rowCount - 1) * UI_CELL_SIZE;
+    const unsigned int top = (firstRow - 1u) * UI_CELL_SIZE + 8u;
+    const unsigned int bottom = top + 24u;
+    (void)rowCount;
     return touchY >= top && touchY < bottom;
 }
 
@@ -3115,11 +3119,13 @@ static bool touch_on_full_width_row(const touchPosition *touch,
 }
 
 static bool touch_on_game_config(const touchPosition *touch) {
-    return touch && touch->px >= 288 && touch->px < 320 && touch->py < 32;
+    return touch && touch->px >= 288 && touch->px < 316 &&
+           touch->py >= 4 && touch->py < 28;
 }
 
 static bool touch_on_screen_power(const touchPosition *touch) {
-    return touch && touch->px < 32 && touch->py < 32;
+    return touch && touch->px >= 4 && touch->px < 32 &&
+           touch->py >= 4 && touch->py < 28;
 }
 
 static void draw_back_arrow_icon(void) {
@@ -3188,13 +3194,13 @@ static void draw_screen_power_icon(void);
 
 static void draw_config_tabs(void) {
     draw_screen_power_icon();
-    ui_draw_button(&bottomConsole, 36, 4, 80, 24,
+    ui_draw_button(&bottomConsole, 36, 8, 80, 24,
                    UI_TEXT("RED", "NETWORK"), configTab == 0 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 0);
-    ui_draw_button(&bottomConsole, 120, 4, 80, 24,
+    ui_draw_button(&bottomConsole, 120, 8, 80, 24,
                    UI_TEXT("ATAJOS", "SHORTCUTS"), configTab == 1 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 1);
-    ui_draw_button(&bottomConsole, 204, 4, 80, 24,
+    ui_draw_button(&bottomConsole, 204, 8, 80, 24,
                    UI_TEXT("AJUSTES", "SETTINGS"), configTab == 2 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 2);
     draw_back_arrow_icon();
@@ -3272,19 +3278,30 @@ static void draw_input_sources_menu(void);
 
 
 static void draw_settings_footer(void) {
- const int y=202;
- ui_draw_panel(&bottomConsole,8,y,28,28,UI_PANEL_ALT,UI_BORDER);
- ui_draw_wawictrl_logo(&bottomConsole,10,y+2,24,24);
- ui_draw_button(&bottomConsole,40,y,88,28,
-  soundEnabled?UI_TEXT("SONIDO: SI","SOUND: ON"):UI_TEXT("SONIDO: NO","SOUND: OFF"),
-  soundEnabled?UI_ACCENT:UI_PANEL_ALT,soundEnabled);
- ui_draw_button(&bottomConsole,132,y,76,28,UI_TEXT("TUTORIAL","TUTORIAL"),UI_PANEL_ALT,false);
- ui_draw_button(&bottomConsole,216,y,96,28,UI_TEXT("FUENTES","INPUTS"),UI_PANEL_ALT,false);
+    const int y = 200;
+    /* Draw the original 48x48 logo 1:1, keeping the image's square proportions. */
+    ui_draw_wawictrl_logo(&bottomConsole, 8, 188, 48, 48);
+    ui_draw_button(&bottomConsole, 64, y, 80, 24,
+                   soundEnabled ? UI_TEXT("SONIDO: SI", "SOUND: ON")
+                                : UI_TEXT("SONIDO: NO", "SOUND: OFF"),
+                   soundEnabled ? UI_ACCENT : UI_PANEL_ALT, soundEnabled);
+    ui_draw_button(&bottomConsole, 148, y, 76, 24,
+                   UI_TEXT("TUTORIAL", "TUTORIAL"), UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 228, y, 84, 24,
+                   UI_TEXT("FUENTES", "INPUTS"), UI_PANEL_ALT, false);
 }
-static bool touch_on_settings_logo(const touchPosition *t){return t&&t->px>=8&&t->px<36&&t->py>=202&&t->py<230;}
-static bool touch_on_settings_sound(const touchPosition *t){return t&&t->px>=40&&t->px<128&&t->py>=202&&t->py<230;}
-static bool touch_on_settings_tutorial(const touchPosition *t){return t&&t->px>=132&&t->px<208&&t->py>=202&&t->py<230;}
-static bool touch_on_settings_inputs(const touchPosition *t){return t&&t->px>=216&&t->px<312&&t->py>=202&&t->py<230;}
+static bool touch_on_settings_logo(const touchPosition *t) {
+    return t && t->px >= 8 && t->px < 56 && t->py >= 188 && t->py < 236;
+}
+static bool touch_on_settings_sound(const touchPosition *t) {
+    return t && t->px >= 64 && t->px < 144 && t->py >= 200 && t->py < 224;
+}
+static bool touch_on_settings_tutorial(const touchPosition *t) {
+    return t && t->px >= 148 && t->px < 224 && t->py >= 200 && t->py < 224;
+}
+static bool touch_on_settings_inputs(const touchPosition *t) {
+    return t && t->px >= 228 && t->px < 312 && t->py >= 200 && t->py < 224;
+}
 
 static void draw_bottom_controls(const char *statusMessage) {
     ui_draw_bottom_base();
@@ -3417,10 +3434,10 @@ static void draw_bottom_controls(const char *statusMessage) {
                                UI_TEXT("RESTABLECER", "RESET"));
         drawingUiRow = TOUCH_ROW_INTERFACE;
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
-        draw_touch_button_full(newHudEnabled
-            ? UI_TEXT("INTERFAZ: NUEVA", "INTERFACE: NEW")
-            : UI_TEXT("INTERFAZ: CLASICA", "CLASSIC INTERFACE"));
-        drawingUiRow = TOUCH_ROW_TUTORIAL;
+        ui_draw_button(&bottomConsole, 64, 176, 248, 24,
+            newHudEnabled ? UI_TEXT("INTERFAZ: NUEVA", "INTERFACE: NEW")
+                          : UI_TEXT("INTERFAZ: CLASICA", "CLASSIC INTERFACE"),
+            UI_PANEL_ALT, false);
         draw_settings_footer();
     }
 
@@ -3450,9 +3467,9 @@ static void draw_input_sources_menu(void) {
         print_ui_wrapped(40, UI_TEXT(
             "Esta fuente de entrada no esta disponible en esta version de 3DS. Aun asi quieres activarlo?",
             "This input source is not available in this 3DS version. Do you still want to enable it?"));
-        ui_draw_button(&bottomConsole, 8, 158, 148, 34,
+        ui_draw_button(&bottomConsole, 8, 160, 150, 24,
                        UI_TEXT("CANCELAR", "CANCEL"), UI_PANEL_ALT, false);
-        ui_draw_button(&bottomConsole, 164, 158, 148, 34,
+        ui_draw_button(&bottomConsole, 162, 160, 150, 24,
                        UI_TEXT("ACTIVAR", "ENABLE"), UI_ACCENT, false);
         return;
     }
@@ -3471,7 +3488,7 @@ static void draw_input_sources_menu(void) {
         if (i == 2 && !available)
             snprintf(row, sizeof(row), "%s", UI_TEXT("NEW 3DS: NO DISPONIBLE", "NEW 3DS: UNAVAILABLE"));
         else snprintf(row, sizeof(row), "%s: %s", labels[i], enabled[i] ? "ON" : "OFF");
-        ui_draw_button(&bottomConsole, 8, 58 + (int)i * 46, 304, 30, row,
+        ui_draw_button(&bottomConsole, 8, 64 + (int)i * 40, 304, 24, row,
                        enabled[i] ? UI_PANEL_ALT : UI_PANEL, false);
     }
 }
@@ -3491,12 +3508,12 @@ static void draw_stick_actions_menu(void) {
         for (unsigned int target = 0; target <= STICK_ACTION_NONE; ++target) {
             unsigned int row = target / 3u;
             unsigned int column = target % 3u;
-            int x = 4 + (int)column * 106;
-            int y = 30 + (int)row * 25;
+            int x = 4 + (int)column * 104;
+            int y = 32 + (int)row * 24;
             const char *label = target == STICK_ACTION_NONE
                 ? UI_TEXT("NINGUNO", "NONE")
                 : stick_action_target_label((uint8_t)target);
-            ui_draw_button(&bottomConsole, x, y, 102, 22, label,
+            ui_draw_button(&bottomConsole, x, y, 104, 24, label,
                            target == stickActions[selectedStickAction].target
                                ? UI_ACCENT : UI_PANEL_ALT,
                            target == stickActions[selectedStickAction].target);
@@ -3504,7 +3521,7 @@ static void draw_stick_actions_menu(void) {
         return;
     }
 
-    ui_print_label(&bottomConsole, (320 - (int)strlen(title) * 8) / 2, 28,
+    ui_print_label(&bottomConsole, (320 - (int)strlen(title) * 8) / 2, 32,
                    (int)strlen(title) * 8, title, UI_ACCENT, UI_BACKGROUND);
     if (!stickActionStickSelected) {
         ui_print_label(&bottomConsole, 8, 46, 304,
@@ -3551,7 +3568,7 @@ static void draw_stick_actions_menu(void) {
         : stick_action_target_label(action->target);
     snprintf(buttonLabel, sizeof(buttonLabel), "%s: %s",
              UI_TEXT("BOTON", "BUTTON"), targetLabel);
-    ui_draw_button(&bottomConsole, 8, 60, 304, 30, buttonLabel,
+    ui_draw_button(&bottomConsole, 8, 60, 304, 32, buttonLabel,
                    UI_PANEL_ALT, false);
 
     char thresholdLabel[48];
@@ -3564,11 +3581,11 @@ static void draw_stick_actions_menu(void) {
                    UI_TEXT("RANGO -", "RANGE -"), UI_PANEL_ALT, false);
     ui_draw_button(&bottomConsole, 164, 118, 148, 28,
                    UI_TEXT("RANGO +", "RANGE +"), UI_PANEL_ALT, false);
-    ui_draw_button(&bottomConsole, 8, 160, 148, 28,
+    ui_draw_button(&bottomConsole, 8, 158, 148, 28,
                    UI_TEXT("MANTENER (HOLD)", "HOLD"),
                    action->mode == STICK_ACTION_HOLD ? UI_ACCENT : UI_PANEL_ALT,
                    action->mode == STICK_ACTION_HOLD);
-    ui_draw_button(&bottomConsole, 164, 160, 148, 28,
+    ui_draw_button(&bottomConsole, 164, 158, 148, 28,
                    UI_TEXT("UN SOLO TOQUE", "ONE-SHOT PULSE"),
                    action->mode == STICK_ACTION_PULSE ? UI_ACCENT : UI_PANEL_ALT,
                    action->mode == STICK_ACTION_PULSE);
@@ -3580,7 +3597,7 @@ static void handle_stick_actions_touch(
     bool *forceUiRefresh
 ) {
     if (!touch || !modeChanged || !forceUiRefresh) return;
-    if (touch->px >= 290 && touch->px < 320 && touch->py < 24) {
+    if (touch->px >= 288 && touch->px < 316 && touch->py >= 4 && touch->py < 28) {
         if (stickActionButtonMenuMode) {
             stickActionButtonMenuMode = false;
         } else if (stickActionStickSelected) {
@@ -3594,9 +3611,10 @@ static void handle_stick_actions_touch(
     }
 
     if (stickActionButtonMenuMode) {
-        if (touch->py >= 30 && touch->py < 230 && touch->px < 320) {
-            unsigned int row = (touch->py - 30u) / 25u;
-            unsigned int column = touch->px / 106u;
+        if (touch->py >= 32 && touch->py < 224 &&
+            touch->px >= 4 && touch->px < 316) {
+            unsigned int row = (touch->py - 32u) / 24u;
+            unsigned int column = (touch->px - 4u) / 104u;
             unsigned int target = row * 3u + column;
             if (column < 3u && target <= STICK_ACTION_NONE) {
                 StickActionConfig *action = &stickActions[selectedStickAction];
@@ -3622,7 +3640,7 @@ static void handle_stick_actions_touch(
         return;
     }
 
-    if (touch->py >= 60 && touch->py < 90 && touch->px >= 8 && touch->px < 312) {
+    if (touch->py >= 60 && touch->py < 92 && touch->px >= 8 && touch->px < 312) {
         stickActionButtonMenuMode = true;
         *modeChanged = true;
         *forceUiRefresh = true;
@@ -3640,7 +3658,7 @@ static void handle_stick_actions_touch(
         stick_action_reset_runtime(&stickActionRuntime[selectedStickAction]);
         (void)save_stick_actions();
         *forceUiRefresh = true;
-    } else if (touch->py >= 160 && touch->py < 188) {
+    } else if (touch->py >= 158 && touch->py < 186) {
         if (touch->px < 160) {
             stickActions[selectedStickAction].mode = STICK_ACTION_HOLD;
         } else if (touch->px < 312) {
@@ -3920,10 +3938,9 @@ static const char *macroButtonNames[12] = {
 static void draw_editor_item(int x, int y, const char *label) {
     int pixelX = x * UI_CELL_SIZE;
     int pixelY = y * UI_CELL_SIZE;
-    ui_draw_button(&bottomConsole, pixelX + 1, pixelY + 1,
-                   LAYOUT_EDITOR_ITEM_WIDTH * UI_CELL_SIZE - 2,
-                   LAYOUT_EDITOR_ITEM_HEIGHT * UI_CELL_SIZE - 2,
-                   label, UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, pixelX, pixelY,
+                   LAYOUT_EDITOR_ITEM_WIDTH * UI_CELL_SIZE,
+                   24, label, UI_PANEL_ALT, false);
 }
 
 static void draw_macro_item(int x, int y, uint32_t mask, unsigned int keyIndex) {
@@ -3935,8 +3952,8 @@ static void draw_macro_item(int x, int y, uint32_t mask, unsigned int keyIndex) 
 }
 
 static bool editor_back_touched(const touchPosition *touch) {
-    return touch && touch->px >= 288 && touch->px < 320 &&
-           touch->py < 24;
+    return touch && touch->px >= 288 && touch->px < 316 &&
+           touch->py >= 4 && touch->py < 28;
 }
 
 static bool editor_recover_touched(const touchPosition *touch) {
@@ -3946,13 +3963,13 @@ static bool editor_recover_touched(const touchPosition *touch) {
 static void draw_dimension_control_row(unsigned int firstRow,
                                        const char *label,
                                        unsigned int value) {
-    int y = ((int)firstRow - 1) * UI_CELL_SIZE + 2;
+    const int y = ((int)firstRow - 1) * UI_CELL_SIZE + 8;
     char valueLabel[32];
     snprintf(valueLabel, sizeof(valueLabel), "%s %02u", label, value);
-    ui_draw_button(&bottomConsole, 8, y, 56, 28, "-", UI_PANEL_ALT, false);
-    ui_draw_button(&bottomConsole, 72, y, 176, 28,
+    ui_draw_button(&bottomConsole, 8, y, 56, 24, "-", UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 72, y, 176, 24,
                    valueLabel, UI_PANEL, false);
-    ui_draw_button(&bottomConsole, 256, y, 56, 28, "+", UI_PANEL_ALT, false);
+    ui_draw_button(&bottomConsole, 256, y, 56, 24, "+", UI_PANEL_ALT, false);
 }
 
 static int editor_dimension_delta(const touchPosition *touch,
@@ -3964,8 +3981,8 @@ static int editor_dimension_delta(const touchPosition *touch,
 }
 
 static int editor_hidden_pick(const touchPosition *touch) {
-    if (!touch || touch->py < 36 || touch->px >= 312 || touch->px < 8) return -1;
-    unsigned int row = (touch->py - 36u) / 32u;
+    if (!touch || touch->py < 40 || touch->px >= 312 || touch->px < 8) return -1;
+    unsigned int row = (touch->py - 40u) / 32u;
     if (row >= 6) return -1;
     unsigned int column = touch->px < 160 ? 0u : 1u;
     unsigned int target = row * 2u + column;
@@ -3973,10 +3990,10 @@ static int editor_hidden_pick(const touchPosition *touch) {
     for (unsigned int i = 0; i < TOUCH_LAYOUT_CONTROL_COUNT; ++i) {
         if (touchLayout.controls[i].visible) continue;
         if (hiddenIndex++ == target) {
-            int x = column == 0 ? 8 : 164;
-            int y = 36 + (int)row * 32;
-            if ((int)touch->px >= x && (int)touch->px < x + 148 &&
-                (int)touch->py >= y && (int)touch->py < y + 28) {
+            int x = column == 0 ? 8 : 162;
+            int y = 40 + (int)row * 32;
+            if ((int)touch->px >= x && (int)touch->px < x + 150 &&
+                (int)touch->py >= y && (int)touch->py < y + 24) {
                 return (int)i;
             }
             return -1;
@@ -4146,14 +4163,14 @@ static void draw_physical_remap_menu(void) {
         for (unsigned int source = 0; source < visibleCount; ++source) {
             unsigned int row = source / 2u;
             unsigned int column = source % 2u;
-            int x = column == 0 ? 8 : 164;
-            int y = 34 + (int)row * 28;
+            int x = column == 0 ? 8 : 162;
+            int y = 32 + (int)row * 24;
             char label[48];
             snprintf(label, sizeof(label), "%s -> %s",
                      physical_button_label(source),
                      remapTargetNames[physicalRemap[source]]);
             const bool selected = source == remapSelectedPhysical;
-            ui_draw_button(&bottomConsole, x, y, 148, 26, label,
+            ui_draw_button(&bottomConsole, x, y, 150, 24, label,
                            selected ? UI_ACCENT : UI_PANEL_ALT, selected);
         }
         return;
@@ -4168,13 +4185,13 @@ static void draw_physical_remap_menu(void) {
     for (unsigned int target = 0; target < REMAP_TARGET_COUNT; ++target) {
         unsigned int row = target / 3u;
         unsigned int column = target % 3u;
-        int x = 4 + (int)column * 106;
-        int y = 30 + (int)row * 27;
+        int x = 4 + (int)column * 104;
+        int y = 32 + (int)row * 24;
         char label[28];
         snprintf(label, sizeof(label), "%s%s",
                  target == physicalRemap[remapSelectedPhysical] ? "> " : "",
                  remapTargetNames[target]);
-        ui_draw_button(&bottomConsole, x, y, 102, 24, label,
+        ui_draw_button(&bottomConsole, x, y, 104, 24, label,
                        target == physicalRemap[remapSelectedPhysical]
                            ? UI_ACCENT : UI_PANEL_ALT,
                        target == physicalRemap[remapSelectedPhysical]);
@@ -4187,7 +4204,7 @@ static void handle_physical_remap_touch(
     bool *forceUiRefresh
 ) {
     if (!touch || !modeChanged || !forceUiRefresh) return;
-    if (touch->px >= 290 && touch->px < 320 && touch->py < 24) {
+    if (touch->px >= 288 && touch->px < 316 && touch->py >= 4 && touch->py < 28) {
         if (remapChoosingTarget) remapChoosingTarget = false;
         else physicalRemapMenuMode = false;
         *modeChanged = true;
@@ -4196,17 +4213,17 @@ static void handle_physical_remap_touch(
     }
 
     if (!remapChoosingTarget) {
-        if (touch->py >= 34 && touch->py < 230) {
-            unsigned int row = (touch->py - 34u) / 28u;
-            unsigned int column = touch->px < 160 ? 0u : 1u;
-            const unsigned int buttonLeft = column == 0u ? 8u : 164u;
-            const unsigned int buttonTop = 34u + row * 28u;
+        if (touch->py >= 32 && touch->py < 200) {
+            unsigned int row = (touch->py - 32u) / 24u;
+            unsigned int column = touch->px < 160u ? 0u : 1u;
+            const unsigned int buttonLeft = column == 0u ? 8u : 162u;
+            const unsigned int buttonTop = 32u + row * 24u;
             const unsigned int visibleCount =
                 (new3ds_input_sources_available() && new3dsControlsEnabled)
                     ? PHYSICAL_REMAP_COUNT : 12u;
             const unsigned int source = row * 2u + column;
-            if (touch->px >= buttonLeft && touch->px < buttonLeft + 148u &&
-                touch->py >= buttonTop && touch->py < buttonTop + 26u &&
+            if (touch->px >= buttonLeft && touch->px < buttonLeft + 150u &&
+                touch->py >= buttonTop && touch->py < buttonTop + 24u &&
                 source < visibleCount) {
                 remapSelectedPhysical = source;
                 remapChoosingTarget = true;
@@ -4217,16 +4234,16 @@ static void handle_physical_remap_touch(
         return;
     }
 
-    if (touch->py >= 30 && touch->py < 219 &&
-        touch->px >= 4 && touch->px < 318) {
-        const unsigned int row = (touch->py - 30u) / 27u;
-        const unsigned int column = touch->px / 106u;
+    if (touch->py >= 32 && touch->py < 200 &&
+        touch->px >= 4 && touch->px < 316) {
+        const unsigned int row = (touch->py - 32u) / 24u;
+        const unsigned int column = (touch->px - 4u) / 104u;
         if (column < 3u) {
             const unsigned int target = row * 3u + column;
-            const unsigned int buttonLeft = 4u + column * 106u;
-            const unsigned int buttonTop = 30u + row * 27u;
+            const unsigned int buttonLeft = 4u + column * 104u;
+            const unsigned int buttonTop = 32u + row * 24u;
             if (target < REMAP_TARGET_COUNT &&
-                touch->px >= buttonLeft && touch->px < buttonLeft + 102u &&
+                touch->px >= buttonLeft && touch->px < buttonLeft + 104u &&
                 touch->py >= buttonTop && touch->py < buttonTop + 24u) {
                 physicalRemap[remapSelectedPhysical] = (uint8_t)target;
                 (void)save_physical_remap();
@@ -4251,8 +4268,8 @@ static void draw_layout_template_menu(void) {
     for (unsigned int slot = 0; slot < TOUCH_LAYOUT_TEMPLATE_COUNT; ++slot) {
         unsigned int column = slot % 2u;
         unsigned int row = slot / 2u;
-        int x = column == 0 ? 8 : 164;
-        int y = 38 + (int)row * 54;
+        int x = column == 0 ? 8 : 162;
+        int y = 40 + (int)row * 48;
         char label[56];
         if (touchLayout.templateOccupied[slot]) {
             snprintf(label, sizeof(label), "%c%u: %.22s",
@@ -4263,13 +4280,13 @@ static void draw_layout_template_menu(void) {
                      slot == selectedTemplateSlot ? '>' : ' ',
                      slot + 1u, UI_TEXT("VACIA", "EMPTY"));
         }
-        ui_draw_button(&bottomConsole, x, y, 148, 44, label,
+        ui_draw_button(&bottomConsole, x, y, 150, 40, label,
                        slot == selectedTemplateSlot ? UI_ACCENT : UI_PANEL_ALT, false);
     }
 
-    ui_draw_button(&bottomConsole, 8, 154, 148, 34,
+    ui_draw_button(&bottomConsole, 8, 152, 150, 24,
                    UI_TEXT("GUARDAR", "SAVE"), UI_PANEL_ALT, false);
-    ui_draw_button(&bottomConsole, 164, 154, 148, 34,
+    ui_draw_button(&bottomConsole, 162, 152, 150, 24,
                    UI_TEXT("CARGAR", "LOAD"),
                    touchLayout.templateOccupied[selectedTemplateSlot]
                        ? UI_PANEL_ALT : UI_PANEL, false);
@@ -4300,9 +4317,9 @@ static void handle_template_menu_touch(
         return;
     }
 
-    if (touch->py >= 38 && touch->py < 136) {
-        unsigned int row = (touch->py - 38u) / 54u;
-        unsigned int column = touch->px < 160 ? 0u : 1u;
+    if (touch->py >= 40 && touch->py < 128) {
+        unsigned int row = (touch->py - 40u) / 48u;
+        unsigned int column = touch->px < 160u ? 0u : 1u;
         selectedTemplateSlot = row * 2u + column;
         if (selectedTemplateSlot < TOUCH_LAYOUT_TEMPLATE_COUNT) {
             *forceUiRefresh = true;
@@ -4310,7 +4327,7 @@ static void handle_template_menu_touch(
         return;
     }
 
-    if (touch->py >= 154 && touch->py < 188) {
+    if (touch->py >= 152 && touch->py < 176) {
         if (touch->px < 160) {
             char name[TOUCH_LAYOUT_TEMPLATE_NAME_LENGTH] = "";
             if (touchLayout.templateOccupied[selectedTemplateSlot]) {
@@ -4372,12 +4389,12 @@ static void draw_layout_hidden_list(void) {
         if (control->visible) continue;
         unsigned int row = hiddenCount / 2u;
         unsigned int column = hiddenCount % 2u;
-        int x = column == 0 ? 8 : 164;
-        int y = 36 + (int)row * 32;
+        int x = column == 0 ? 8 : 162;
+        int y = 40 + (int)row * 32;
         char label[32];
         snprintf(label, sizeof(label), UI_TEXT("AGREGAR %s", "ADD %s"),
                  touch_control_label(control));
-        ui_draw_button(&bottomConsole, x, y, 148, 28,
+        ui_draw_button(&bottomConsole, x, y, 150, 24,
                        label, UI_PANEL_ALT, false);
         hiddenCount++;
     }
@@ -4922,6 +4939,7 @@ int main(int argc, char **argv) {
         bool touchPressed = touchActive && !touchWasActive;
         touchWasActive = touchActive;
         if (both_screens_off() && touchPressed) {
+            audio_play(SOUND_CLICK);
             (void)set_screen_power(false, false, statusMessage);
             forceUiRefresh = true;
         } else if (touchPressed) {
@@ -4929,9 +4947,15 @@ int main(int argc, char **argv) {
             pressedTouch.px = touchX;
             pressedTouch.py = touchY;
 
-            /* Los sonidos de menu se emiten solo cuando el toque activa una opcion real. */
+            /* All real back arrows use one sound route, independent of the current sub-menu. */
+            if (!controllerMode && !tutorialMode &&
+                touch_on_game_config(&pressedTouch))
+                audio_play(SOUND_BACK);
+
+            /* Power feedback follows whether the screen is being enabled or disabled. */
             if (touch_on_screen_power(&pressedTouch)) {
-                audio_play(SOUND_CLICK);
+                const bool poweringOn = controllerMode ? topScreenOff : both_screens_off();
+                audio_play(poweringOn ? SOUND_CLICK : SOUND_BACK);
                 toggle_screen_power(statusMessage);
                 forceUiRefresh = true;
             } else if (tutorialMode) {
@@ -4962,11 +4986,11 @@ int main(int argc, char **argv) {
                     forceUiRefresh = true;
                 }
             } else if (layoutEditorMode) {
-                audio_play(SOUND_CLICK);
+                if (!editor_back_touched(&pressedTouch))
+                    audio_play(SOUND_CLICK);
                 handle_layout_editor_touch(&pressedTouch, &modeChanged, &forceUiRefresh);
             } else if (inputSourcesMenuMode) {
                 if (editor_back_touched(&pressedTouch)) {
-                    audio_play(SOUND_BACK);
                     inputSourcesMenuMode = false;
                     new3dsOverrideConfirmPending = false;
                     unavailableNew3dsTapCount = 0;
@@ -4976,7 +5000,7 @@ int main(int argc, char **argv) {
                     }
                     modeChanged = true;
                 } else if (new3dsOverrideConfirmPending) {
-                    if (touchY >= 146 && touchY < 198) {
+                    if (touchY >= 160 && touchY < 184) {
                         audio_play(SOUND_CLICK);
                         if (touchX < 160) {
                             new3dsOverrideConfirmPending = false;
@@ -4991,13 +5015,13 @@ int main(int argc, char **argv) {
                                 UI_TEXT("Compatibilidad New 3DS activada.", "New 3DS compatibility enabled."));
                         }
                     }
-                } else if (touchY >= 58 && touchY < 88) {
+                } else if (touchY >= 64 && touchY < 88) {
                     audio_play(SOUND_CLICK);
                     set_physical_controls_enabled(!physicalControlsEnabled);
-                } else if (touchY >= 104 && touchY < 134) {
+                } else if (touchY >= 104 && touchY < 128) {
                     audio_play(SOUND_CLICK);
                     set_touchscreen_controls_enabled(!touchscreenControlsEnabled);
-                } else if (touchY >= 150 && touchY < 180) {
+                } else if (touchY >= 144 && touchY < 168) {
                     audio_play(SOUND_CLICK);
                     if (new3ds_input_sources_available()) {
                         set_new3ds_controls_enabled(!new3dsControlsEnabled);
@@ -5012,13 +5036,12 @@ int main(int argc, char **argv) {
                             new3dsOverrideConfirmPending = true;
                         }
                     }
-                } else if (touchY >= 196 && touchY < 226) {
+                } else if (touchY >= 184 && touchY < 208) {
                     audio_play(SOUND_CLICK);
                     set_motion_sensors_enabled(!motionSensorsEnabled, statusMessage);
                 }
                 forceUiRefresh = true;
             } else if (touch_on_game_config(&pressedTouch)) {
-                audio_play(SOUND_BACK);
                 /* La misma flecha permite volver al mando desde Red, Atajos o Ajustes. */
                 receiverDiscoveryMenuMode = false;
                 enter_gamepad_mode(statusMessage);
@@ -5166,12 +5189,13 @@ int main(int argc, char **argv) {
                 }
                 forceUiRefresh = true;
             } else if (configTab == 2 && !resetConfirmPending &&
-                       touch_on_full_width_row(&pressedTouch, TOUCH_ROW_INTERFACE, 4)) {
+                       touchX >= 64 && touchX < 312 &&
+                       touchY >= 176 && touchY < 200) {
                 audio_play(SOUND_CLICK);
                 toggle_hud_style(statusMessage);
                 forceUiRefresh = true;
             } else if (configTab == 2 && !resetConfirmPending &&
-                       touchY >= 202 && touchY < 230) {
+                       touchY >= 188 && touchY < 236) {
                 if (touch_on_settings_logo(&pressedTouch)) {
                     audio_play_random_egg();
                     settingsLogoTapCount++;
