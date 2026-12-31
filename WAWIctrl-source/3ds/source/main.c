@@ -29,7 +29,6 @@
 #include "network_discovery.h"
 #include "motion_capture.h"
 #include "motion_protocol.h"
-#include "ui_logo.h"
 
 #define SOC_ALIGN       0x1000
 #define SOC_BUFFER_SIZE 0x100000
@@ -135,22 +134,6 @@ static bool touchscreenControlsEnabled = true;
 static bool new3dsControlsEnabled = true;
 static bool motionSensorsEnabled = true;
 static bool newHudEnabled = true;
-static bool soundEnabled = true;
-static bool uiSoundReady = false;
-static int16_t *uiSoundBuffer = NULL;
-static ndspWaveBuf uiSoundWave = { 0 };
-#define UI_SOUND_RATE 22050u
-#define UI_SOUND_MAX_FRAMES 48000u
-
-typedef enum {
-    UI_SOUND_SUCCESS = 0,
-    UI_SOUND_DISCONNECT,
-    UI_SOUND_SEARCH,
-    UI_SOUND_CLICK,
-    UI_SOUND_BACK,
-    UI_SOUND_GAMEPAD,
-    UI_SOUND_CLOSE
-} UiSoundId;
 static bool new3dsInputsAvailable = false;
 static bool new3dsCompatibilityOverride = false;
 static bool new3dsOverrideConfirmPending = false;
@@ -292,242 +275,6 @@ static void apply_ui_theme(void) {
     uiLineBg = UI_BACKGROUND;
 }
 
-/*
- * Temporary procedural sound bank. Replace the frequency profiles here with
- * streamed WAV/PCM assets when the final WAWIctrl sounds are ready.
- * Audio is optional: NDSP may be unavailable when dspfirm.cdc is missing.
- */
-static void ui_sound_init(void) {
-    if (!soundEnabled || uiSoundReady) return;
-    if (R_FAILED(ndspInit())) return;
-
-    uiSoundBuffer = (int16_t *)linearAlloc(UI_SOUND_MAX_FRAMES * 2u * sizeof(int16_t));
-    if (!uiSoundBuffer) {
-        ndspExit();
-        return;
-    }
-
-    memset(&uiSoundWave, 0, sizeof(uiSoundWave));
-    ndspSetOutputMode(NDSP_OUTPUT_STEREO);
-    ndspSetMasterVol(1.0f);
-    ndspChnSetInterp(0, NDSP_INTERP_LINEAR);
-    ndspChnSetRate(0, (float)UI_SOUND_RATE);
-    ndspChnSetFormat(0, NDSP_FORMAT_STEREO_PCM16);
-    float mix[12] = { 0 };
-    mix[0] = 1.0f;
-    mix[1] = 1.0f;
-    ndspChnSetMix(0, mix);
-    uiSoundReady = true;
-}
-
-static void ui_sound_shutdown(void) {
-    if (uiSoundReady) {
-        ndspExit();
-        uiSoundReady = false;
-    }
-    if (uiSoundBuffer) {
-        linearFree(uiSoundBuffer);
-        uiSoundBuffer = NULL;
-    }
-    memset(&uiSoundWave, 0, sizeof(uiSoundWave));
-}
-
-static void ui_sound_wait_for_playback(void) {
-    const u64 deadline = osGetTime() + 1200u;
-    while (uiSoundReady &&
-           (uiSoundWave.status == NDSP_WBUF_QUEUED ||
-            uiSoundWave.status == NDSP_WBUF_PLAYING) &&
-           osGetTime() < deadline) {
-        svcSleepThread(10 * 1000 * 1000LL);
-    }
-}
-
-static const char *ui_sound_filename(UiSoundId sound) {
-    switch (sound) {
-        case UI_SOUND_SUCCESS: return "connection_success.wav";
-        case UI_SOUND_DISCONNECT: return "disconnect.wav";
-        case UI_SOUND_SEARCH: return "search_receivers.wav";
-        case UI_SOUND_CLICK: return "click.wav";
-        case UI_SOUND_BACK: return "back.wav";
-        case UI_SOUND_GAMEPAD: return "gamepad_button.wav";
-        case UI_SOUND_CLOSE: return "close.wav";
-        default: return NULL;
-    }
-}
-
-static uint16_t ui_read_u16_le(const uint8_t *bytes) {
-    return (uint16_t)((uint16_t)bytes[0] | ((uint16_t)bytes[1] << 8));
-}
-
-static uint32_t ui_read_u32_le(const uint8_t *bytes) {
-    return (uint32_t)bytes[0] |
-           ((uint32_t)bytes[1] << 8) |
-           ((uint32_t)bytes[2] << 16) |
-           ((uint32_t)bytes[3] << 24);
-}
-
-static bool ui_sound_queue(unsigned int frames) {
-    if (!uiSoundReady || !uiSoundBuffer || frames == 0u ||
-        frames > UI_SOUND_MAX_FRAMES) return false;
-
-    uiSoundWave.data_vaddr = uiSoundBuffer;
-    uiSoundWave.nsamples = frames;
-    uiSoundWave.looping = false;
-    uiSoundWave.offset = 0;
-    uiSoundWave.status = NDSP_WBUF_FREE;
-    uiSoundWave.next = NULL;
-    DSP_FlushDataCache(uiSoundBuffer, frames * 2u * sizeof(int16_t));
-    ndspChnWaveBufAdd(0, &uiSoundWave);
-    return true;
-}
-
-/*
- * User-replaceable sound files:
- * sdmc:/3ds/WAWIctrl/sounds/<name>.wav
- * PCM WAV, 16-bit, mono/stereo, 8-48 kHz. One second is buffered;
- * unsupported/missing files fall back to the temporary synthesized tones.
- */
-static bool ui_sound_load_custom(UiSoundId sound) {
-    const char *filename = ui_sound_filename(sound);
-    if (!filename || !uiSoundBuffer) return false;
-
-    char path[128];
-    snprintf(path, sizeof(path), CONFIG_DIR "/sounds/%s", filename);
-    FILE *file = fopen(path, "rb");
-    if (!file) return false;
-
-    uint8_t riff[12];
-    if (fread(riff, 1, sizeof(riff), file) != sizeof(riff) ||
-        memcmp(riff, "RIFF", 4) != 0 || memcmp(riff + 8, "WAVE", 4) != 0) {
-        fclose(file);
-        return false;
-    }
-
-    uint16_t channels = 0;
-    uint16_t bitsPerSample = 0;
-    uint16_t audioFormat = 0;
-    uint32_t sampleRate = 0;
-    bool haveFormat = false;
-    bool loaded = false;
-
-    for (;;) {
-        uint8_t chunkHeader[8];
-        if (fread(chunkHeader, 1, sizeof(chunkHeader), file) != sizeof(chunkHeader))
-            break;
-        const uint32_t chunkSize = ui_read_u32_le(chunkHeader + 4);
-
-        if (memcmp(chunkHeader, "fmt ", 4) == 0) {
-            uint8_t format[16];
-            if (chunkSize < sizeof(format) ||
-                fread(format, 1, sizeof(format), file) != sizeof(format)) break;
-            audioFormat = ui_read_u16_le(format);
-            channels = ui_read_u16_le(format + 2);
-            sampleRate = ui_read_u32_le(format + 4);
-            bitsPerSample = ui_read_u16_le(format + 14);
-            haveFormat = true;
-            const uint32_t extra = chunkSize - (uint32_t)sizeof(format);
-            if (extra > 0x7fffffffu ||
-                fseek(file, (long)(extra + (chunkSize & 1u)), SEEK_CUR) != 0) break;
-        } else if (memcmp(chunkHeader, "data", 4) == 0) {
-            if (!haveFormat || audioFormat != 1u ||
-                (channels != 1u && channels != 2u) ||
-                bitsPerSample != 16u || sampleRate < 8000u ||
-                sampleRate > 48000u) break;
-
-            const uint32_t bytesPerFrame = (uint32_t)channels * 2u;
-            uint32_t frames = chunkSize / bytesPerFrame;
-            if (frames > UI_SOUND_MAX_FRAMES) frames = UI_SOUND_MAX_FRAMES;
-            const size_t sampleCount = (size_t)frames * channels;
-            if (frames == 0u ||
-                fread(uiSoundBuffer, sizeof(int16_t), sampleCount, file) != sampleCount)
-                break;
-
-            int32_t peak = 0;
-            for (size_t i = 0; i < sampleCount; ++i) {
-                int32_t magnitude = uiSoundBuffer[i];
-                if (magnitude < 0) magnitude = -magnitude;
-                if (magnitude > peak) peak = magnitude;
-            }
-            if (peak > 0 && peak < 24000) {
-                for (size_t i = 0; i < sampleCount; ++i) {
-                    int32_t normalized = ((int32_t)uiSoundBuffer[i] * 24000) / peak;
-                    if (normalized > 32767) normalized = 32767;
-                    if (normalized < -32768) normalized = -32768;
-                    uiSoundBuffer[i] = (int16_t)normalized;
-                }
-            }
-            if (channels == 1u) {
-                for (uint32_t i = frames; i > 0u; --i) {
-                    const int16_t sample = uiSoundBuffer[i - 1u];
-                    uiSoundBuffer[(i - 1u) * 2u] = sample;
-                    uiSoundBuffer[(i - 1u) * 2u + 1u] = sample;
-                }
-            }
-            ndspChnSetRate(0, (float)sampleRate);
-            loaded = ui_sound_queue(frames);
-            break;
-        } else {
-            if (chunkSize > 0x7fffffffu ||
-                fseek(file, (long)(chunkSize + (chunkSize & 1u)), SEEK_CUR) != 0) break;
-        }
-    }
-
-    fclose(file);
-    return loaded;
-}
-
-static void ui_play_sound(UiSoundId sound) {
-    if (!soundEnabled) return;
-    if (!uiSoundReady) ui_sound_init();
-    if (!uiSoundReady || !uiSoundBuffer) return;
-    if (uiSoundWave.status == NDSP_WBUF_QUEUED ||
-        uiSoundWave.status == NDSP_WBUF_PLAYING) return;
-    if (ui_sound_load_custom(sound)) return;
-
-    ndspChnSetRate(0, (float)UI_SOUND_RATE);
-    float startFrequency = 620.0f;
-    float endFrequency = 620.0f;
-    unsigned int durationMs = 55u;
-    switch (sound) {
-        case UI_SOUND_SUCCESS:
-            startFrequency = 620.0f; endFrequency = 920.0f; durationMs = 145u; break;
-        case UI_SOUND_DISCONNECT:
-            startFrequency = 720.0f; endFrequency = 390.0f; durationMs = 155u; break;
-        case UI_SOUND_SEARCH:
-            startFrequency = 420.0f; endFrequency = 760.0f; durationMs = 105u; break;
-        case UI_SOUND_CLICK:
-            startFrequency = 880.0f; endFrequency = 880.0f; durationMs = 28u; break;
-        case UI_SOUND_BACK:
-            startFrequency = 690.0f; endFrequency = 470.0f; durationMs = 78u; break;
-        case UI_SOUND_GAMEPAD:
-            startFrequency = 560.0f; endFrequency = 560.0f; durationMs = 24u; break;
-        case UI_SOUND_CLOSE:
-            startFrequency = 740.0f; endFrequency = 360.0f; durationMs = 205u; break;
-        default:
-            return;
-    }
-
-    unsigned int frames = (UI_SOUND_RATE * durationMs) / 1000u;
-    if (frames == 0u) frames = 1u;
-    if (frames > UI_SOUND_MAX_FRAMES) frames = UI_SOUND_MAX_FRAMES;
-    float phase = 0.0f;
-    for (unsigned int i = 0; i < frames; ++i) {
-        const float progress = (float)i / (float)frames;
-        const float frequency = startFrequency +
-            (endFrequency - startFrequency) * progress;
-        const float fadeIn = progress < 0.08f ? progress / 0.08f : 1.0f;
-        const float fadeOut = progress > 0.82f ? (1.0f - progress) / 0.18f : 1.0f;
-        const float envelope = fadeIn < fadeOut ? fadeIn : fadeOut;
-        const int16_t sample = (int16_t)(sinf(phase) * 22000.0f * envelope);
-        phase += 6.28318530718f * frequency / (float)UI_SOUND_RATE;
-        if (phase >= 6.28318530718f) phase -= 6.28318530718f;
-        uiSoundBuffer[i * 2u] = sample;
-        uiSoundBuffer[i * 2u + 1u] = sample;
-    }
-
-    (void)ui_sound_queue(frames);
-}
-
 /* Geometria tactil compartida: consola inferior de 40x30 celdas (8x8 px).
  * Los botones dibujados empiezan en estas filas y columnas exactas.
  */
@@ -538,7 +285,7 @@ static void ui_play_sound(UiSoundId sound) {
 #define TOUCH_ROW_BRIGHTNESS 14
 #define TOUCH_ROW_THEME 18
 #define TOUCH_ROW_CONFIRM 12
-#define TOUCH_ROW_UI_SOUNDS 22
+#define TOUCH_ROW_INTERFACE 22
 #define TOUCH_ROW_TUTORIAL 26
 #define TOUCH_ROW_INPUT_SOURCES 26
 #define TOUCH_ROW_CAPTURE 9
@@ -607,7 +354,6 @@ static void migrate_config_file(const char *legacyPath, const char *newPath) {
 static void ensure_config_dir(void) {
     mkdir("sdmc:/3ds", 0777);
     mkdir(CONFIG_DIR, 0777);
-    mkdir(CONFIG_DIR "/sounds", 0777);
     if (configMigrationDone) return;
 
     /* Conserva automaticamente los ajustes creados por versiones anteriores. */
@@ -745,15 +491,11 @@ static void save_editor_mode(void) {
 
 static void load_ui_preferences(void) {
     unsigned int hudValue = 1u;
-    unsigned int soundValue = 1u;
     newHudEnabled = true;
-    soundEnabled = true;
     FILE *file = fopen(UI_PREFERENCES_CONFIG_FILE, "r");
     if (!file) return;
-    if (fscanf(file, "%u %u", &hudValue, &soundValue) == 2) {
-        if (hudValue <= 1u) newHudEnabled = hudValue != 0u;
-        if (soundValue <= 1u) soundEnabled = soundValue != 0u;
-    }
+    if (fscanf(file, "%u", &hudValue) == 1 && hudValue <= 1u)
+        newHudEnabled = hudValue != 0u;
     fclose(file);
 }
 
@@ -761,9 +503,7 @@ static bool save_ui_preferences(void) {
     ensure_config_dir();
     FILE *file = fopen(UI_PREFERENCES_CONFIG_FILE, "w");
     if (!file) return false;
-    bool ok = fprintf(file, "%u %u\n",
-                      newHudEnabled ? 1u : 0u,
-                      soundEnabled ? 1u : 0u) > 0;
+    bool ok = fprintf(file, "%u\n", newHudEnabled ? 1u : 0u) > 0;
     if (fclose(file) != 0) ok = false;
     return ok;
 }
@@ -776,24 +516,6 @@ static void toggle_hud_style(char statusMessage[96]) {
         saved ? "%s interface saved." : "%s interface applied; could not save."),
         newHudEnabled ? UI_TEXT("nueva", "new") : UI_TEXT("clasica", "classic"));
     invalidate_ui_cache();
-}
-
-static void toggle_sound_setting(char statusMessage[96]) {
-    const bool enabling = !soundEnabled;
-    if (soundEnabled) ui_play_sound(UI_SOUND_CLICK);
-    soundEnabled = enabling;
-    const bool saved = save_ui_preferences();
-    if (soundEnabled) {
-        ui_sound_init();
-        ui_play_sound(UI_SOUND_CLICK);
-    } else {
-        ui_sound_wait_for_playback();
-        ui_sound_shutdown();
-    }
-    snprintf(statusMessage, 96, UI_TEXT(
-        saved ? "Sonidos %s." : "Sonidos %s; no se pudo guardar.",
-        saved ? "turned %s." : "turned %s; could not save."),
-        soundEnabled ? UI_TEXT("activados", "on") : UI_TEXT("desactivados", "off"));
 }
 
 static void load_tutorial_seen(void) {
@@ -1300,7 +1022,6 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     configuredScreenCombo = KEY_L | KEY_R | KEY_DDOWN | KEY_B | KEY_START | KEY_SELECT;
     currentLanguage = LANG_ES;
     newHudEnabled = true;
-    soundEnabled = true;
     resetConfirmPending = false;
     physicalControlsEnabled = true;
     touchscreenControlsEnabled = true;
@@ -1316,7 +1037,6 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     bool comboOk = save_combos();
     bool langOk = save_language();
     bool uiPreferencesOk = save_ui_preferences();
-    ui_sound_init();
     currentThemeIndex = 0;
     apply_ui_theme();
     bool themeOk = save_theme();
@@ -1646,7 +1366,6 @@ static const char *stick_action_target_label(uint8_t target) {
 
 
 static void cleanup(void) {
-    ui_sound_shutdown();
     /* Stop the sensor worker before HID/SOC resources are released. */
     wawi_motion_capture_stop(&motionCapture);
     if (hidReady) {
@@ -2487,11 +2206,12 @@ static int ui_console_draw_text(PrintConsole *console, int x, int y, int maxWidt
     if (length == 0u) return 0;
 
     consoleSelect(console);
-    printf("\x1b[%d;%dH\x1b[38;2;%u;%u;%u;48;2;%u;%u;%u;%.*s\x1b[0m",
+    printf("\x1b[%d;%dH\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um%.*s\x1b[0m",
            row + 1, column + 1,
            (unsigned int)foreground.r, (unsigned int)foreground.g, (unsigned int)foreground.b,
            (unsigned int)background.r, (unsigned int)background.g, (unsigned int)background.b,
            (int)length, text);
+    fflush(stdout);
     return (int)length * 8;
 }
 
@@ -2537,28 +2257,6 @@ static void ui_draw_text_wrapped(PrintConsole *console, int x, int y, int maxWid
         text += take;
         while (*text == ' ') ++text;
         ++line;
-    }
-}
-
-static void ui_draw_logo(PrintConsole *console, int x, int y, int size) {
-    if (!console || !console->frameBuffer || size <= 0) return;
-    const int screenWidth = console == &topConsole ? 400 : 320;
-    for (int dy = 0; dy < size; ++dy) {
-        const int py = y + dy;
-        if (py < 0 || py >= 240) continue;
-        const int sourceY = (dy * WAWI_UI_LOGO_HEIGHT) / size;
-        for (int dx = 0; dx < size; ++dx) {
-            const int px = x + dx;
-            if (px < 0 || px >= screenWidth) continue;
-            const int sourceX = (dx * WAWI_UI_LOGO_WIDTH) / size;
-            const unsigned int pixelIndex = (unsigned int)(sourceY * WAWI_UI_LOGO_WIDTH + sourceX);
-            const uint8_t packed = WAWI_UI_LOGO_PIXELS[pixelIndex / 2u];
-            const unsigned int paletteIndex =
-                (pixelIndex & 1u) ? (packed & 0x0Fu) : (packed >> 4);
-            if (paletteIndex == 0u) continue;
-            console->frameBuffer[px * 240 + (239 - py)] =
-                WAWI_UI_LOGO_PALETTE[paletteIndex];
-        }
     }
 }
 
@@ -2798,8 +2496,7 @@ static void draw_status_hud(const char *targetIp, int targetPort,
         /* One full clear per view entry, never during routine status refresh. */
         ui_fill_rect(&topConsole, 0, 0, 400, 240, UI_BACKGROUND);
         ui_draw_panel(&topConsole, 8, 7, 384, 28, UI_PANEL, UI_BORDER);
-        ui_draw_logo(&topConsole, 14, 9, 24);
-        ui_draw_text_scaled(&topConsole, 48, 16, 120, "WAWIctrl",
+        ui_draw_text_scaled(&topConsole, 18, 16, 180, "WAWIctrl",
                             UI_TEXT_COLOR, 1u);
 
         ui_draw_panel(&topConsole, 8, 40, 384, 44, UI_PANEL, UI_BORDER);
@@ -3234,22 +2931,21 @@ static bool touch_on_full_width_row(const touchPosition *touch,
 }
 
 static bool touch_on_game_config(const touchPosition *touch) {
-    return touch && touch->px >= 288 && touch->px < 320 && touch->py < 24;
+    return touch && touch->px >= 288 && touch->px < 320 && touch->py < 32;
 }
 
 static bool touch_on_screen_power(const touchPosition *touch) {
-    return touch && touch->px < 32 && touch->py < 24;
+    return touch && touch->px < 32 && touch->py < 32;
 }
 
 static void draw_back_arrow_icon(void) {
-    ui_draw_panel(&bottomConsole, 290, 0, 28, 24, UI_PANEL_ALT, UI_ACCENT);
-    /* Flecha centrada verticalmente con el alto comun de las pestanas. */
-    ui_fill_rect(&bottomConsole, 301, 7, 2, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 299, 9, 2, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 297, 11, 2, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 299, 13, 2, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 301, 15, 2, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 299, 11, 12, 2, UI_TEXT_COLOR);
+    ui_draw_panel(&bottomConsole, 288, 4, 28, 24, UI_PANEL_ALT, UI_ACCENT);
+    ui_fill_rect(&bottomConsole, 299, 11, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 297, 13, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 295, 15, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 297, 17, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 299, 19, 2, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 297, 15, 12, 2, UI_TEXT_COLOR);
 }
 
 static void draw_restore_icon(void) {
@@ -3308,21 +3004,21 @@ static void draw_screen_power_icon(void);
 
 static void draw_config_tabs(void) {
     draw_screen_power_icon();
-    ui_draw_button(&bottomConsole, 36, 0, 80, 24,
+    ui_draw_button(&bottomConsole, 36, 4, 80, 24,
                    UI_TEXT("RED", "NETWORK"), configTab == 0 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 0);
-    ui_draw_button(&bottomConsole, 120, 0, 80, 24,
+    ui_draw_button(&bottomConsole, 120, 4, 80, 24,
                    UI_TEXT("ATAJOS", "SHORTCUTS"), configTab == 1 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 1);
-    ui_draw_button(&bottomConsole, 204, 0, 80, 24,
+    ui_draw_button(&bottomConsole, 204, 4, 80, 24,
                    UI_TEXT("AJUSTES", "SETTINGS"), configTab == 2 ? UI_ACCENT : UI_PANEL_ALT,
                    configTab == 2);
     draw_back_arrow_icon();
 }
 
 static int config_tab_from_touch(const touchPosition *touch) {
-    if (!touch || touch->py >= 24 || touch->px >= 320) return -1;
-    if (touch->px >= 288) return touch->py < 24 ? -2 : -1;
+    if (!touch || touch->py >= 32 || touch->px >= 320) return -1;
+    if (touch->px >= 288) return touch->py < 32 ? -2 : -1;
     if (touch->px >= 36 && touch->px < 116) return 0;
     if (touch->px >= 120 && touch->px < 200) return 1;
     if (touch->px >= 204 && touch->px < 284) return 2;
@@ -3393,13 +3089,14 @@ static void draw_input_sources_menu(void);
 static void draw_bottom_controls(const char *statusMessage) {
     ui_draw_bottom_base();
     if (newHudEnabled) {
-        ui_draw_panel(&bottomConsole, 2, 0, 316, 238, UI_PANEL, UI_BORDER);
+        ui_fill_rect(&bottomConsole, 2, 2, 316, 236, UI_BORDER);
+        ui_fill_rect(&bottomConsole, 3, 3, 314, 234, UI_PANEL);
     }
     memset(bottomUiCache, 0, sizeof(bottomUiCache));
     memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
-    drawingUiRow = 4;
+    drawingUiRow = newHudEnabled ? 5 : 4;
 
     if (tutorialMode) {
         draw_tutorial_page();
@@ -3519,13 +3216,11 @@ static void draw_bottom_controls(const char *statusMessage) {
         drawingUiRow = TOUCH_ROW_THEME;
         draw_touch_button_pair(themeLabel,
                                UI_TEXT("RESTABLECER", "RESET"));
-        drawingUiRow = TOUCH_ROW_UI_SOUNDS;
+        drawingUiRow = TOUCH_ROW_INTERFACE;
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
-        draw_touch_button_pair(
-            newHudEnabled ? UI_TEXT("INTERFAZ: NUEVA", "INTERFACE: NEW")
-                          : UI_TEXT("INTERFAZ: CLASICA", "CLASSIC INTERFACE"),
-            UI_TEXT(soundEnabled ? "SONIDOS: ON" : "SONIDOS: OFF",
-                    soundEnabled ? "SOUNDS: ON" : "SOUNDS: OFF"));
+        draw_touch_button_full(newHudEnabled
+            ? UI_TEXT("INTERFAZ: NUEVA", "INTERFACE: NEW")
+            : UI_TEXT("INTERFAZ: CLASICA", "CLASSIC INTERFACE"));
         drawingUiRow = TOUCH_ROW_TUTORIAL;
         draw_touch_button_pair(UI_TEXT("TUTORIAL", "TUTORIAL"),
                                UI_TEXT("FUENTES ENTRADA", "INPUT SOURCES"));
@@ -3534,6 +3229,10 @@ static void draw_bottom_controls(const char *statusMessage) {
 }
 static void draw_input_sources_menu(void) {
     ui_draw_bottom_base();
+    if (newHudEnabled) {
+        ui_fill_rect(&bottomConsole, 2, 2, 316, 236, UI_BORDER);
+        ui_fill_rect(&bottomConsole, 3, 3, 314, 234, UI_PANEL);
+    }
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
     draw_screen_power_icon();
@@ -3544,12 +3243,9 @@ static void draw_input_sources_menu(void) {
     const int titleWidth = (int)strlen(title) * titleCharWidth;
     const int subtitleWidth = (int)strlen(subtitle) * titleCharWidth;
     ui_print_label(&bottomConsole, (320 - titleWidth) / 2, 4,
-                   titleWidth, title, UI_ACCENT, UI_BACKGROUND);
+                   titleWidth, title, UI_ACCENT, UI_PANEL);
     ui_print_label(&bottomConsole, (320 - subtitleWidth) / 2, 28,
-                   subtitleWidth, subtitle, UI_MUTED, UI_BACKGROUND);
-
-    if (newHudEnabled)
-        ui_draw_panel(&bottomConsole, 4, 34, 312, 198, UI_PANEL, UI_BORDER);
+                   subtitleWidth, subtitle, UI_MUTED, UI_PANEL);
 
     if (new3dsOverrideConfirmPending) {
         ui_set_text_style(UI_TEXT_COLOR, UI_BACKGROUND);
@@ -3989,17 +3685,17 @@ static void draw_right_stick_region(void) {
 
 static void draw_screen_power_icon(void) {
     bool anyScreenOff = topScreenOff || bottomScreenOff;
-    ui_draw_panel(&bottomConsole, 4, 0, 28, 24, UI_PANEL_ALT,
+    ui_draw_panel(&bottomConsole, 4, 4, 28, 24, UI_PANEL_ALT,
                   anyScreenOff ? UI_WARNING : UI_ACCENT);
-    ui_draw_panel(&bottomConsole, 10, 6, 16, 8, UI_PANEL,
+    ui_draw_panel(&bottomConsole, 10, 10, 16, 8, UI_PANEL,
                   anyScreenOff ? UI_WARNING : UI_ACCENT);
-    ui_fill_rect(&bottomConsole, 16, 14, 4, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&bottomConsole, 13, 16, 10, 1, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 16, 18, 4, 2, UI_TEXT_COLOR);
+    ui_fill_rect(&bottomConsole, 13, 20, 10, 1, UI_TEXT_COLOR);
     if (anyScreenOff) {
-        ui_fill_rect(&bottomConsole, 12, 7, 2, 2, UI_WARNING);
-        ui_fill_rect(&bottomConsole, 14, 9, 2, 2, UI_WARNING);
-        ui_fill_rect(&bottomConsole, 16, 11, 2, 2, UI_WARNING);
-        ui_fill_rect(&bottomConsole, 18, 13, 2, 2, UI_WARNING);
+        ui_fill_rect(&bottomConsole, 12, 11, 2, 2, UI_WARNING);
+        ui_fill_rect(&bottomConsole, 14, 13, 2, 2, UI_WARNING);
+        ui_fill_rect(&bottomConsole, 16, 15, 2, 2, UI_WARNING);
+        ui_fill_rect(&bottomConsole, 18, 17, 2, 2, UI_WARNING);
     }
 }
 
@@ -4888,7 +4584,6 @@ int main(int argc, char **argv) {
     load_physical_remap();
     load_editor_mode();
     load_ui_preferences();
-    ui_sound_init();
     load_tutorial_seen();
     tutorialMode = !tutorialSeen;
     tutorialPage = 0;
@@ -4967,8 +4662,6 @@ int main(int argc, char **argv) {
     bool hasLastSentState = false;
     bool lastSendFailed = false;
     bool ackPending = false;
-    bool soundConnectionState = false;
-    uint32_t previousGamepadSoundMask = 0;
     ControllerFrameState lastAttemptedState = { 0 };
     ControllerFrameState lastSentState = { 0 };
     u64 lastSendAttemptMs = 0;
@@ -5133,7 +4826,7 @@ int main(int argc, char **argv) {
                     screenComboWasActive = (held & configuredScreenCombo) == configuredScreenCombo;
                     forceUiRefresh = true;
                 }
-            } else if (touchY < 24) {
+            } else if (touchY < 32) {
                 int requestedTab = config_tab_from_touch(&pressedTouch);
                 if (requestedTab >= 0 && requestedTab != configTab) {
                     configTab = requestedTab;
@@ -5153,8 +4846,7 @@ int main(int argc, char **argv) {
                     }
                 }
             } else if (configTab == 0 && touch_on_full_width_row(&pressedTouch, 24, 4)) {
-                ui_play_sound(UI_SOUND_SEARCH);
-                ackPending = false;
+                            ackPending = false;
                 (void)discover_receivers(targetIp, &targetAddress, &targetPort,
                                          &destination, statusMessage);
                 forceUiRefresh = true;
@@ -5247,12 +4939,8 @@ int main(int argc, char **argv) {
                 }
                 forceUiRefresh = true;
             } else if (configTab == 2 && !resetConfirmPending &&
-                       touch_in_rows(touchY, TOUCH_ROW_UI_SOUNDS, 4)) {
-                if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_UI_SOUNDS, false)) {
-                    toggle_hud_style(statusMessage);
-                } else if (touch_on_pair_button(&pressedTouch, TOUCH_ROW_UI_SOUNDS, true)) {
-                    toggle_sound_setting(statusMessage);
-                }
+                       touch_on_full_width_row(&pressedTouch, TOUCH_ROW_INTERFACE, 4)) {
+                toggle_hud_style(statusMessage);
                 forceUiRefresh = true;
             } else if (configTab == 2 && !resetConfirmPending &&
                        touch_in_rows(touchY, TOUCH_ROW_TUTORIAL, 4)) {
@@ -5266,17 +4954,6 @@ int main(int argc, char **argv) {
                     modeChanged = true;
                 }
                 forceUiRefresh = true;
-            }
-        }
-
-        if (touchPressed) {
-            if (touch_on_screen_power(&touch)) {
-                ui_play_sound(UI_SOUND_CLICK);
-            } else if (controllerMode && touch_on_game_config(&touch)) {
-                ui_play_sound(UI_SOUND_BACK);
-            } else if (!controllerMode && (modeChanged || forceUiRefresh)) {
-                ui_play_sound(editor_back_touched(&touch)
-                    ? UI_SOUND_BACK : UI_SOUND_CLICK);
             }
         }
 
@@ -5369,16 +5046,6 @@ int main(int argc, char **argv) {
         );
         buttons |= stickActionOutput.buttonMask;
 
-        uint32_t gamepadSoundMask = buttons;
-        if (touchInput.leftTriggerPressed || physicalL2Pressed ||
-            stickActionOutput.leftTriggerPressed) gamepadSoundMask |= (1u << 30);
-        if (touchInput.rightTriggerPressed || physicalR2Pressed ||
-            stickActionOutput.rightTriggerPressed) gamepadSoundMask |= (1u << 31);
-        if (controllerMode &&
-            (gamepadSoundMask & ~previousGamepadSoundMask) != 0u) {
-            ui_play_sound(UI_SOUND_GAMEPAD);
-        }
-        previousGamepadSoundMask = controllerMode ? gamepadSoundMask : 0u;
 
         ControllerFrameState currentState = {
             .flags = (uint8_t)((touchControlsActive ? 1u : 0u) |
@@ -5603,11 +5270,6 @@ int main(int argc, char **argv) {
         if (receiverConnected && osGetTime() - lastReceiverAckMs > RECEIVER_TIMEOUT_MS) {
             receiverConnected = false;
         }
-        if (receiverConnected != soundConnectionState) {
-            ui_play_sound(receiverConnected ? UI_SOUND_SUCCESS : UI_SOUND_DISCONNECT);
-            soundConnectionState = receiverConnected;
-        }
-
         const char *connectionStatus;
         if (lastError) {
             connectionStatus = UI_TEXT("Error al enviar UDP", "UDP send error");
@@ -5683,8 +5345,6 @@ int main(int argc, char **argv) {
         gspWaitForVBlank();
     }
 
-    ui_play_sound(UI_SOUND_CLOSE);
-    ui_sound_wait_for_playback();
     cleanup();
     gfxExit();
     if (returnToCaller) aptSetChainloaderToCaller();
