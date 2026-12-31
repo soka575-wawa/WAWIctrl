@@ -10,8 +10,11 @@ README = (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def function_body(name):
-    marker = f"static void {name}("
-    start = MAIN.rindex(marker)
+    markers = (f"static void {name}(", f"static bool {name}(")
+    starts = [MAIN.rfind(marker) for marker in markers]
+    start = max(starts)
+    if start < 0:
+        raise AssertionError(f"Function not found: {name}")
     opening = MAIN.index("{", start)
     depth = 0
     for offset in range(opening, len(MAIN)):
