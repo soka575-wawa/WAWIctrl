@@ -58,14 +58,15 @@ class HudUiTests(unittest.TestCase):
         self.assertNotIn("ui_draw_panel(&bottomConsole, 8, 40, 304, 192", bottom)
 
     def test_corner_controls_and_touch_hitboxes_match(self):
-        self.assertIn("36, 4, 80, 24", function_body("draw_config_tabs"))
-        self.assertIn("120, 4, 80, 24", function_body("draw_config_tabs"))
-        self.assertIn("204, 4, 80, 24", function_body("draw_config_tabs"))
+        self.assertIn("36, 8, 80, 24", function_body("draw_config_tabs"))
+        self.assertIn("120, 8, 80, 24", function_body("draw_config_tabs"))
+        self.assertIn("204, 8, 80, 24", function_body("draw_config_tabs"))
         self.assertIn("4, 4, 28, 24", function_body("draw_screen_power_icon"))
         self.assertIn("288, 4, 28, 24", function_body("draw_back_arrow_icon"))
         self.assertIn("touch->py < 32", MAIN)
         self.assertIn("touch->py >= 32", MAIN)
-        self.assertIn("touch_on_full_width_row(&pressedTouch, TOUCH_ROW_INTERFACE, 4)", MAIN)
+        self.assertIn("touchX >= 64 && touchX < 312", MAIN)
+        self.assertIn("touchY >= 176 && touchY < 200", MAIN)
 
     def test_editor_help_view_is_separate_and_has_no_battery(self):
         help_view = function_body("draw_gamepad_help")
@@ -106,6 +107,8 @@ class HudUiTests(unittest.TestCase):
     def test_back_and_power_sounds_are_directional(self):
         loop = MAIN[MAIN.index("while (aptMainLoop()) {"):]
         self.assertIn("if (!controllerMode && !tutorialMode &&", loop)
+        self.assertIn("touch_on_game_config(&pressedTouch)", loop)
+        self.assertIn("const bool poweringOn = controllerMode ? topScreenOff : both_screens_off();", loop)
         self.assertIn("audio_play(poweringOn ? SOUND_CLICK : SOUND_BACK);", loop)
         self.assertIn("if (both_screens_off() && touchPressed) {\n            audio_play(SOUND_CLICK);", loop)
 
