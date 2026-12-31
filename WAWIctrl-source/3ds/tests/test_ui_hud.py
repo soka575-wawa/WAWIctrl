@@ -1,4 +1,7 @@
 import pathlib
+import subprocess
+import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -100,6 +103,20 @@ class HudUiTests(unittest.TestCase):
     def test_button_text_is_rounded_to_nearest_console_cell(self):
         self.assertIn("int column = (x + 4) / 8;", MAIN)
         self.assertIn("int row = (y + 4) / 8;", MAIN)
+
+    def test_supplied_logo_png_generates_rgb565_header(self):
+        source = ROOT / "assets" / "wawictrl-hud-logo.png"
+        converter = ROOT / "tools" / "png_to_rgb565_header.py"
+        with tempfile.TemporaryDirectory() as directory:
+            output = pathlib.Path(directory) / "wawictrl_logo.generated.h"
+            subprocess.run(
+                [sys.executable, str(converter), str(source), str(output)],
+                check=True,
+            )
+            generated = output.read_text(encoding="utf-8")
+            self.assertIn("#define WAWICTRL_LOGO_WIDTH 48u", generated)
+            self.assertIn("#define WAWICTRL_LOGO_HEIGHT 48u", generated)
+            self.assertIn("wawictrlLogoOpaqueMask", generated)
 
 
 if __name__ == "__main__":
