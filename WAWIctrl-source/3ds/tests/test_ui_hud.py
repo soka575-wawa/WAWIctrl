@@ -40,17 +40,16 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("fflush(stdout);", MAIN)
         self.assertNotIn("static void ui_font_glyph(", MAIN)
 
-    def test_logo_implementation_is_removed(self):
-        self.assertNotIn('#include "ui_logo.h"', MAIN)
-        self.assertNotIn("ui_draw_logo", MAIN)
-        self.assertNotIn("WAWI_UI_LOGO", MAIN)
-        self.assertNotIn("ui_logo.h", README)
+    def test_logo_is_drawn_in_settings_footer_only(self):
+        self.assertIn('#include "../build/wawictrl_logo.generated.h"', MAIN)
+        self.assertIn("ui_draw_wawictrl_logo", MAIN)
+        self.assertIn("draw_settings_footer();", function_body("draw_bottom_controls"))
         self.assertIn('ui_draw_text_scaled(&topConsole, 18, 16, 180, "WAWIctrl"', function_body("draw_status_hud"))
 
     def test_lower_menu_uses_a_single_inset_panel(self):
         bottom = function_body("draw_bottom_controls")
-        self.assertIn("ui_fill_rect(&bottomConsole, 2, 2, 316, 236, UI_BORDER);", bottom)
-        self.assertIn("ui_fill_rect(&bottomConsole, 3, 3, 314, 234, UI_PANEL);", bottom)
+        self.assertIn("ui_draw_panel(&bottomConsole, 2, 2, 316, 236, UI_PANEL, UI_BORDER);", bottom)
+        self.assertNotIn("ui_fill_rect(&bottomConsole, 2, 2, 316, 236, UI_BORDER);", bottom)
         self.assertIn("drawingUiRow = newHudEnabled ? 5 : 4;", bottom)
         self.assertNotIn("ui_draw_panel(&bottomConsole, 4, 0, 312, 34", bottom)
         self.assertNotIn("ui_draw_panel(&bottomConsole, 8, 40, 304, 192", bottom)
@@ -73,18 +72,34 @@ class HudUiTests(unittest.TestCase):
 
     def test_input_sources_uses_one_panel(self):
         menu = function_body("draw_input_sources_menu")
-        self.assertIn("ui_fill_rect(&bottomConsole, 2, 2, 316, 236, UI_BORDER);", menu)
+        self.assertIn("ui_draw_panel(&bottomConsole, 2, 2, 316, 236, UI_PANEL, UI_BORDER);", menu)
         self.assertIn("subtitleWidth, subtitle, UI_MUTED, UI_PANEL);", menu)
         self.assertNotIn("ui_draw_panel(&bottomConsole, 4, 34, 312, 198", menu)
 
-    def test_temporary_audio_subsystem_and_logo_files_are_gone(self):
-        for token in ("soundEnabled", "uiSound", "ui_sound", "ui_play_sound",
-                      "UI_SOUND", "ndspInit", "ndspExit", "TOUCH_ROW_UI_SOUNDS"):
-            self.assertNotIn(token, MAIN)
-        self.assertIn("UI sounds are not implemented in this branch yet", README)
+    def test_embedded_audio_and_easter_egg_are_present(self):
+        for token in ("soundEnabled", "ndspInit", "ndspExit", "audio_play_random_egg",
+                      "SOUND_SEARCH_RECEIVERS", "SOUND_CONNECTION_SUCCESS",
+                      "SOUND_GAMEPAD_BUTTON", "SOUND_CLOSE"):
+            self.assertIn(token, MAIN)
+        self.assertIn("settingsLogoTapCount >= 26u", MAIN)
+        self.assertIn('"gracias wiwi<3"', MAIN)
+        self.assertIn("wawi_audio_egg1_start", MAIN)
+        self.assertIn('.incbin "../assets/egg1.wav"',
+                      (ROOT / "source" / "audio_assets.s").read_text(encoding="utf-8"))
+        self.assertIn("RGB565", README)
         self.assertFalse((ROOT / "assets" / "sounds").exists())
         self.assertFalse((ROOT / "tools" / "install_sounds_to_sd.sh").exists())
-        self.assertFalse((ROOT / "source" / "ui_logo.h").exists())
+
+    def test_settings_footer_has_separate_logo_and_sound_hitboxes(self):
+        for token in ("touch_on_settings_logo(&pressedTouch)",
+                      "touch_on_settings_sound(&pressedTouch)",
+                      "touch_on_settings_tutorial(&pressedTouch)",
+                      "touch_on_settings_inputs(&pressedTouch)"):
+            self.assertIn(token, MAIN)
+
+    def test_button_text_is_rounded_to_nearest_console_cell(self):
+        self.assertIn("int column = (x + 4) / 8;", MAIN)
+        self.assertIn("int row = (y + 4) / 8;", MAIN)
 
 
 if __name__ == "__main__":
