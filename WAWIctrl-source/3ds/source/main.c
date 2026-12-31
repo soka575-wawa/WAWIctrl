@@ -2468,111 +2468,72 @@ static void ui_fill_round_rect(PrintConsole *console, int x, int y, int width,
 }
 
 /* Compact 5x7 alphabet: a crisp, deliberately restrained HUD font. */
-static void ui_font_glyph(char character, uint8_t rows[7]) {
-    static const uint8_t glyphs[36][7] = {
-        {14,17,17,31,17,17,17}, {30,17,17,30,17,17,30},
-        {15,16,16,16,16,16,15}, {30,17,17,17,17,17,30},
-        {31,16,16,30,16,16,31}, {31,16,16,30,16,16,16},
-        {15,16,16,23,17,17,15}, {17,17,17,31,17,17,17},
-        {14,4,4,4,4,4,14}, {7,2,2,2,18,18,12},
-        {17,18,20,24,20,18,17}, {16,16,16,16,16,16,31},
-        {17,27,21,21,17,17,17}, {17,25,21,19,17,17,17},
-        {14,17,17,17,17,17,14}, {30,17,17,30,16,16,16},
-        {14,17,17,17,21,18,13}, {30,17,17,30,20,18,17},
-        {15,16,16,14,1,1,30}, {31,4,4,4,4,4,4},
-        {17,17,17,17,17,17,14}, {17,17,17,17,17,10,4},
-        {17,17,17,21,21,21,10}, {17,17,10,4,10,17,17},
-        {17,17,10,4,4,4,4}, {31,1,2,4,8,16,31},
-        {14,17,19,21,25,17,14}, {4,12,4,4,4,4,14},
-        {14,17,1,2,4,8,31}, {30,1,1,14,1,1,30},
-        {2,6,10,18,31,2,2}, {31,16,16,30,1,1,30},
-        {14,16,16,30,17,17,14}, {31,1,2,4,8,8,8},
-        {14,17,17,14,17,17,14}, {14,17,17,15,1,1,14}
-    };
-    if (character >= 'a' && character <= 'z') character = (char)(character - 'a' + 'A');
-    memset(rows, 0, 7);
-    if (character >= 'A' && character <= 'Z') {
-        memcpy(rows, glyphs[character - 'A'], 7);
-        return;
-    }
-    if (character >= '0' && character <= '9') {
-        memcpy(rows, glyphs[26 + character - '0'], 7);
-        return;
-    }
-    switch (character) {
-        case ':': rows[1]=4; rows[2]=4; rows[4]=4; rows[5]=4; break;
-        case '.': rows[6]=4; break;
-        case ',': rows[5]=4; rows[6]=8; break;
-        case '-': rows[3]=14; break;
-        case '_': rows[6]=31; break;
-        case '/': rows[0]=1; rows[1]=2; rows[2]=2; rows[3]=4; rows[4]=8; rows[5]=8; rows[6]=16; break;
-        case '+': rows[2]=4; rows[3]=14; rows[4]=4; break;
-        case '%': rows[0]=17; rows[1]=2; rows[2]=4; rows[3]=8; rows[4]=17; break;
-        case '?': rows[0]=14; rows[1]=17; rows[2]=1; rows[3]=2; rows[4]=4; rows[6]=4; break;
-        case '!': rows[0]=4; rows[1]=4; rows[2]=4; rows[3]=4; rows[5]=4; rows[6]=4; break;
-        case '[': rows[0]=14; rows[1]=8; rows[2]=8; rows[3]=8; rows[4]=8; rows[5]=8; rows[6]=14; break;
-        case ']': rows[0]=14; rows[1]=2; rows[2]=2; rows[3]=2; rows[4]=2; rows[5]=2; rows[6]=14; break;
-        case '(': rows[0]=2; rows[1]=4; rows[2]=8; rows[3]=8; rows[4]=8; rows[5]=4; rows[6]=2; break;
-        case ')': rows[0]=8; rows[1]=4; rows[2]=2; rows[3]=2; rows[4]=2; rows[5]=4; rows[6]=8; break;
-        case '=': rows[2]=14; rows[4]=14; break;
-        case ' ': default: break;
-    }
+static int ui_console_draw_text(PrintConsole *console, int x, int y, int maxWidth,
+                                  const char *text, UiColor foreground, UiColor background) {
+    if (!console || !text || maxWidth < 8) return 0;
+
+    const int screenWidth = console == &topConsole ? 400 : 320;
+    int column = x / 8;
+    int row = y / 8;
+    if (column < 0 || row < 0 || row >= 30 || column >= screenWidth / 8) return 0;
+
+    int maxCells = maxWidth / 8;
+    const int screenCells = screenWidth / 8 - column;
+    if (maxCells > screenCells) maxCells = screenCells;
+    if (maxCells <= 0) return 0;
+
+    size_t length = strlen(text);
+    if (length > (size_t)maxCells) length = (size_t)maxCells;
+    if (length == 0u) return 0;
+
+    consoleSelect(console);
+    printf("\x1b[%d;%dH\x1b[38;2;%u;%u;%u;48;2;%u;%u;%u;%.*s\x1b[0m",
+           row + 1, column + 1,
+           (unsigned int)foreground.r, (unsigned int)foreground.g, (unsigned int)foreground.b,
+           (unsigned int)background.r, (unsigned int)background.g, (unsigned int)background.b,
+           (int)length, text);
+    return (int)length * 8;
 }
 
 static int ui_draw_text_scaled(PrintConsole *console, int x, int y, int maxWidth,
                                const char *text, UiColor foreground, unsigned int scale) {
-    if (!console || !console->frameBuffer || !text || maxWidth <= 0) return 0;
-    if (scale < 1u) scale = 1u;
-    if (scale > 3u) scale = 3u;
-    const int screenWidth = console == &topConsole ? 400 : 320;
-    const int advance = 6 * (int)scale;
-    const u16 pixel = ui_rgb565(foreground);
-    int drawn = 0;
-    for (const char *cursor = text; *cursor && (drawn + 1) * advance <= maxWidth; ++cursor) {
-        uint8_t glyph[7];
-        ui_font_glyph(*cursor, glyph);
-        for (int row = 0; row < 7; ++row) {
-            for (int sy = 0; sy < (int)scale; ++sy) {
-                const int py = y + row * (int)scale + sy;
-                if (py < 0 || py >= 240) continue;
-                for (int column = 0; column < 5; ++column) {
-                    if ((glyph[row] & (1u << (4 - column))) == 0u) continue;
-                    for (int sx = 0; sx < (int)scale; ++sx) {
-                        const int px = x + drawn * advance + column * (int)scale + sx;
-                        if (px >= 0 && px < screenWidth)
-                            console->frameBuffer[px * 240 + (239 - py)] = pixel;
-                    }
-                }
-            }
-        }
-        ++drawn;
-    }
-    return drawn * advance;
+    /* Keep the old call signature, but always use the 3DS standard 8x8 console font. */
+    (void)scale;
+    return ui_console_draw_text(console, x, y, maxWidth, text, foreground, UI_PANEL);
 }
 
 static int ui_draw_text(PrintConsole *console, int x, int y, int maxWidth,
                         const char *text, UiColor foreground) {
-    return ui_draw_text_scaled(console, x, y, maxWidth, text, foreground, 1u);
+    return ui_console_draw_text(console, x, y, maxWidth, text, foreground, uiLineBg);
 }
 
 static void ui_draw_text_wrapped(PrintConsole *console, int x, int y, int maxWidth,
                                  const char *text, UiColor foreground,
                                  unsigned int scale, unsigned int lineHeight,
                                  unsigned int maxLines) {
-    if (!console || !text || !text[0] || maxWidth <= 0 || scale == 0u) return;
-    const size_t maxChars = (size_t)(maxWidth / (6u * scale));
+    (void)scale;
+    if (!console || !text || !text[0] || maxWidth < 8 || maxLines == 0u) return;
+    const size_t maxChars = (size_t)(maxWidth / 8);
     if (maxChars == 0u) return;
+
+    if (lineHeight < 8u) lineHeight = 8u;
     unsigned int line = 0;
     while (*text && line < maxLines) {
-        size_t remaining = strlen(text);
+        const size_t remaining = strlen(text);
         size_t take = remaining < maxChars ? remaining : maxChars;
         if (remaining > maxChars) {
             size_t split = take;
             while (split > 0u && text[split] != ' ') --split;
             if (split > 0u) take = split;
         }
-        ui_draw_text_scaled(console, x, y + (int)(line * lineHeight),
-                            maxWidth, text, foreground, scale);
+
+        char visible[UI_CACHE_WIDTH];
+        if (take >= sizeof(visible)) take = sizeof(visible) - 1u;
+        memcpy(visible, text, take);
+        visible[take] = '\0';
+        (void)ui_draw_text_scaled(console, x,
+                                  y + (int)(line * lineHeight),
+                                  maxWidth, visible, foreground, 1u);
         text += take;
         while (*text == ' ') ++text;
         ++line;
@@ -2651,8 +2612,7 @@ static void ui_print_label(PrintConsole *console, int x, int y, int width,
                            const char *label, UiColor foreground, UiColor background) {
     if (!console || !label || width < 6) return;
     if (newHudEnabled) {
-        (void)background;
-        (void)ui_draw_text(console, x, y, width, label, foreground);
+        (void)ui_console_draw_text(console, x, y, width, label, foreground, background);
         return;
     }
     size_t length = strlen(label);
@@ -2673,13 +2633,13 @@ static void ui_draw_button(PrintConsole *console, int x, int y, int width, int h
     ui_draw_panel(console, x, y, width, height, fill,
                   selected ? UI_ACCENT : UI_BORDER);
     char visible[UI_CACHE_WIDTH];
-    const int charWidth = newHudEnabled ? 6 : 8;
+    const int charWidth = 8;
     const int maxCells = width > 8 ? (width - 8) / charWidth : 0;
     snprintf(visible, sizeof(visible), "%.*s", maxCells, label ? label : "");
     const int textWidth = (int)strlen(visible) * charWidth;
-    const int textHeight = newHudEnabled ? 7 : 8;
+    const int textHeight = 8;
     const int textX = x + (width - textWidth) / 2;
-    const int textY = y + (height - textHeight) / 2;
+    const int textY = ((y + (height - textHeight) / 2 + 4) / 8) * 8;
     ui_print_label(console, textX, textY, textWidth,
                    visible, UI_TEXT_COLOR, fill);
 }
@@ -2708,8 +2668,9 @@ static void print_ui_line(int width, const char *format, ...) {
     va_end(args);
 
     if (width < 0) width = 0;
-    if (width >= UI_CACHE_WIDTH) width = UI_CACHE_WIDTH - 1;
+    if (drawingBottomUi && newHudEnabled && width > 36) width = 36;
     if (!drawingBottomUi && width > 48) width = 48;
+    if (width >= UI_CACHE_WIDTH) width = UI_CACHE_WIDTH - 1;
     snprintf(rendered, sizeof(rendered), "%-*.*s", width, width, line);
 
     char (*cache)[UI_CACHE_WIDTH] = drawingBottomUi ? bottomUiCache : topUiCache;
@@ -2720,12 +2681,10 @@ static void print_ui_line(int width, const char *format, ...) {
         unsigned int startColumn = drawingBottomUi ? 1 : 2;
         if (newHudEnabled) {
             PrintConsole *console = drawingBottomUi ? &bottomConsole : &topConsole;
-            const int x = 8;
+            const int x = drawingBottomUi ? 16 : 8;
             const int y = ((int)drawingUiRow - 1) * 8;
-            const int pixelWidth = drawingBottomUi
-                ? (width > 2 ? (width - 2) * 8 : width * 8)
-                : width * 8;
-            (void)ui_draw_text(console, x, y, pixelWidth, line, uiLineFg);
+            const int pixelWidth = width * 8;
+            (void)ui_draw_text(console, x, y, pixelWidth, rendered, uiLineFg);
         } else {
             printf("\x1b[%u;%uH\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um%s\x1b[0m",
                    drawingUiRow, startColumn,
@@ -2744,6 +2703,7 @@ static void print_ui_wrapped(int width, const char *text) {
         return;
     }
 
+    if (drawingBottomUi && newHudEnabled && width > 36) width = 36;
     while (*text && drawingUiRow <= UI_CACHE_ROWS) {
         size_t remaining = strlen(text);
         size_t take = remaining < (size_t)width ? remaining : (size_t)width;
@@ -2839,8 +2799,8 @@ static void draw_status_hud(const char *targetIp, int targetPort,
         ui_fill_rect(&topConsole, 0, 0, 400, 240, UI_BACKGROUND);
         ui_draw_panel(&topConsole, 8, 7, 384, 28, UI_PANEL, UI_BORDER);
         ui_draw_logo(&topConsole, 14, 9, 24);
-        ui_draw_text_scaled(&topConsole, 47, 14, 118, "WAWIctrl",
-                            UI_TEXT_COLOR, 2u);
+        ui_draw_text_scaled(&topConsole, 48, 16, 120, "WAWIctrl",
+                            UI_TEXT_COLOR, 1u);
 
         ui_draw_panel(&topConsole, 8, 40, 384, 44, UI_PANEL, UI_BORDER);
         ui_print_label(&topConsole, 18, 45, 100,
@@ -3027,25 +2987,25 @@ static void draw_gamepad_help_hud(void) {
             "MOVE / EDIT", "HOLD / L2-R2 / MACROS"
         };
         static const char *const bodyEs[4] = {
-            "RECUPERAR restaura controles ocultos. PLANTILLAS guarda, carga y renombra distribuciones.",
-            "FISICOS reasigna botones. STICK activa el boton elegido al superar el umbral.",
-            "EDITAR abre opciones. MOVER arrastra controles sin abrirlos. Se guarda automaticamente.",
-            "HOLD mantiene pulsado. L2/R2 son analogicos o digitales. M1-M4 ejecutan macros."
+            "RECUPERAR restaura controles ocultos. PLANTILLAS guarda, carga o renombra distribuciones.",
+            "FISICOS permite reasignar botones. STICK activa el boton al superar el umbral configurado.",
+            "EDITAR abre las opciones. MOVER arrastra el control sin abrir el editor. Se guarda automaticamente.",
+            "HOLD mantiene el boton pulsado. L2/R2 tienen modo analogico o digital. M1-M4 ejecutan macros."
         };
         static const char *const bodyEn[4] = {
-            "RESTORE brings back hidden controls. TEMPLATES saves, loads and renames layouts.",
-            "PHYSICAL remaps buttons. STICK activates the selected button past its threshold.",
-            "EDIT opens options. MOVE drags controls without opening them. Changes save automatically.",
-            "HOLD keeps a button pressed. L2/R2 are analog or digital. M1-M4 run macros."
+            "RESTORE brings back hidden controls. TEMPLATES saves, loads or renames layouts.",
+            "PHYSICAL remaps buttons. STICK activates a button after it passes the configured threshold.",
+            "EDIT opens the options. MOVE drags a control without opening its editor. Changes save automatically.",
+            "HOLD keeps a button pressed. L2/R2 have analog or digital mode. M1-M4 run macros."
         };
         for (unsigned int i = 0; i < 4; ++i) {
             const int y = 44 + (int)i * 46;
             ui_draw_panel(&topConsole, 8, y, 384, 42, UI_PANEL, UI_BORDER);
             const char *title = currentLanguage == LANG_ES ? titlesEs[i] : titlesEn[i];
             const char *body = currentLanguage == LANG_ES ? bodyEs[i] : bodyEn[i];
-            ui_draw_text_scaled(&topConsole, 18, y + 4, 364, title, UI_ACCENT, 2u);
-            ui_draw_text_wrapped(&topConsole, 18, y + 21, 364, body,
-                                 UI_TEXT_COLOR, 1u, 9u, 2u);
+            ui_draw_text_scaled(&topConsole, 16, y + 4, 368, title, UI_ACCENT, 1u);
+            ui_draw_text_wrapped(&topConsole, 16, y + 16, 368, body,
+                                 UI_TEXT_COLOR, 1u, 8u, 3u);
         }
         topHudView = 2;
         topUiNeedsRedraw = false;
@@ -3409,10 +3369,10 @@ static void draw_tutorial_page(void) {
     const char *body = currentLanguage == LANG_ES
         ? bodyEs[tutorialPage] : bodyEn[tutorialPage];
     if (newHudEnabled) {
-        ui_draw_text_scaled(&bottomConsole, 18, 45, 284, title,
-                            UI_ACCENT, 2u);
-        ui_draw_text_wrapped(&bottomConsole, 18, 72, 284, body,
-                             UI_TEXT_COLOR, 2u, 15u, 8u);
+        ui_draw_text_scaled(&bottomConsole, 16, 44, 288, title,
+                            UI_ACCENT, 1u);
+        ui_draw_text_wrapped(&bottomConsole, 16, 60, 288, body,
+                             UI_TEXT_COLOR, 1u, 8u, 14u);
     } else {
         drawingUiRow = 4;
         ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
@@ -3433,8 +3393,7 @@ static void draw_input_sources_menu(void);
 static void draw_bottom_controls(const char *statusMessage) {
     ui_draw_bottom_base();
     if (newHudEnabled) {
-        ui_draw_panel(&bottomConsole, 4, 0, 312, 34, UI_PANEL, UI_BORDER);
-        ui_draw_panel(&bottomConsole, 8, 40, 304, 192, UI_PANEL, UI_BORDER);
+        ui_draw_panel(&bottomConsole, 2, 0, 316, 238, UI_PANEL, UI_BORDER);
     }
     memset(bottomUiCache, 0, sizeof(bottomUiCache));
     memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
@@ -3455,9 +3414,9 @@ static void draw_bottom_controls(const char *statusMessage) {
     if (comboCaptureMode != CAPTURE_NONE) {
         draw_screen_power_icon();
         draw_back_arrow_icon();
-        ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+        ui_set_text_style(UI_ACCENT, UI_PANEL);
         print_ui_line(40, "%s", UI_TEXT("CONFIGURAR ATAJO", "CONFIGURE SHORTCUT"));
-        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        ui_set_text_style(UI_MUTED, UI_PANEL);
         print_ui_wrapped(40, UI_TEXT("Manten pulsados los botones que formaran el atajo.",
                                       "Hold the buttons that will form the shortcut."));
         drawingUiRow = 9;
@@ -3469,12 +3428,12 @@ static void draw_bottom_controls(const char *statusMessage) {
     }
 
     draw_config_tabs();
-    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+    ui_set_text_style(UI_ACCENT, UI_PANEL);
 
     if (configTab == 0) {
         if (receiverDiscoveryMenuMode && discoveredReceiverCount > 1) {
             print_ui_line(40, "%s", UI_TEXT("RECEPTORES ENCONTRADOS", "FOUND RECEIVERS"));
-            ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+            ui_set_text_style(UI_MUTED, UI_PANEL);
             print_ui_wrapped(40, UI_TEXT("Toca un receptor para conectarte. Usa la flecha para volver.",
                                           "Tap a receiver to connect. Use the arrow to return."));
             drawingUiRow = 8;
@@ -3486,7 +3445,7 @@ static void draw_bottom_controls(const char *statusMessage) {
             }
         } else {
             print_ui_line(40, "%s", UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION"));
-            ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+            ui_set_text_style(UI_MUTED, UI_PANEL);
             print_ui_wrapped(40, UI_TEXT("Configura el destino del receptor y la red local.",
                                           "Configure the receiver endpoint and local network."));
             drawingUiRow = 8;
@@ -3512,7 +3471,7 @@ static void draw_bottom_controls(const char *statusMessage) {
     } else if (configTab == 1) {
         const char *shortcutsTitle = UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS");
         print_ui_line(40, "%s", shortcutsTitle);
-        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        ui_set_text_style(UI_MUTED, UI_PANEL);
         print_ui_wrapped(40, UI_TEXT("Captura la combinacion que mantengas pulsada.",
                                       "Capture the button combination you hold."));
         print_ui_wrapped(40, UI_TEXT("Los atajos no se envian al juego.",
@@ -3524,12 +3483,12 @@ static void draw_bottom_controls(const char *statusMessage) {
     } else if (resetConfirmPending) {
         print_ui_line(40, "%s", UI_TEXT("RESTABLECER CONFIGURACION?",
                                         "RESET CONFIGURATION?"));
-        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        ui_set_text_style(UI_MUTED, UI_PANEL);
         print_ui_wrapped(40, UI_TEXT(
             "Se restauran idioma, paleta, brillo, puerto, atajos y diseno del mando. La IP se conserva.",
             "Restores language, palette, brightness, port, shortcuts and gamepad layout. The receiver IP is kept."));
         if (statusMessage && statusMessage[0]) {
-            ui_set_text_style(UI_WARNING, UI_BACKGROUND);
+            ui_set_text_style(UI_WARNING, UI_PANEL);
             print_ui_wrapped(40, statusMessage);
         }
         drawingUiRow = TOUCH_ROW_CONFIRM;
@@ -3541,11 +3500,11 @@ static void draw_bottom_controls(const char *statusMessage) {
         snprintf(themeLabel, sizeof(themeLabel), UI_TEXT("COLOR: %s", "COLOR: %s"),
                  current_theme_name());
         print_ui_line(40, "%s", UI_TEXT("AJUSTES", "SETTINGS"));
-        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        ui_set_text_style(UI_MUTED, UI_PANEL);
         print_ui_wrapped(40, UI_TEXT("Idioma, brillo, diseno del mando y paleta.",
                                       "Language, brightness, gamepad layout and palette."));
         if (statusMessage && statusMessage[0]) {
-            ui_set_text_style(UI_WARNING, UI_BACKGROUND);
+            ui_set_text_style(UI_WARNING, UI_PANEL);
             print_ui_wrapped(40, statusMessage);
         }
         drawingUiRow = 8;
@@ -3583,7 +3542,7 @@ static void draw_input_sources_menu(void) {
     draw_back_arrow_icon();
     const char *title = UI_TEXT("FUENTES DE ENTRADA", "INPUT SOURCES");
     const char *subtitle = UI_TEXT("Selecciona las entradas a transmitir.", "Choose inputs to transmit.");
-    const int titleCharWidth = newHudEnabled ? 6 : 8;
+    const int titleCharWidth = 8;
     const int titleWidth = (int)strlen(title) * titleCharWidth;
     const int subtitleWidth = (int)strlen(subtitle) * titleCharWidth;
     ui_print_label(&bottomConsole, (320 - titleWidth) / 2, 4,

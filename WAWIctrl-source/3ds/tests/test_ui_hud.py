@@ -38,16 +38,27 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("ui_draw_logo(&topConsole", MAIN)
         self.assertIn("if (topHudView != 1 || topUiNeedsRedraw)", MAIN)
         self.assertNotIn("ui_fill_rect(&topConsole, 0, 0, 400, 3, UI_ACCENT);", MAIN)
+        self.assertIn('ui_draw_text_scaled(&topConsole, 48, 16, 120, "WAWIctrl"', MAIN)
         hud = function_body("draw_status_hud")
         self.assertEqual(hud.count("ui_fill_rect(&topConsole, 0, 0, 400, 240, UI_BACKGROUND);"), 1)
 
-    def test_text_is_transparent_and_tutorial_uses_large_wrapped_font(self):
-        line_renderer = function_body("print_ui_line")
-        self.assertNotIn("ui_fill_rect(console, x, y, pixelWidth, 8, uiLineBg);", line_renderer)
-        self.assertIn("static void ui_draw_text_wrapped(", MAIN)
+    def test_all_new_hud_text_uses_standard_console_font(self):
+        self.assertIn("static int ui_console_draw_text(", MAIN)
+        self.assertIn("consoleSelect(console);", MAIN)
+        self.assertNotIn("static void ui_font_glyph(", MAIN)
+        self.assertIn("const int charWidth = 8;", MAIN)
         tutorial = function_body("draw_tutorial_page")
-        self.assertIn("ui_draw_text_scaled(&bottomConsole, 18, 45", tutorial)
-        self.assertIn("UI_TEXT_COLOR, 2u, 15u, 8u", tutorial)
+        self.assertIn("ui_draw_text_scaled(&bottomConsole, 16, 44", tutorial)
+        self.assertIn("UI_TEXT_COLOR, 1u, 8u, 14u", tutorial)
+
+    def test_bottom_tabs_use_one_full_panel_and_aligned_copy(self):
+        bottom = function_body("draw_bottom_controls")
+        self.assertIn("ui_draw_panel(&bottomConsole, 2, 0, 316, 238", bottom)
+        self.assertNotIn("ui_draw_panel(&bottomConsole, 4, 0, 312, 34", bottom)
+        self.assertNotIn("ui_draw_panel(&bottomConsole, 8, 40, 304, 192", bottom)
+        line_renderer = function_body("print_ui_line")
+        self.assertIn("drawingBottomUi ? 16 : 8", line_renderer)
+        self.assertIn("width > 36", line_renderer)
 
     def test_editor_has_own_top_view_and_never_draws_battery(self):
         help_renderer = function_body("draw_gamepad_help")
