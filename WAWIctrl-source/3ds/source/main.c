@@ -3107,14 +3107,6 @@ static void draw_credits_screen(void) {
                             "Gutierrez",
                             UI_TEXT_COLOR, UI_PANEL);
 
-    ui_print_label(&bottomConsole, 72, 168, 240,
-                   "GRAFICOS Y SONIDOS", UI_ACCENT, UI_PANEL);
-    ui_print_label(&bottomConsole, 72, 184, 240,
-                   "CREADOS CON:", UI_ACCENT, UI_PANEL);
-    ui_print_label(&bottomConsole, 72, 200, 240,
-                   "Ibis Paint, FL Studio y", UI_TEXT_COLOR, UI_PANEL);
-    ui_print_label(&bottomConsole, 72, 216, 240,
-                   "KROG DSN 12 for 3DS", UI_TEXT_COLOR, UI_PANEL);
     if (creditsEggRevealed) {
         ui_print_label(&bottomConsole, 92, 232, 216,
                        "gracias wiwi<3", UI_ACCENT, UI_PANEL);
