@@ -1192,6 +1192,8 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     bool portOk = save_port(*targetPort);
     bool comboOk = save_combos();
     bool langOk = save_language();
+    soundEnabled = true;
+    bool soundOk = save_sound_enabled();
     bool uiPreferencesOk = save_ui_preferences();
     currentThemeIndex = 0;
     apply_ui_theme();
@@ -1211,7 +1213,7 @@ static void reset_configuration(char targetIp[INET_ADDRSTRLEN], int *targetPort,
     stickActionsMenuMode = false;
     stickActionStickSelected = false;
     stickActionButtonMenuMode = false;
-    if (portOk && comboOk && langOk && uiPreferencesOk && themeOk && brightnessOk && layoutOk && remapOk && inputSourcesOk && stickActionsOk)
+    if (portOk && comboOk && langOk && soundOk && uiPreferencesOk && themeOk && brightnessOk && layoutOk && remapOk && inputSourcesOk && stickActionsOk)
         snprintf(statusMessage, 96, "%s", UI_TEXT("Ajustes restaurados. IP conservada.", "Settings restored. IP kept."));
     else
         snprintf(statusMessage, 96, "%s", UI_TEXT("Valores restaurados; hubo un error al guardar en SD.", "Settings restored; there was an error saving to SD."));
