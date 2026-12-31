@@ -117,14 +117,18 @@ class HudUiTests(unittest.TestCase):
 
     def test_credits_page_uses_transparent_hd_logo_and_tap_easter_egg(self):
         credits = function_body("draw_credits_screen")
-        self.assertIn("ui_draw_panel(&bottomConsole, 6, 160, 57, 57", credits)
-        self.assertIn("ui_draw_wawictrl_logo(&bottomConsole, 8, 162, 54, 54);", credits)
+        self.assertIn("ui_draw_panel(&bottomConsole, 6, 176, 57, 57", credits)
+        self.assertIn("ui_draw_wawictrl_logo(&bottomConsole, 8, 178, 54, 54);", credits)
+        self.assertIn('"GRAFICOS Y SONIDOS"', credits)
+        self.assertIn('"CREADOS CON:"', credits)
+        self.assertIn('"Ibis Paint, FL Studio y"', credits)
+        self.assertIn('"KROG DSN 12 for 3DS"', credits)
         self.assertIn("android_foreground.png", (ROOT / "Makefile").read_text(encoding="utf-8"))
         self.assertIn("touch_on_credits_logo(&pressedTouch)", MAIN)
         self.assertIn("creditsLogoTapCount >= 26u", MAIN)
         self.assertIn('"gracias wiwi<3"', credits)
         hitbox = function_body("touch_on_credits_logo")
-        self.assertIn("t->px < 63 && t->py >= 160 && t->py < 217", hitbox)
+        self.assertIn("t->px < 63 && t->py >= 176 && t->py < 233", hitbox)
 
     def test_settings_grid_order_and_single_brightness_control(self):
         settings = function_body("draw_bottom_controls")
@@ -185,6 +189,10 @@ class HudUiTests(unittest.TestCase):
         self.assertIn('ui_print_label(&topConsole, 214, 97, 170,', hud)
         self.assertIn('ui_print_label(&topConsole, 18, 177, 360,', hud)
         self.assertIn('ui_print_label(&topConsole, 32, 64, 354, status', hud)
+        self.assertIn('ui_shift_console_line_up(&topConsole, 32, 64, 354, 4, UI_PANEL);', hud)
+        shift = function_body("ui_shift_console_line_up")
+        self.assertIn("sourceY - pixelsUp + dy", shift)
+        self.assertIn("for (int dy = 8 - pixelsUp; dy < 8; ++dy)", shift)
 
     def test_physical_input_buttons_are_centered_in_their_panel(self):
         hud = function_body("draw_status_hud")
@@ -218,8 +226,8 @@ class HudUiTests(unittest.TestCase):
                 check=True,
             )
             generated = output.read_text(encoding="utf-8")
-            self.assertIn("#define WAWICTRL_LOGO_WIDTH 72u", generated)
-            self.assertIn("#define WAWICTRL_LOGO_HEIGHT 72u", generated)
+            self.assertIn("#define WAWICTRL_LOGO_WIDTH 54u", generated)
+            self.assertIn("#define WAWICTRL_LOGO_HEIGHT 54u", generated)
             self.assertIn("wawictrlLogoOpaqueMask", generated)
             self.assertIn("resize_rgba_area", converter.read_text(encoding="utf-8"))
 

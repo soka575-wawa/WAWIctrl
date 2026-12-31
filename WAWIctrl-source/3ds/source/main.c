@@ -2454,6 +2454,37 @@ static void ui_print_label(PrintConsole *console, int x, int y, int width,
     (void)ui_console_draw_text(console, x, y, width, label, foreground, background);
 }
 
+/* Shift a freshly printed 8x8 console row by a few pixels for pixel-level alignment. */
+static void ui_shift_console_line_up(PrintConsole *console, int x, int renderedY,
+                                     int width, int pixelsUp, UiColor background) {
+    if (!console || !console->frameBuffer || width <= 0 ||
+        pixelsUp <= 0 || pixelsUp >= 8) return;
+
+    const int screenWidth = console == &topConsole ? 400 : 320;
+    const int column = (x + 4) / 8;
+    int maxCells = width / 8;
+    if (column < 0 || column >= screenWidth / 8 || maxCells <= 0) return;
+    const int screenCells = screenWidth / 8 - column;
+    if (maxCells > screenCells) maxCells = screenCells;
+
+    const int sourceY = ((renderedY + 4) / 8) * 8;
+    if (sourceY < pixelsUp || sourceY + 8 > 240) return;
+
+    const u16 backgroundPixel = ui_rgb565(background);
+    const int startX = column * 8;
+    const int endX = startX + maxCells * 8;
+    for (int px = startX; px < endX; ++px) {
+        u16 *columnPixels = &console->frameBuffer[px * 240];
+        u16 glyphRow[8];
+        for (int dy = 0; dy < 8; ++dy)
+            glyphRow[dy] = columnPixels[239 - (sourceY + dy)];
+        for (int dy = 0; dy < 8; ++dy)
+            columnPixels[239 - (sourceY - pixelsUp + dy)] = glyphRow[dy];
+        for (int dy = 8 - pixelsUp; dy < 8; ++dy)
+            columnPixels[239 - (sourceY + dy)] = backgroundPixel;
+    }
+}
+
 static void ui_print_centered_label_in(PrintConsole *console, int areaX, int y,
                                        int areaWidth, const char *label,
                                        UiColor foreground, UiColor background) {
@@ -2664,6 +2695,7 @@ static void draw_status_hud(const char *targetIp, int targetPort,
             ? UI_GOOD : UI_WARNING;
         ui_draw_circle(&topConsole, 25, 64, 4, connectionColor, UI_TEXT_COLOR);
         ui_print_label(&topConsole, 32, 64, 354, status, connectionColor, UI_PANEL);
+        ui_shift_console_line_up(&topConsole, 32, 64, 354, 4, UI_PANEL);
         ui_print_label(&topConsole, 18, 72, 366, endpoint, UI_TEXT_COLOR, UI_PANEL);
         snprintf(cachedConnection, sizeof(cachedConnection), "%s", status);
         snprintf(cachedEndpoint, sizeof(cachedEndpoint), "%s", endpoint);
@@ -3032,7 +3064,7 @@ static void draw_input_sources_menu(void);
 
 
 static bool touch_on_credits_logo(const touchPosition *t) {
-    return t && t->px >= 6 && t->px < 63 && t->py >= 160 && t->py < 217;
+    return t && t->px >= 6 && t->px < 63 && t->py >= 176 && t->py < 233;
 }
 
 static void draw_shortcuts_menu(void) {
@@ -3052,8 +3084,8 @@ static void draw_shortcuts_menu(void) {
 static void draw_credits_screen(void) {
     draw_screen_power_icon();
     draw_back_arrow_icon();
-    ui_draw_panel(&bottomConsole, 6, 160, 57, 57, UI_PANEL_ALT, UI_BORDER);
-    ui_draw_wawictrl_logo(&bottomConsole, 8, 162, 54, 54);
+    ui_draw_panel(&bottomConsole, 6, 176, 57, 57, UI_PANEL_ALT, UI_BORDER);
+    ui_draw_wawictrl_logo(&bottomConsole, 8, 178, 54, 54);
 
     ui_print_centered_label(&bottomConsole, 40,
                             UI_TEXT("CREDITOS", "CREDITS"),
@@ -3074,6 +3106,15 @@ static void draw_credits_screen(void) {
     ui_print_centered_label(&bottomConsole, 152,
                             "Gutierrez",
                             UI_TEXT_COLOR, UI_PANEL);
+
+    ui_print_label(&bottomConsole, 72, 168, 240,
+                   "GRAFICOS Y SONIDOS", UI_ACCENT, UI_PANEL);
+    ui_print_label(&bottomConsole, 72, 184, 240,
+                   "CREADOS CON:", UI_ACCENT, UI_PANEL);
+    ui_print_label(&bottomConsole, 72, 200, 240,
+                   "Ibis Paint, FL Studio y", UI_TEXT_COLOR, UI_PANEL);
+    ui_print_label(&bottomConsole, 72, 216, 240,
+                   "KROG DSN 12 for 3DS", UI_TEXT_COLOR, UI_PANEL);
     if (creditsEggRevealed) {
         ui_print_label(&bottomConsole, 92, 204, 216,
                        "gracias wiwi<3", UI_ACCENT, UI_PANEL);
