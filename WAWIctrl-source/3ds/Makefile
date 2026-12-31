@@ -7,6 +7,7 @@ $(error No se encontro DEVKITARM. Abre una terminal nueva de Linux Mint e intent
 endif
 
 TOPDIR ?= $(CURDIR)
+LOGO_HEADER := $(TOPDIR)/build/wawictrl_logo.generated.h
 
 TARGET := WAWIctrl
 APP_TITLE := WAWIctrl for Nintendo 3DS
@@ -21,6 +22,9 @@ MAKEROM ?= makerom
 BANNER_IMAGE := assets/banner.png
 BANNER_AUDIO := assets/banner.wav
 RSF_PATH := assets/WAWIctrl.rsf
+
+$(LOGO_HEADER): $(TOPDIR)/assets/wawictrl-hud-logo.png $(TOPDIR)/tools/png_to_rgb565_header.py
+	@python3 "$(TOPDIR)/tools/png_to_rgb565_header.py" "$(TOPDIR)/assets/wawictrl-hud-logo.png" "$@"
 
 include $(DEVKITARM)/3ds_rules
 
@@ -71,6 +75,8 @@ endif
 export OFILES_SOURCES := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(SFILES:.s=.o)
 export OFILES_BIN :=
 export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
+
+$(OFILES): $(LOGO_HEADER)
 export INCLUDE := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
                   $(foreach dir,$(LIBDIRS),-I$(dir)/include) \
                   -I$(CURDIR)/$(BUILD)
