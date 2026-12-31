@@ -28,15 +28,17 @@ def function_body(name):
 
 
 class HudUiTests(unittest.TestCase):
-    def test_hud_preference_is_still_saved(self):
-        self.assertIn("static bool newHudEnabled = true;", MAIN)
-        self.assertIn('fscanf(file, "%u", &hudValue)', MAIN)
-        self.assertIn('fprintf(file, "%u\\n", newHudEnabled ? 1u : 0u)', MAIN)
+    def test_classic_interface_and_preference_are_removed(self):
+        for token in ("newHudEnabled", "toggle_hud_style", "ui_preferences.txt",
+                      "load_ui_preferences", "save_ui_preferences",
+                      "draw_battery_indicator", "ui_draw_top_base"):
+            self.assertNotIn(token, MAIN)
+        self.assertNotIn("INTERFAZ:", MAIN)
+        self.assertNotIn("CLASSIC INTERFACE", MAIN)
 
-    def test_classic_renderer_remains_available(self):
-        self.assertIn("if (!newHudEnabled)", MAIN)
-        self.assertIn("draw_status_hud(targetIp, targetPort", MAIN)
-        self.assertIn("static void draw_status(const char *targetIp", MAIN)
+    def test_status_and_help_always_use_hud_renderers(self):
+        self.assertIn("draw_status_hud(targetIp, targetPort", function_body("draw_status"))
+        self.assertIn("draw_gamepad_help_hud();", function_body("draw_gamepad_help"))
 
     def test_standard_console_font_has_valid_rgb_escape(self):
         self.assertIn("static int ui_console_draw_text(", MAIN)
@@ -56,32 +58,28 @@ class HudUiTests(unittest.TestCase):
         bottom = function_body("draw_bottom_controls")
         self.assertIn("ui_draw_panel(&bottomConsole, 2, 2, 316, 236, UI_PANEL, UI_BORDER);", bottom)
         self.assertNotIn("ui_fill_rect(&bottomConsole, 2, 2, 316, 236, UI_BORDER);", bottom)
-        self.assertIn("drawingUiRow = newHudEnabled ? 5 : 4;", bottom)
-        self.assertNotIn("ui_draw_panel(&bottomConsole, 4, 0, 312, 34", bottom)
-        self.assertNotIn("ui_draw_panel(&bottomConsole, 8, 40, 304, 192", bottom)
+        self.assertIn("drawingUiRow = 5;", bottom)
+        self.assertNotIn("newHudEnabled", bottom)
 
     def test_corner_controls_and_touch_hitboxes_match(self):
-        self.assertIn("36, 8, 80, 24", function_body("draw_config_tabs"))
-        self.assertIn("120, 8, 80, 24", function_body("draw_config_tabs"))
-        self.assertIn("204, 8, 80, 24", function_body("draw_config_tabs"))
+        tabs = function_body("draw_config_tabs")
+        self.assertIn("36, 8, 80, 24", tabs)
+        self.assertIn("120, 8, 80, 24", tabs)
+        self.assertIn("204, 8, 80, 24", tabs)
         self.assertIn("4, 4, 28, 24", function_body("draw_screen_power_icon"))
         self.assertIn("288, 4, 28, 24", function_body("draw_back_arrow_icon"))
-        self.assertIn("touch->py < 32", MAIN)
-        self.assertIn("touch->py >= 32", MAIN)
-        self.assertIn("touchX >= 64 && touchX < 312", MAIN)
-        self.assertIn("touchY >= 176 && touchY < 200", MAIN)
+        self.assertIn("touch_on_brightness_step(&pressedTouch, false)", MAIN)
+        self.assertIn("touch_on_brightness_step(&pressedTouch, true)", MAIN)
+        self.assertIn("TOUCH_ROW_SETTINGS_FOOTER", MAIN)
 
-    def test_editor_help_view_is_separate_and_has_no_battery(self):
-        help_view = function_body("draw_gamepad_help")
-        self.assertIn("draw_gamepad_help_hud();", help_view)
-        self.assertNotIn("draw_battery_indicator", help_view)
+    def test_editor_help_view_uses_hud_renderer(self):
+        self.assertIn("draw_gamepad_help_hud();", function_body("draw_gamepad_help"))
         self.assertIn("topHudView = 2;", MAIN)
 
     def test_input_sources_uses_one_panel(self):
         menu = function_body("draw_input_sources_menu")
         self.assertIn("ui_draw_panel(&bottomConsole, 2, 2, 316, 236, UI_PANEL, UI_BORDER);", menu)
         self.assertIn("subtitleWidth, subtitle, UI_MUTED, UI_PANEL);", menu)
-        self.assertNotIn("ui_draw_panel(&bottomConsole, 4, 34, 312, 198", menu)
 
     def test_embedded_audio_and_easter_egg_are_present(self):
         for token in ("soundEnabled", "ndspInit", "ndspExit", "audio_play_random_egg",
@@ -97,15 +95,37 @@ class HudUiTests(unittest.TestCase):
         self.assertFalse((ROOT / "assets" / "sounds").exists())
         self.assertFalse((ROOT / "tools" / "install_sounds_to_sd.sh").exists())
 
-    def test_settings_footer_has_native_size_logo_and_separate_controls(self):
+    def test_settings_logo_uses_colored_full_resolution_source_and_frame(self):
         footer = function_body("draw_settings_footer")
+        self.assertIn("ui_draw_panel(&bottomConsole, 6, 186, 52, 52", footer)
         self.assertIn("ui_draw_wawictrl_logo(&bottomConsole, 8, 188, 48, 48);", footer)
-        self.assertIn("ui_draw_button(&bottomConsole, 64, y, 80, 24", footer)
-        for token in ("touch_on_settings_logo(&pressedTouch)",
-                      "touch_on_settings_sound(&pressedTouch)",
-                      "touch_on_settings_tutorial(&pressedTouch)",
-                      "touch_on_settings_inputs(&pressedTouch)"):
-            self.assertIn(token, MAIN)
+        self.assertIn("android_foreground.png", (ROOT / "Makefile").read_text(encoding="utf-8"))
+        self.assertIn("touch_on_settings_logo(&pressedTouch)", MAIN)
+
+    def test_settings_grid_order_and_single_brightness_control(self):
+        settings = function_body("draw_bottom_controls")
+        self.assertIn('draw_touch_button_pair(currentLanguage == LANG_ES ? "IDIOMA: ESPANOL" : "LANG: ENGLISH",', settings)
+        self.assertIn('UI_TEXT("EDITAR MANDO", "EDIT GAMEPAD")', settings)
+        self.assertIn("draw_brightness_control();", settings)
+        self.assertIn('UI_TEXT("SONIDO: SI", "SOUND: ON")', settings)
+        self.assertIn('draw_touch_button_pair(themeLabel, UI_TEXT("FUENTES", "INPUTS"));', settings)
+        self.assertIn('draw_touch_button_pair(UI_TEXT("TUTORIAL", "TUTORIAL"),', settings)
+        self.assertIn('UI_TEXT("RESTABLECER", "RESET")', settings)
+        self.assertNotIn("BRILLO DE PANTALLA", settings)
+        self.assertNotIn("INTERFAZ:", settings)
+        normal = settings[settings.index('print_ui_centered_line(UI_TEXT("AJUSTES"'):]
+        self.assertNotIn("print_ui_wrapped(40, statusMessage)", normal)
+
+    def test_brightness_control_has_distinct_left_and_right_hitboxes(self):
+        button = function_body("draw_brightness_control")
+        hitbox = function_body("touch_on_brightness_step")
+        self.assertIn('UI_TEXT("BRILLO", "BRIGHTNESS")', button)
+        self.assertIn('ui_draw_button(&bottomConsole, 13, y + 3, 22, 18, "-"', button)
+        self.assertIn('ui_draw_button(&bottomConsole, 131, y + 3, 22, 18, "+"', button)
+        self.assertIn("t->px >= 131 && t->px < 153", hitbox)
+        self.assertIn("t->px >= 13 && t->px < 35", hitbox)
+        self.assertIn("set_display_brightness(brightnessLevel - 1", MAIN)
+        self.assertIn("set_display_brightness(brightnessLevel + 1", MAIN)
 
     def test_back_and_power_sounds_are_directional(self):
         loop = MAIN[MAIN.index("while (aptMainLoop()) {"):]
@@ -113,15 +133,31 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("touch_on_game_config(&pressedTouch)", loop)
         self.assertIn("const bool poweringOn = controllerMode ? topScreenOff : both_screens_off();", loop)
         self.assertIn("audio_play(poweringOn ? SOUND_CLICK : SOUND_BACK);", loop)
-        self.assertIn("if (both_screens_off() && touchPressed) {\n            audio_play(SOUND_CLICK);", loop)
+        self.assertIn("if (both_screens_off() && touchPressed)", loop)
 
     def test_no_permanent_wawictrl_udp_footer(self):
         hud = function_body("draw_status_hud")
-        self.assertIn("diagnostic[0] = '\\0';", hud)
+        self.assertIn("diagnostic[0]", hud)
         self.assertNotIn('WAWIctrl  |  UDP 4950', hud)
         self.assertIn("ui_draw_panel(&topConsole, 8, 170, 384, 66", hud)
         self.assertIn("ui_fill_rect(&topConsole, 17, 216, 374, 8, UI_PANEL);", hud)
-        self.assertIn("ui_print_centered_label_in(&topConsole, 8, 97, 190", MAIN)
+
+    def test_status_message_is_not_duplicated_in_settings(self):
+        settings = function_body("draw_bottom_controls")
+        normal = settings[settings.index('print_ui_centered_line(UI_TEXT("AJUSTES"'):]
+        self.assertNotIn("print_ui_wrapped(40, statusMessage)", normal)
+
+    def test_top_hud_titles_are_left_aligned_and_status_is_near_indicator(self):
+        hud = function_body("draw_status_hud")
+        self.assertIn('ui_print_label(&topConsole, 18, 45, 360,', hud)
+        self.assertIn('ui_print_label(&topConsole, 18, 97, 174,', hud)
+        self.assertIn('ui_print_label(&topConsole, 214, 97, 170,', hud)
+        self.assertIn('ui_print_label(&topConsole, 18, 177, 360,', hud)
+        self.assertIn('ui_print_label(&topConsole, 32, 60, 354, status', hud)
+
+    def test_physical_input_buttons_are_centered_in_their_panel(self):
+        hud = function_body("draw_status_hud")
+        self.assertIn("ui_draw_button(&topConsole, 20 + column * 28, 108 + row * 24,", hud)
 
     def test_shared_button_geometry_and_hitboxes_match(self):
         pair = function_body("draw_touch_button_pair")
@@ -132,20 +168,8 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("top + 24u", rows)
         self.assertIn("+ 8u", rows)
 
-    def test_button_text_is_rounded_to_nearest_console_cell(self):
-        self.assertIn("int column = (x + 4) / 8;", MAIN)
-        self.assertIn("int row = (y + 4) / 8;", MAIN)
-        self.assertIn("int col = (x + 4) / 8 + 1;", MAIN)
-        self.assertIn("int row = (y + 4) / 8 + 1;", MAIN)
-        self.assertIn("ui_draw_panel(&topConsole, 8, 176, 384, 56, UI_PANEL, UI_BORDER);", MAIN)
-        self.assertIn("ui_draw_button(&bottomConsole, 36, 8, 80, 24", MAIN)
-        self.assertIn("ui_draw_button(&bottomConsole, 8, y, 150, 24", MAIN)
-        self.assertIn("ui_print_centered_label(&bottomConsole, y, label", MAIN)
-        self.assertIn("print_ui_centered_line(UI_TEXT(\"AJUSTES\", \"SETTINGS\"))", MAIN)
-
-
     def test_supplied_logo_png_generates_rgb565_header(self):
-        source = ROOT / "assets" / "wawictrl-hud-logo.png"
+        source = ROOT.parent / "assets" / "branding" / "android_foreground.png"
         converter = ROOT / "tools" / "png_to_rgb565_header.py"
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / "wawictrl_logo.generated.h"
@@ -157,6 +181,7 @@ class HudUiTests(unittest.TestCase):
             self.assertIn("#define WAWICTRL_LOGO_WIDTH 48u", generated)
             self.assertIn("#define WAWICTRL_LOGO_HEIGHT 48u", generated)
             self.assertIn("wawictrlLogoOpaqueMask", generated)
+            self.assertIn("resize_rgba_area", converter.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

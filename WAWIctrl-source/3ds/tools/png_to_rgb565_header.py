@@ -79,6 +79,50 @@ def read_rgba_png(path: pathlib.Path) -> tuple[int, int, bytes]:
     return width, height, bytes(pixels)
 
 
+def resize_rgba_area(width: int, height: int, pixels: bytes,
+                    output_width: int = 48, output_height: int = 48) -> tuple[int, int, bytes]:
+    """Downsample RGBA using area coverage and premultiplied-alpha averaging."""
+    if width == output_width and height == output_height:
+        return width, height, pixels
+    output = bytearray(output_width * output_height * 4)
+    for dy in range(output_height):
+        top = dy * height / output_height
+        bottom = (dy + 1) * height / output_height
+        for dx in range(output_width):
+            left = dx * width / output_width
+            right = (dx + 1) * width / output_width
+            total_weight = alpha_sum = 0.0
+            red_sum = green_sum = blue_sum = 0.0
+            for sy in range(int(top), int(bottom) + 1):
+                if sy >= height:
+                    continue
+                wy = min(bottom, sy + 1) - max(top, sy)
+                if wy <= 0:
+                    continue
+                for sx in range(int(left), int(right) + 1):
+                    if sx >= width:
+                        continue
+                    wx = min(right, sx + 1) - max(left, sx)
+                    weight = wx * wy
+                    if weight <= 0:
+                        continue
+                    index = (sy * width + sx) * 4
+                    red, green, blue, alpha = pixels[index:index + 4]
+                    weighted_alpha = alpha * weight
+                    total_weight += weight
+                    alpha_sum += weighted_alpha
+                    red_sum += red * weighted_alpha
+                    green_sum += green * weighted_alpha
+                    blue_sum += blue * weighted_alpha
+            index = (dy * output_width + dx) * 4
+            if total_weight:
+                output[index] = round(red_sum / alpha_sum) if alpha_sum else 0
+                output[index + 1] = round(green_sum / alpha_sum) if alpha_sum else 0
+                output[index + 2] = round(blue_sum / alpha_sum) if alpha_sum else 0
+                output[index + 3] = round(alpha_sum / total_weight)
+    return output_width, output_height, bytes(output)
+
+
 def c_array(values: list[int] | bytearray, per_line: int, fmt: str) -> str:
     lines = []
     for start in range(0, len(values), per_line):
@@ -88,6 +132,7 @@ def c_array(values: list[int] | bytearray, per_line: int, fmt: str) -> str:
 
 def convert(source: pathlib.Path, destination: pathlib.Path) -> None:
     width, height, rgba = read_rgba_png(source)
+    width, height, rgba = resize_rgba_area(width, height, rgba, 48, 48)
     rgb565: list[int] = []
     opaque = bytearray((width * height + 7) // 8)
     for index in range(width * height):

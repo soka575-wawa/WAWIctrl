@@ -23,8 +23,8 @@ BANNER_IMAGE := assets/banner.png
 BANNER_AUDIO := assets/banner.wav
 RSF_PATH := assets/WAWIctrl.rsf
 
-$(LOGO_HEADER): $(TOPDIR)/assets/wawictrl-hud-logo.png $(TOPDIR)/tools/png_to_rgb565_header.py
-	@python3 "$(TOPDIR)/tools/png_to_rgb565_header.py" "$(TOPDIR)/assets/wawictrl-hud-logo.png" "$@"
+$(LOGO_HEADER): $(TOPDIR)/../assets/branding/android_foreground.png $(TOPDIR)/tools/png_to_rgb565_header.py
+	@python3 "$(TOPDIR)/tools/png_to_rgb565_header.py" "$(TOPDIR)/../assets/branding/android_foreground.png" "$@"
 
 include $(DEVKITARM)/3ds_rules
 
