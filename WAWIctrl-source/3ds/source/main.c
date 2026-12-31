@@ -2635,10 +2635,13 @@ static void print_ui_line(int width, const char *format, ...) {
         unsigned int startColumn = drawingBottomUi ? 1 : 2;
         if (newHudEnabled) {
             PrintConsole *console = drawingBottomUi ? &bottomConsole : &topConsole;
-            const int x = drawingBottomUi ? 0 : 8;
+            const int x = 8;
             const int y = ((int)drawingUiRow - 1) * 8;
-            ui_fill_rect(console, x, y, width * 8, 8, uiLineBg);
-            (void)ui_draw_text(console, x, y, width * 8, line, uiLineFg);
+            const int pixelWidth = drawingBottomUi
+                ? (width > 2 ? (width - 2) * 8 : width * 8)
+                : width * 8;
+            ui_fill_rect(console, x, y, pixelWidth, 8, uiLineBg);
+            (void)ui_draw_text(console, x, y, pixelWidth, line, uiLineFg);
         } else {
             printf("\x1b[%u;%uH\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um%s\x1b[0m",
                    drawingUiRow, startColumn,
@@ -3163,7 +3166,7 @@ static void draw_tutorial_page(void) {
 
     ui_draw_bottom_base();
     if (newHudEnabled)
-        ui_draw_panel(&bottomConsole, 4, 28, 312, 204, UI_PANEL, UI_BORDER);
+        ui_draw_panel(&bottomConsole, 4, 32, 312, 200, UI_PANEL, UI_BORDER);
     memset(bottomUiCache, 0, sizeof(bottomUiCache));
     memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
     consoleSelect(&bottomConsole);
@@ -3215,8 +3218,8 @@ static void draw_input_sources_menu(void);
 static void draw_bottom_controls(const char *statusMessage) {
     ui_draw_bottom_base();
     if (newHudEnabled) {
-        ui_draw_panel(&bottomConsole, 4, 0, 312, 26, UI_PANEL, UI_BORDER);
-        ui_draw_panel(&bottomConsole, 8, 30, 304, 202, UI_BACKGROUND, UI_BORDER);
+        ui_draw_panel(&bottomConsole, 4, 0, 312, 34, UI_PANEL, UI_BORDER);
+        ui_draw_panel(&bottomConsole, 8, 40, 304, 192, UI_BACKGROUND, UI_BORDER);
     }
     memset(bottomUiCache, 0, sizeof(bottomUiCache));
     memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
@@ -3365,10 +3368,13 @@ static void draw_input_sources_menu(void) {
     draw_back_arrow_icon();
     const char *title = UI_TEXT("FUENTES DE ENTRADA", "INPUT SOURCES");
     const char *subtitle = UI_TEXT("Selecciona las entradas a transmitir.", "Choose inputs to transmit.");
-    ui_print_label(&bottomConsole, (320 - (int)strlen(title) * 8) / 2, 4,
-                   (int)strlen(title) * 8, title, UI_ACCENT, UI_BACKGROUND);
-    ui_print_label(&bottomConsole, (320 - (int)strlen(subtitle) * 8) / 2, 28,
-                   (int)strlen(subtitle) * 8, subtitle, UI_MUTED, UI_BACKGROUND);
+    const int titleCharWidth = newHudEnabled ? 6 : 8;
+    const int titleWidth = (int)strlen(title) * titleCharWidth;
+    const int subtitleWidth = (int)strlen(subtitle) * titleCharWidth;
+    ui_print_label(&bottomConsole, (320 - titleWidth) / 2, 4,
+                   titleWidth, title, UI_ACCENT, UI_BACKGROUND);
+    ui_print_label(&bottomConsole, (320 - subtitleWidth) / 2, 28,
+                   subtitleWidth, subtitle, UI_MUTED, UI_BACKGROUND);
 
     if (newHudEnabled)
         ui_draw_panel(&bottomConsole, 4, 34, 312, 198, UI_BACKGROUND, UI_BORDER);
