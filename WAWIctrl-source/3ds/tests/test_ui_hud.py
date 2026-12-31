@@ -120,6 +120,8 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("diagnostic[0] = '\\0';", hud)
         self.assertNotIn('WAWIctrl  |  UDP 4950', hud)
         self.assertIn("ui_draw_panel(&topConsole, 8, 170, 384, 66", hud)
+        self.assertIn("ui_fill_rect(&topConsole, 17, 216, 374, 8, UI_PANEL);", hud)
+        self.assertIn("ui_print_centered_label_in(&topConsole, 8, 97, 190", MAIN)
 
     def test_shared_button_geometry_and_hitboxes_match(self):
         pair = function_body("draw_touch_button_pair")

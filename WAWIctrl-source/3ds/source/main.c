@@ -2493,17 +2493,26 @@ static void ui_print_label(PrintConsole *console, int x, int y, int width,
            (int)length, label);
 }
 
-static void ui_print_centered_label(PrintConsole *console, int y, const char *label,
-                                    UiColor foreground, UiColor background) {
-    if (!console || !label) return;
-    const int screenWidth = console == &topConsole ? 400 : 320;
-    const int maxWidth = screenWidth - 16;
+static void ui_print_centered_label_in(PrintConsole *console, int areaX, int y,
+                                       int areaWidth, const char *label,
+                                       UiColor foreground, UiColor background) {
+    if (!console || !label || areaWidth < 8) return;
     char visible[UI_CACHE_WIDTH];
-    const int maxCells = maxWidth / 8;
+    int maxCells = areaWidth / 8;
+    if (maxCells >= (int)sizeof(visible)) maxCells = (int)sizeof(visible) - 1;
     snprintf(visible, sizeof(visible), "%.*s", maxCells, label);
     const int textWidth = (int)strlen(visible) * 8;
-    const int x = ((screenWidth - textWidth) / 2 + 4) / 8 * 8;
+    const int centeredX = areaX + (areaWidth - textWidth) / 2;
+    const int x = (centeredX + 4) / 8 * 8;
     ui_print_label(console, x, y, textWidth, visible, foreground, background);
+}
+
+static void ui_print_centered_label(PrintConsole *console, int y, const char *label,
+                                    UiColor foreground, UiColor background) {
+    if (!console) return;
+    const int screenWidth = console == &topConsole ? 400 : 320;
+    ui_print_centered_label_in(console, 8, y, screenWidth - 16,
+                               label, foreground, background);
 }
 
 static void ui_draw_button(PrintConsole *console, int x, int y, int width, int height,
@@ -2698,23 +2707,24 @@ static void draw_status_hud(const char *targetIp, int targetPort,
                             UI_TEXT_COLOR, 1u);
 
         ui_draw_panel(&topConsole, 8, 40, 384, 44, UI_PANEL, UI_BORDER);
-        ui_print_label(&topConsole, 18, 45, 100,
-                       UI_TEXT("CONEXION", "CONNECTION"), UI_ACCENT, UI_PANEL);
+        ui_print_centered_label_in(&topConsole, 8, 45, 384,
+                                    UI_TEXT("CONEXION", "CONNECTION"),
+                                    UI_ACCENT, UI_PANEL);
 
         ui_draw_panel(&topConsole, 8, 90, 190, 74, UI_PANEL, UI_BORDER);
-        ui_print_label(&topConsole, 18, 97, 172,
-                       UI_TEXT("ENTRADAS FISICAS", "PHYSICAL INPUTS"),
-                       UI_ACCENT, UI_PANEL);
+        ui_print_centered_label_in(&topConsole, 8, 97, 190,
+                                    UI_TEXT("ENTRADAS FISICAS", "PHYSICAL INPUTS"),
+                                    UI_ACCENT, UI_PANEL);
 
         ui_draw_panel(&topConsole, 204, 90, 188, 74, UI_PANEL, UI_BORDER);
-        ui_print_label(&topConsole, 214, 97, 168,
-                       UI_TEXT("MOVIMIENTO / IMU", "MOTION / IMU"),
-                       UI_ACCENT, UI_PANEL);
+        ui_print_centered_label_in(&topConsole, 204, 97, 188,
+                                    UI_TEXT("MOVIMIENTO / IMU", "MOTION / IMU"),
+                                    UI_ACCENT, UI_PANEL);
 
         ui_draw_panel(&topConsole, 8, 170, 384, 66, UI_PANEL, UI_BORDER);
-        ui_print_label(&topConsole, 18, 177, 140,
-                       UI_TEXT("DIAGNOSTICO", "DIAGNOSTICS"),
-                       UI_ACCENT, UI_PANEL);
+        ui_print_centered_label_in(&topConsole, 8, 177, 384,
+                                    UI_TEXT("DIAGNOSTICO", "DIAGNOSTICS"),
+                                    UI_ACCENT, UI_PANEL);
 
         /* Battery outline stays fixed; the percentage is immediately beside it. */
         ui_fill_rect(&topConsole, 360, 15, 20, 1, UI_TEXT_COLOR);
@@ -2858,7 +2868,7 @@ static void draw_status_hud(const char *targetIp, int targetPort,
         diagnostic[0] = '\0';
     }
     if (!diagnosticCacheValid || strcmp(cachedFooter, diagnostic) != 0) {
-        ui_fill_rect(&topConsole, 17, 210, 374, 12, UI_PANEL);
+        ui_fill_rect(&topConsole, 17, 216, 374, 8, UI_PANEL);
         if (diagnostic[0]) {
             ui_print_label(&topConsole, 18, 212, 366, diagnostic,
                            touchActive ? UI_TEXT_COLOR : UI_WARNING, UI_PANEL);
@@ -4459,8 +4469,8 @@ static void draw_layout_editor_detail(void) {
     draw_screen_power_icon();
     draw_back_arrow_icon();
 
-    ui_print_label(&bottomConsole, 8, 28, 200, touch_control_label(control),
-                   UI_TEXT_COLOR, UI_BACKGROUND);
+    ui_print_centered_label(&bottomConsole, 28, touch_control_label(control),
+                            UI_TEXT_COLOR, UI_BACKGROUND);
     ui_print_label(&bottomConsole, 8, 40, 280,
                    UI_TEXT("MOVER DESDE LA VISTA PREVIA.",
                            "MOVE IN THE PREVIEW."),
@@ -4516,12 +4526,12 @@ static void draw_layout_macro_editor(void) {
     ui_draw_bottom_base();
     draw_screen_power_icon();
     draw_back_arrow_icon();
-    ui_print_label(&bottomConsole, 8, 28, 240,
-                   touch_control_label(control), UI_TEXT_COLOR, UI_BACKGROUND);
-    ui_print_label(&bottomConsole, 8, 40, 280,
-                   UI_TEXT("TOCA PARA ACTIVAR O DESACTIVAR.",
-                           "TAP TO ENABLE OR DISABLE."),
-                   UI_MUTED, UI_BACKGROUND);
+    ui_print_centered_label(&bottomConsole, 28, touch_control_label(control),
+                            UI_TEXT_COLOR, UI_BACKGROUND);
+    ui_print_centered_label(&bottomConsole, 40,
+                            UI_TEXT("TOCA PARA ACTIVAR O DESACTIVAR.",
+                                    "TAP TO ENABLE OR DISABLE."),
+                            UI_MUTED, UI_BACKGROUND);
     for (unsigned int row = 0; row < 6; ++row) {
         unsigned int y = MACRO_EDITOR_FIRST_ROW + row * LAYOUT_EDITOR_ITEM_HEIGHT;
         draw_macro_item(LAYOUT_EDITOR_LEFT_COLUMN, y, control->buttonMask, row);
