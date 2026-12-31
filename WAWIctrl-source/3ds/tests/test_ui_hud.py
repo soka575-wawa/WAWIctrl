@@ -103,6 +103,8 @@ class HudUiTests(unittest.TestCase):
     def test_button_text_is_rounded_to_nearest_console_cell(self):
         self.assertIn("int column = (x + 4) / 8;", MAIN)
         self.assertIn("int row = (y + 4) / 8;", MAIN)
+        self.assertIn("int col = (x + 4) / 8 + 1;", MAIN)
+        self.assertIn("int row = (y + 4) / 8 + 1;", MAIN)
 
     def test_supplied_logo_png_generates_rgb565_header(self):
         source = ROOT / "assets" / "wawictrl-hud-logo.png"
