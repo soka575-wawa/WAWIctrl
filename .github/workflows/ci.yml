@@ -103,7 +103,7 @@ jobs:
           /tmp/test_stick_actions
       - name: Check Python diagnostic tools
         working-directory: WAWIctrl-source/3ds
-        run: python3 -m py_compile tools/udp_receiver.py tests/test_udp_receiver.py
+        run: python3 -m py_compile tools/udp_receiver.py tests/test_udp_receiver.py tools/png_to_rgb565_header.py
 
       - name: Build bannertool
         run: |
