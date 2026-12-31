@@ -34,6 +34,28 @@ The right stick provides dynamic touch feedback. Five themes are available, and 
 
 The 3DS touchscreen has one touch point, so it can press one virtual control at a time. A macro can still emit its configured combination of buttons.
 
+## Interface and sounds
+
+The 2.0 HUD is the default 3DS interface. Settings can switch back to the classic interface; both choices are saved on the SD card. The five existing color themes and the controller features are shared by both interfaces.
+
+UI sounds can be disabled together from Settings. To replace the temporary tones without rebuilding, place PCM WAV files in:
+
+`sdmc:/3ds/WAWIctrl/sounds/`
+
+Supported files are 16-bit PCM, mono or stereo, 8–48 kHz, with up to one second buffered per sound:
+
+| File | Event |
+| --- | --- |
+| `connection_success.wav` | Receiver connection confirmed |
+| `disconnect.wav` | Receiver disconnected / ACK timeout |
+| `search_receivers.wav` | Receiver discovery started |
+| `click.wav` | Menu option selected |
+| `back.wav` | Back arrow selected |
+| `gamepad_button.wav` | Touchscreen controller button pressed |
+| `close.wav` | Program closes |
+
+Missing or unsupported files use the temporary synthesized sounds. Audio playback uses the 3DS NDSP service; if the console cannot initialize DSP audio, the visual interface remains fully usable and sounds stay silent.
+
 ## Requirements
 
 For `.3dsx`:

@@ -2,7 +2,7 @@ name: Platform CI
 
 on:
   push:
-    branches: [main, "2.0"]
+    branches: [main, "2.0", "2.0hud"]
   pull_request:
   workflow_dispatch:
 
