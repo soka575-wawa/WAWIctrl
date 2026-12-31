@@ -59,6 +59,10 @@ class HudUiTests(unittest.TestCase):
         line_renderer = function_body("print_ui_line")
         self.assertIn("drawingBottomUi ? 16 : 8", line_renderer)
         self.assertIn("width > 36", line_renderer)
+        self.assertIn("IP/puerto en la misma red local.", bottom)
+        self.assertIn("Captura combinaciones de botones.", bottom)
+        self.assertIn("Idioma, brillo y paleta.", bottom)
+        self.assertNotIn("Los atajos no se envian al juego.", bottom)
 
     def test_editor_has_own_top_view_and_never_draws_battery(self):
         help_renderer = function_body("draw_gamepad_help")

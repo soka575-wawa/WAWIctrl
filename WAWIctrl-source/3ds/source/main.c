@@ -3434,8 +3434,8 @@ static void draw_bottom_controls(const char *statusMessage) {
         if (receiverDiscoveryMenuMode && discoveredReceiverCount > 1) {
             print_ui_line(40, "%s", UI_TEXT("RECEPTORES ENCONTRADOS", "FOUND RECEIVERS"));
             ui_set_text_style(UI_MUTED, UI_PANEL);
-            print_ui_wrapped(40, UI_TEXT("Toca un receptor para conectarte. Usa la flecha para volver.",
-                                          "Tap a receiver to connect. Use the arrow to return."));
+            print_ui_wrapped(40, UI_TEXT("Toca un receptor para conectarte.",
+                                          "Tap a receiver to connect."));
             drawingUiRow = 8;
             ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
             for (unsigned int i = 0; i < discoveredReceiverCount; ++i) {
@@ -3446,8 +3446,8 @@ static void draw_bottom_controls(const char *statusMessage) {
         } else {
             print_ui_line(40, "%s", UI_TEXT("RED Y CONEXION", "NETWORK AND CONNECTION"));
             ui_set_text_style(UI_MUTED, UI_PANEL);
-            print_ui_wrapped(40, UI_TEXT("Configura el destino del receptor y la red local.",
-                                          "Configure the receiver endpoint and local network."));
+            print_ui_wrapped(40, UI_TEXT("IP/puerto en la misma red local.",
+                                          "IP/port on the same local network."));
             drawingUiRow = 8;
             ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
             draw_touch_button_pair(UI_TEXT("CAMBIAR IP", "CHANGE IP"),
@@ -3472,10 +3472,8 @@ static void draw_bottom_controls(const char *statusMessage) {
         const char *shortcutsTitle = UI_TEXT("ATAJOS FISICOS", "PHYSICAL SHORTCUTS");
         print_ui_line(40, "%s", shortcutsTitle);
         ui_set_text_style(UI_MUTED, UI_PANEL);
-        print_ui_wrapped(40, UI_TEXT("Captura la combinacion que mantengas pulsada.",
-                                      "Capture the button combination you hold."));
-        print_ui_wrapped(40, UI_TEXT("Los atajos no se envian al juego.",
-                                      "Shortcuts are not sent to the game."));
+        print_ui_wrapped(40, UI_TEXT("Captura combinaciones de botones.",
+                                      "Hold buttons to assign a shortcut."));
         drawingUiRow = 8;
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_pair(UI_TEXT("ATAJO PARA IP", "IP SHORTCUT"),
@@ -3501,8 +3499,8 @@ static void draw_bottom_controls(const char *statusMessage) {
                  current_theme_name());
         print_ui_line(40, "%s", UI_TEXT("AJUSTES", "SETTINGS"));
         ui_set_text_style(UI_MUTED, UI_PANEL);
-        print_ui_wrapped(40, UI_TEXT("Idioma, brillo, diseno del mando y paleta.",
-                                      "Language, brightness, gamepad layout and palette."));
+        print_ui_wrapped(40, UI_TEXT("Idioma, brillo y paleta.",
+                                      "Language, brightness and theme."));
         if (statusMessage && statusMessage[0]) {
             ui_set_text_style(UI_WARNING, UI_PANEL);
             print_ui_wrapped(40, statusMessage);
