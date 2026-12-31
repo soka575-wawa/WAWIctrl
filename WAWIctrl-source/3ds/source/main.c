@@ -2467,7 +2467,7 @@ static void ui_fill_round_rect(PrintConsole *console, int x, int y, int width,
     ui_fill_circle_solid(console, x + width - radius - 1, y + height - radius - 1, radius, color);
 }
 
-/* Compact 5x7 alphabet: a crisp, deliberately restrained HUD font. */
+/* Native HUD text uses libctru's standard 8x8 console font. */
 static int ui_console_draw_text(PrintConsole *console, int x, int y, int maxWidth,
                                   const char *text, UiColor foreground, UiColor background) {
     if (!console || !text || maxWidth < 8) return 0;
@@ -3523,7 +3523,7 @@ static void draw_bottom_controls(const char *statusMessage) {
         ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
         draw_touch_button_pair(
             newHudEnabled ? UI_TEXT("INTERFAZ: NUEVA", "INTERFACE: NEW")
-                          : UI_TEXT("INTERFAZ: CLASICA", "INTERFACE: CLASSIC"),
+                          : UI_TEXT("INTERFAZ: CLASICA", "CLASSIC INTERFACE"),
             UI_TEXT(soundEnabled ? "SONIDOS: ON" : "SONIDOS: OFF",
                     soundEnabled ? "SOUNDS: ON" : "SOUNDS: OFF"));
         drawingUiRow = TOUCH_ROW_TUTORIAL;

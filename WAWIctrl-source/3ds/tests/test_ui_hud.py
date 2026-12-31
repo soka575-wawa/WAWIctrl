@@ -62,6 +62,7 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("IP/puerto en la misma red local.", bottom)
         self.assertIn("Captura combinaciones de botones.", bottom)
         self.assertIn("Idioma, brillo y paleta.", bottom)
+        self.assertIn('UI_TEXT("INTERFAZ: CLASICA", "CLASSIC INTERFACE")', bottom)
         self.assertNotIn("Los atajos no se envian al juego.", bottom)
 
     def test_editor_has_own_top_view_and_never_draws_battery(self):
