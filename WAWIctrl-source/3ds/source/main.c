@@ -29,6 +29,7 @@
 #include "network_discovery.h"
 #include "motion_capture.h"
 #include "motion_protocol.h"
+#include "ui_logo.h"
 
 #define SOC_ALIGN       0x1000
 #define SOC_BUFFER_SIZE 0x100000
@@ -139,7 +140,7 @@ static bool uiSoundReady = false;
 static int16_t *uiSoundBuffer = NULL;
 static ndspWaveBuf uiSoundWave = { 0 };
 #define UI_SOUND_RATE 22050u
-#define UI_SOUND_MAX_FRAMES 22050u
+#define UI_SOUND_MAX_FRAMES 48000u
 
 typedef enum {
     UI_SOUND_SUCCESS = 0,
@@ -182,6 +183,7 @@ static bool bottomUiNeedsRedraw = true;
 static bool topUiNeedsRedraw = true;
 static PrintConsole topConsole;
 static PrintConsole bottomConsole;
+static int topHudView = 0; /* 0 invalid, 1 dashboard, 2 editor help */
 
 typedef enum { LANG_ES = 0, LANG_EN = 1 } UiLanguage;
 static UiLanguage currentLanguage = LANG_ES;
@@ -307,13 +309,13 @@ static void ui_sound_init(void) {
 
     memset(&uiSoundWave, 0, sizeof(uiSoundWave));
     ndspSetOutputMode(NDSP_OUTPUT_STEREO);
-    ndspSetMasterVol(0.42f);
+    ndspSetMasterVol(1.0f);
     ndspChnSetInterp(0, NDSP_INTERP_LINEAR);
     ndspChnSetRate(0, (float)UI_SOUND_RATE);
     ndspChnSetFormat(0, NDSP_FORMAT_STEREO_PCM16);
     float mix[12] = { 0 };
-    mix[0] = 0.85f;
-    mix[1] = 0.85f;
+    mix[0] = 1.0f;
+    mix[1] = 1.0f;
     ndspChnSetMix(0, mix);
     uiSoundReady = true;
 }
@@ -440,6 +442,20 @@ static bool ui_sound_load_custom(UiSoundId sound) {
                 fread(uiSoundBuffer, sizeof(int16_t), sampleCount, file) != sampleCount)
                 break;
 
+            int32_t peak = 0;
+            for (size_t i = 0; i < sampleCount; ++i) {
+                int32_t magnitude = uiSoundBuffer[i];
+                if (magnitude < 0) magnitude = -magnitude;
+                if (magnitude > peak) peak = magnitude;
+            }
+            if (peak > 0 && peak < 24000) {
+                for (size_t i = 0; i < sampleCount; ++i) {
+                    int32_t normalized = ((int32_t)uiSoundBuffer[i] * 24000) / peak;
+                    if (normalized > 32767) normalized = 32767;
+                    if (normalized < -32768) normalized = -32768;
+                    uiSoundBuffer[i] = (int16_t)normalized;
+                }
+            }
             if (channels == 1u) {
                 for (uint32_t i = frames; i > 0u; --i) {
                     const int16_t sample = uiSoundBuffer[i - 1u];
@@ -502,7 +518,7 @@ static void ui_play_sound(UiSoundId sound) {
         const float fadeIn = progress < 0.08f ? progress / 0.08f : 1.0f;
         const float fadeOut = progress > 0.82f ? (1.0f - progress) / 0.18f : 1.0f;
         const float envelope = fadeIn < fadeOut ? fadeIn : fadeOut;
-        const int16_t sample = (int16_t)(sinf(phase) * 3600.0f * envelope);
+        const int16_t sample = (int16_t)(sinf(phase) * 22000.0f * envelope);
         phase += 6.28318530718f * frequency / (float)UI_SOUND_RATE;
         if (phase >= 6.28318530718f) phase -= 6.28318530718f;
         uiSoundBuffer[i * 2u] = sample;
@@ -546,6 +562,7 @@ static void invalidate_ui_cache(void) {
     memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
     topUiNeedsRedraw = true;
     bottomUiNeedsRedraw = true;
+    topHudView = 0;
 }
 
 typedef enum {
@@ -590,6 +607,7 @@ static void migrate_config_file(const char *legacyPath, const char *newPath) {
 static void ensure_config_dir(void) {
     mkdir("sdmc:/3ds", 0777);
     mkdir(CONFIG_DIR, 0777);
+    mkdir(CONFIG_DIR "/sounds", 0777);
     if (configMigrationDone) return;
 
     /* Conserva automaticamente los ajustes creados por versiones anteriores. */
@@ -967,6 +985,7 @@ static void toggle_language(char statusMessage[96]) {
         snprintf(statusMessage, 96, "%s", UI_TEXT("Idioma guardado.", "Language saved."));
     else
         snprintf(statusMessage, 96, "%s", UI_TEXT("Idioma aplicado, pero no guardado.", "Language applied but not saved."));
+    invalidate_ui_cache();
 }
 
 static void put_u16_be(uint8_t *dst, uint16_t value) {
@@ -1717,7 +1736,10 @@ static bool set_screen_power(bool turnTopOff, bool turnBottomOff,
         bottomScreenOff = turnBottomOff;
     }
 
-    if (!topScreenOff) topUiNeedsRedraw = true;
+    if (!topScreenOff) {
+        topUiNeedsRedraw = true;
+        topHudView = 0;
+    }
     if (!bottomScreenOff) bottomUiNeedsRedraw = true;
     statusMessage[0] = '\0';
     return true;
@@ -2497,28 +2519,86 @@ static void ui_font_glyph(char character, uint8_t rows[7]) {
     }
 }
 
-static int ui_draw_text(PrintConsole *console, int x, int y, int maxWidth,
-                        const char *text, UiColor foreground) {
+static int ui_draw_text_scaled(PrintConsole *console, int x, int y, int maxWidth,
+                               const char *text, UiColor foreground, unsigned int scale) {
     if (!console || !console->frameBuffer || !text || maxWidth <= 0) return 0;
+    if (scale < 1u) scale = 1u;
+    if (scale > 3u) scale = 3u;
     const int screenWidth = console == &topConsole ? 400 : 320;
+    const int advance = 6 * (int)scale;
     const u16 pixel = ui_rgb565(foreground);
     int drawn = 0;
-    for (const char *cursor = text; *cursor && (drawn + 1) * 6 <= maxWidth; ++cursor) {
+    for (const char *cursor = text; *cursor && (drawn + 1) * advance <= maxWidth; ++cursor) {
         uint8_t glyph[7];
         ui_font_glyph(*cursor, glyph);
         for (int row = 0; row < 7; ++row) {
-            const int py = y + row;
-            if (py < 0 || py >= 240) continue;
-            for (int column = 0; column < 5; ++column) {
-                if ((glyph[row] & (1u << (4 - column))) == 0u) continue;
-                const int px = x + drawn * 6 + column;
-                if (px >= 0 && px < screenWidth)
-                    console->frameBuffer[px * 240 + (239 - py)] = pixel;
+            for (int sy = 0; sy < (int)scale; ++sy) {
+                const int py = y + row * (int)scale + sy;
+                if (py < 0 || py >= 240) continue;
+                for (int column = 0; column < 5; ++column) {
+                    if ((glyph[row] & (1u << (4 - column))) == 0u) continue;
+                    for (int sx = 0; sx < (int)scale; ++sx) {
+                        const int px = x + drawn * advance + column * (int)scale + sx;
+                        if (px >= 0 && px < screenWidth)
+                            console->frameBuffer[px * 240 + (239 - py)] = pixel;
+                    }
+                }
             }
         }
         ++drawn;
     }
-    return drawn * 6;
+    return drawn * advance;
+}
+
+static int ui_draw_text(PrintConsole *console, int x, int y, int maxWidth,
+                        const char *text, UiColor foreground) {
+    return ui_draw_text_scaled(console, x, y, maxWidth, text, foreground, 1u);
+}
+
+static void ui_draw_text_wrapped(PrintConsole *console, int x, int y, int maxWidth,
+                                 const char *text, UiColor foreground,
+                                 unsigned int scale, unsigned int lineHeight,
+                                 unsigned int maxLines) {
+    if (!console || !text || !text[0] || maxWidth <= 0 || scale == 0u) return;
+    const size_t maxChars = (size_t)(maxWidth / (6u * scale));
+    if (maxChars == 0u) return;
+    unsigned int line = 0;
+    while (*text && line < maxLines) {
+        size_t remaining = strlen(text);
+        size_t take = remaining < maxChars ? remaining : maxChars;
+        if (remaining > maxChars) {
+            size_t split = take;
+            while (split > 0u && text[split] != ' ') --split;
+            if (split > 0u) take = split;
+        }
+        ui_draw_text_scaled(console, x, y + (int)(line * lineHeight),
+                            maxWidth, text, foreground, scale);
+        text += take;
+        while (*text == ' ') ++text;
+        ++line;
+    }
+}
+
+static void ui_draw_logo(PrintConsole *console, int x, int y, int size) {
+    if (!console || !console->frameBuffer || size <= 0) return;
+    const int screenWidth = console == &topConsole ? 400 : 320;
+    for (int dy = 0; dy < size; ++dy) {
+        const int py = y + dy;
+        if (py < 0 || py >= 240) continue;
+        const int sourceY = (dy * WAWI_UI_LOGO_HEIGHT) / size;
+        for (int dx = 0; dx < size; ++dx) {
+            const int px = x + dx;
+            if (px < 0 || px >= screenWidth) continue;
+            const int sourceX = (dx * WAWI_UI_LOGO_WIDTH) / size;
+            const unsigned int pixelIndex = (unsigned int)(sourceY * WAWI_UI_LOGO_WIDTH + sourceX);
+            const uint8_t packed = WAWI_UI_LOGO_PIXELS[pixelIndex / 2u];
+            const unsigned int paletteIndex =
+                (pixelIndex & 1u) ? (packed & 0x0Fu) : (packed >> 4);
+            if (paletteIndex == 0u) continue;
+            console->frameBuffer[px * 240 + (239 - py)] =
+                WAWI_UI_LOGO_PALETTE[paletteIndex];
+        }
+    }
 }
 
 static void ui_draw_panel(PrintConsole *console, int x, int y, int width, int height,
@@ -2645,7 +2725,6 @@ static void print_ui_line(int width, const char *format, ...) {
             const int pixelWidth = drawingBottomUi
                 ? (width > 2 ? (width - 2) * 8 : width * 8)
                 : width * 8;
-            ui_fill_rect(console, x, y, pixelWidth, 8, uiLineBg);
             (void)ui_draw_text(console, x, y, pixelWidth, line, uiLineFg);
         } else {
             printf("\x1b[%u;%uH\x1b[38;2;%u;%u;%u;48;2;%u;%u;%um%s\x1b[0m",
@@ -2737,43 +2816,104 @@ static void draw_status_hud(const char *targetIp, int targetPort,
                              bool touchActive, uint16_t touchX, uint16_t touchY,
                              int lastError, const char *connectionStatus,
                              const char *statusMessage) {
-    ui_fill_rect(&topConsole, 0, 0, 400, 240, UI_BACKGROUND);
-    ui_fill_rect(&topConsole, 0, 0, 400, 3, UI_ACCENT);
+    static bool connectionCacheValid = false;
+    static bool buttonCacheValid = false;
+    static bool circleCacheValid = false;
+    static bool sensorCacheValid = false;
+    static bool diagnosticCacheValid = false;
+    static bool batteryCacheValid = false;
+    static char cachedConnection[96] = "";
+    static char cachedEndpoint[64] = "";
+    static uint32_t cachedButtons = 0;
+    static char cachedCircle[64] = "";
+    static char cachedAccel[64] = "";
+    static char cachedGyro[64] = "";
+    static char cachedRates[64] = "";
+    static char cachedError[128] = "";
+    static char cachedRecovery[128] = "";
+    static char cachedFooter[128] = "";
+    static int cachedBattery = -2;
 
-    ui_draw_panel(&topConsole, 8, 7, 384, 27, UI_PANEL, UI_BORDER);
-    ui_fill_round_rect(&topConsole, 17, 12, 17, 17, 5, UI_ACCENT);
-    ui_fill_rect(&topConsole, 22, 16, 7, 2, UI_TEXT_COLOR);
-    ui_fill_rect(&topConsole, 22, 21, 7, 2, UI_TEXT_COLOR);
-    ui_print_label(&topConsole, 43, 15, 108, "WAWIctrl", UI_TEXT_COLOR, UI_PANEL);
-    ui_print_label(&topConsole, 133, 16, 160, UI_TEXT("MANDO PARA 3DS", "3DS CONTROLLER"),
-                   UI_MUTED, UI_PANEL);
+    if (topHudView != 1 || topUiNeedsRedraw) {
+        /* One full clear per view entry, never during routine status refresh. */
+        ui_fill_rect(&topConsole, 0, 0, 400, 240, UI_BACKGROUND);
+        ui_draw_panel(&topConsole, 8, 7, 384, 28, UI_PANEL, UI_BORDER);
+        ui_draw_logo(&topConsole, 14, 9, 24);
+        ui_draw_text_scaled(&topConsole, 47, 14, 118, "WAWIctrl",
+                            UI_TEXT_COLOR, 2u);
+
+        ui_draw_panel(&topConsole, 8, 40, 384, 44, UI_PANEL, UI_BORDER);
+        ui_print_label(&topConsole, 18, 45, 100,
+                       UI_TEXT("CONEXION", "CONNECTION"), UI_ACCENT, UI_PANEL);
+
+        ui_draw_panel(&topConsole, 8, 90, 190, 74, UI_PANEL, UI_BORDER);
+        ui_print_label(&topConsole, 18, 97, 172,
+                       UI_TEXT("ENTRADAS FISICAS", "PHYSICAL INPUTS"),
+                       UI_ACCENT, UI_PANEL);
+
+        ui_draw_panel(&topConsole, 204, 90, 188, 74, UI_PANEL, UI_BORDER);
+        ui_print_label(&topConsole, 214, 97, 168,
+                       UI_TEXT("MOVIMIENTO / IMU", "MOTION / IMU"),
+                       UI_ACCENT, UI_PANEL);
+
+        ui_draw_panel(&topConsole, 8, 170, 384, 62, UI_PANEL, UI_BORDER);
+        ui_print_label(&topConsole, 18, 177, 140,
+                       UI_TEXT("DIAGNOSTICO", "DIAGNOSTICS"),
+                       UI_ACCENT, UI_PANEL);
+
+        /* Battery outline stays fixed; the percentage is immediately beside it. */
+        ui_fill_rect(&topConsole, 360, 15, 20, 1, UI_TEXT_COLOR);
+        ui_fill_rect(&topConsole, 360, 24, 20, 1, UI_TEXT_COLOR);
+        ui_fill_rect(&topConsole, 360, 15, 1, 10, UI_TEXT_COLOR);
+        ui_fill_rect(&topConsole, 379, 15, 1, 10, UI_TEXT_COLOR);
+        ui_fill_rect(&topConsole, 380, 18, 3, 4, UI_TEXT_COLOR);
+
+        connectionCacheValid = false;
+        buttonCacheValid = false;
+        circleCacheValid = false;
+        sensorCacheValid = false;
+        diagnosticCacheValid = false;
+        batteryCacheValid = false;
+        topHudView = 1;
+        topUiNeedsRedraw = false;
+    }
 
     char batteryLabel[8] = "--%";
     if (batteryPercent >= 0 && batteryPercent <= 100)
         snprintf(batteryLabel, sizeof(batteryLabel), "%d%%", batteryPercent);
-    ui_print_label(&topConsole, 335, 16, 28, batteryLabel, UI_TEXT_COLOR, UI_PANEL);
-    ui_fill_rect(&topConsole, 369, 15, 18, 10, UI_TEXT_COLOR);
-    ui_fill_rect(&topConsole, 371, 17, 14, 6,
-                 batteryPercent >= 0 && batteryPercent <= 25 ? UI_WARNING : UI_GOOD);
-    ui_fill_rect(&topConsole, 387, 18, 2, 4, UI_TEXT_COLOR);
+    if (!batteryCacheValid || cachedBattery != batteryPercent) {
+        ui_fill_rect(&topConsole, 329, 14, 27, 13, UI_PANEL);
+        ui_print_label(&topConsole, 331, 17, 24, batteryLabel, UI_TEXT_COLOR, UI_PANEL);
+        ui_fill_rect(&topConsole, 362, 17, 16, 6, UI_PANEL);
+        unsigned int segments = batteryPercent < 0 ? 0u :
+            (batteryPercent >= 100 ? 4u : (unsigned int)(batteryPercent + 24) / 25u);
+        const UiColor batteryColor =
+            batteryPercent >= 0 && batteryPercent <= 25 ? UI_WARNING : UI_GOOD;
+        for (unsigned int i = 0; i < segments; ++i)
+            ui_fill_rect(&topConsole, 363 + (int)i * 4, 18, 3, 4, batteryColor);
+        cachedBattery = batteryPercent;
+        batteryCacheValid = true;
+    }
 
-    ui_draw_panel(&topConsole, 8, 40, 384, 44, UI_PANEL, UI_BORDER);
-    ui_print_label(&topConsole, 18, 47, 92, UI_TEXT("CONEXION", "CONNECTION"),
-                   UI_ACCENT, UI_PANEL);
-    const UiColor connectionColor = receiverConnected && !lastError ? UI_GOOD : UI_WARNING;
-    ui_draw_circle(&topConsole, 29, 69, 5, connectionColor, UI_TEXT_COLOR);
-    ui_print_label(&topConsole, 43, 65, 335,
-                   connectionStatus ? connectionStatus : UI_TEXT("INICIANDO", "STARTING"),
-                   connectionColor, UI_PANEL);
     char endpoint[64];
     snprintf(endpoint, sizeof(endpoint), "%s:%d  |  UDP %s",
              targetIp, targetPort,
              lastError ? UI_TEXT("ERROR", "ERROR") : UI_TEXT("ACTIVO", "ACTIVE"));
-    ui_print_label(&topConsole, 18, 75, 366, endpoint, UI_TEXT_COLOR, UI_PANEL);
+    const char *status = connectionStatus
+        ? connectionStatus : UI_TEXT("INICIANDO", "STARTING");
+    if (!connectionCacheValid || strcmp(cachedConnection, status) != 0 ||
+        strcmp(cachedEndpoint, endpoint) != 0) {
+        ui_fill_rect(&topConsole, 16, 57, 370, 25, UI_PANEL);
+        const UiColor connectionColor = receiverConnected && !lastError
+            ? UI_GOOD : UI_WARNING;
+        ui_draw_circle(&topConsole, 25, 64, 4, connectionColor, UI_TEXT_COLOR);
+        ui_print_label(&topConsole, 37, 60, 348, status, connectionColor, UI_PANEL);
+        ui_print_label(&topConsole, 18, 72, 366, endpoint, UI_TEXT_COLOR, UI_PANEL);
+        snprintf(cachedConnection, sizeof(cachedConnection), "%s", status);
+        snprintf(cachedEndpoint, sizeof(cachedEndpoint), "%s", endpoint);
+        connectionCacheValid = true;
+    }
 
-    ui_draw_panel(&topConsole, 8, 90, 190, 72, UI_PANEL, UI_BORDER);
-    ui_print_label(&topConsole, 18, 97, 168, UI_TEXT("ENTRADAS FISICAS", "PHYSICAL INPUTS"),
-                   UI_ACCENT, UI_PANEL);
     static const uint32_t inputMasks[12] = {
         BTN_A, BTN_B, BTN_X, BTN_Y, BTN_L, BTN_R,
         BTN_START, BTN_SELECT, BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT
@@ -2783,64 +2923,139 @@ static void draw_status_hud(const char *targetIp, int targetPort,
         "ST", "SE", "UP", "DN", "LT", "RT"
     };
     for (unsigned int i = 0; i < 12; ++i) {
-        const int row = i / 6u;
-        const int column = i % 6u;
-        const bool pressed = (buttons & inputMasks[i]) != 0u;
-        ui_draw_button(&topConsole, 17 + column * 28, 110 + row * 18, 25, 15,
-                       inputNames[i], pressed ? UI_ACCENT : UI_PANEL_ALT, pressed);
+        const bool wasPressed = buttonCacheValid && (cachedButtons & inputMasks[i]) != 0u;
+        const bool isPressed = (buttons & inputMasks[i]) != 0u;
+        if (!buttonCacheValid || wasPressed != isPressed) {
+            const int row = (int)(i / 6u);
+            const int column = (int)(i % 6u);
+            ui_draw_button(&topConsole, 17 + column * 28, 110 + row * 18,
+                           25, 15, inputNames[i],
+                           isPressed ? UI_ACCENT : UI_PANEL_ALT, isPressed);
+        }
     }
+    cachedButtons = buttons;
+    buttonCacheValid = true;
+
     char stickLabel[64];
     snprintf(stickLabel, sizeof(stickLabel), "CIRCLE X:%d  Y:%d", circleX, circleY);
-    ui_print_label(&topConsole, 18, 148, 170, stickLabel, UI_TEXT_COLOR, UI_PANEL);
+    if (!circleCacheValid || strcmp(cachedCircle, stickLabel) != 0) {
+        ui_fill_rect(&topConsole, 17, 148, 174, 10, UI_PANEL);
+        ui_print_label(&topConsole, 18, 149, 170, stickLabel, UI_TEXT_COLOR, UI_PANEL);
+        snprintf(cachedCircle, sizeof(cachedCircle), "%s", stickLabel);
+        circleCacheValid = true;
+    }
 
-    ui_draw_panel(&topConsole, 204, 90, 188, 72, UI_PANEL, UI_BORDER);
-    ui_print_label(&topConsole, 214, 97, 168,
-                   UI_TEXT("MOVIMIENTO / IMU", "MOTION / IMU"), UI_ACCENT, UI_PANEL);
-    char sensorLine[64];
+    char accelLine[64], gyroLine[64], rateLine[64];
     if (motionHaveAccelSample)
-        snprintf(sensorLine, sizeof(sensorLine), "ACC %d %d %d",
+        snprintf(accelLine, sizeof(accelLine), "ACC %d %d %d",
                  motionLatestAccel.x, motionLatestAccel.y, motionLatestAccel.z);
     else
-        snprintf(sensorLine, sizeof(sensorLine), "ACC %s", UI_TEXT("SIN MUESTRAS", "NO SAMPLES"));
-    ui_print_label(&topConsole, 214, 113, 168, sensorLine, UI_TEXT_COLOR, UI_PANEL);
+        snprintf(accelLine, sizeof(accelLine), "ACC %s",
+                 UI_TEXT("SIN MUESTRAS", "NO SAMPLES"));
     if (motionHaveGyroSample)
-        snprintf(sensorLine, sizeof(sensorLine), "GYR %d %d %d",
+        snprintf(gyroLine, sizeof(gyroLine), "GYR %d %d %d",
                  motionLatestGyro.x, motionLatestGyro.y, motionLatestGyro.z);
     else
-        snprintf(sensorLine, sizeof(sensorLine), "GYR %s", UI_TEXT("SIN MUESTRAS", "NO SAMPLES"));
-    ui_print_label(&topConsole, 214, 127, 168, sensorLine, UI_TEXT_COLOR, UI_PANEL);
-    snprintf(sensorLine, sizeof(sensorLine), "HZ A:%.0f G:%.0f",
+        snprintf(gyroLine, sizeof(gyroLine), "GYR %s",
+                 UI_TEXT("SIN MUESTRAS", "NO SAMPLES"));
+    snprintf(rateLine, sizeof(rateLine), "HZ A:%.0f G:%.0f",
              wawi_motion_capture_accel_hz(&motionCapture),
              wawi_motion_capture_gyro_hz(&motionCapture));
-    ui_print_label(&topConsole, 214, 145, 168, sensorLine, UI_MUTED, UI_PANEL);
+    if (!sensorCacheValid || strcmp(cachedAccel, accelLine) != 0) {
+        ui_fill_rect(&topConsole, 213, 111, 170, 10, UI_PANEL);
+        ui_print_label(&topConsole, 214, 112, 168, accelLine, UI_TEXT_COLOR, UI_PANEL);
+        snprintf(cachedAccel, sizeof(cachedAccel), "%s", accelLine);
+    }
+    if (!sensorCacheValid || strcmp(cachedGyro, gyroLine) != 0) {
+        ui_fill_rect(&topConsole, 213, 125, 170, 10, UI_PANEL);
+        ui_print_label(&topConsole, 214, 126, 168, gyroLine, UI_TEXT_COLOR, UI_PANEL);
+        snprintf(cachedGyro, sizeof(cachedGyro), "%s", gyroLine);
+    }
+    if (!sensorCacheValid || strcmp(cachedRates, rateLine) != 0) {
+        ui_fill_rect(&topConsole, 213, 143, 170, 10, UI_PANEL);
+        ui_print_label(&topConsole, 214, 144, 168, rateLine, UI_MUTED, UI_PANEL);
+        snprintf(cachedRates, sizeof(cachedRates), "%s", rateLine);
+    }
+    sensorCacheValid = true;
 
-    ui_draw_panel(&topConsole, 8, 168, 384, 64, UI_PANEL, UI_BORDER);
-    ui_print_label(&topConsole, 18, 175, 130,
-                   UI_TEXT("DIAGNOSTICO", "DIAGNOSTICS"), UI_ACCENT, UI_PANEL);
     char diagnostic[128];
     snprintf(diagnostic, sizeof(diagnostic), "ERROR: %s  [%d]",
              lastError ? strerror(lastError) : UI_TEXT("NINGUNO", "NONE"), lastError);
-    ui_print_label(&topConsole, 18, 191, 366, diagnostic,
-                   lastError ? UI_WARNING : UI_MUTED, UI_PANEL);
+    if (!diagnosticCacheValid || strcmp(cachedError, diagnostic) != 0) {
+        ui_fill_rect(&topConsole, 17, 192, 374, 10, UI_PANEL);
+        ui_print_label(&topConsole, 18, 193, 366, diagnostic,
+                       lastError ? UI_WARNING : UI_MUTED, UI_PANEL);
+        snprintf(cachedError, sizeof(cachedError), "%s", diagnostic);
+    }
     snprintf(diagnostic, sizeof(diagnostic), "SOCKET REOPEN: %lu  |  RECOVERY: %d",
              socketRecoveryCount, lastSocketRecoveryError);
-    ui_print_label(&topConsole, 18, 205, 366, diagnostic, UI_MUTED, UI_PANEL);
+    if (!diagnosticCacheValid || strcmp(cachedRecovery, diagnostic) != 0) {
+        ui_fill_rect(&topConsole, 17, 206, 374, 10, UI_PANEL);
+        ui_print_label(&topConsole, 18, 207, 366, diagnostic, UI_MUTED, UI_PANEL);
+        snprintf(cachedRecovery, sizeof(cachedRecovery), "%s", diagnostic);
+    }
     if (touchActive) {
         snprintf(diagnostic, sizeof(diagnostic), "TOUCH %u,%u",
                  (unsigned int)touchX, (unsigned int)touchY);
-        ui_print_label(&topConsole, 18, 219, 366, diagnostic, UI_TEXT_COLOR, UI_PANEL);
     } else if (statusMessage && statusMessage[0]) {
-        ui_print_label(&topConsole, 18, 219, 366, statusMessage, UI_WARNING, UI_PANEL);
+        snprintf(diagnostic, sizeof(diagnostic), "%s", statusMessage);
     } else {
-        ui_print_label(&topConsole, 18, 219, 366, "WAWIctrl  |  UDP 4950", UI_MUTED, UI_PANEL);
+        snprintf(diagnostic, sizeof(diagnostic), "WAWIctrl  |  UDP 4950");
     }
-
-    topUiNeedsRedraw = false;
-    lastBatteryDrawnPercent = batteryPercent;
+    if (!diagnosticCacheValid || strcmp(cachedFooter, diagnostic) != 0) {
+        ui_fill_rect(&topConsole, 17, 220, 374, 10, UI_PANEL);
+        ui_print_label(&topConsole, 18, 221, 366, diagnostic,
+                       touchActive ? UI_TEXT_COLOR : UI_WARNING, UI_PANEL);
+        snprintf(cachedFooter, sizeof(cachedFooter), "%s", diagnostic);
+    }
+    diagnosticCacheValid = true;
 }
+static void draw_gamepad_help_hud(void) {
+    if (topHudView != 2 || topUiNeedsRedraw) {
+        ui_fill_rect(&topConsole, 0, 0, 400, 240, UI_BACKGROUND);
+        ui_draw_panel(&topConsole, 8, 8, 384, 30, UI_PANEL, UI_BORDER);
+        ui_draw_text_scaled(&topConsole, 18, 16, 360,
+                            UI_TEXT("EDITOR DE MANDO TACTIL", "TOUCH GAMEPAD EDITOR"),
+                            UI_ACCENT, 2u);
 
+        static const char *const titlesEs[4] = {
+            "CONTROLES / PLANTILLAS", "BOTONES / ACCIONES STICK",
+            "MOVER / EDITAR", "HOLD / L2-R2 / MACROS"
+        };
+        static const char *const titlesEn[4] = {
+            "CONTROLS / LAYOUTS", "BUTTONS / STICK ACTIONS",
+            "MOVE / EDIT", "HOLD / L2-R2 / MACROS"
+        };
+        static const char *const bodyEs[4] = {
+            "RECUPERAR restaura controles ocultos. PLANTILLAS guarda, carga y renombra distribuciones.",
+            "FISICOS reasigna botones. STICK activa el boton elegido al superar el umbral.",
+            "EDITAR abre opciones. MOVER arrastra controles sin abrirlos. Se guarda automaticamente.",
+            "HOLD mantiene pulsado. L2/R2 son analogicos o digitales. M1-M4 ejecutan macros."
+        };
+        static const char *const bodyEn[4] = {
+            "RESTORE brings back hidden controls. TEMPLATES saves, loads and renames layouts.",
+            "PHYSICAL remaps buttons. STICK activates the selected button past its threshold.",
+            "EDIT opens options. MOVE drags controls without opening them. Changes save automatically.",
+            "HOLD keeps a button pressed. L2/R2 are analog or digital. M1-M4 run macros."
+        };
+        for (unsigned int i = 0; i < 4; ++i) {
+            const int y = 44 + (int)i * 46;
+            ui_draw_panel(&topConsole, 8, y, 384, 42, UI_PANEL, UI_BORDER);
+            const char *title = currentLanguage == LANG_ES ? titlesEs[i] : titlesEn[i];
+            const char *body = currentLanguage == LANG_ES ? bodyEs[i] : bodyEn[i];
+            ui_draw_text_scaled(&topConsole, 18, y + 4, 364, title, UI_ACCENT, 2u);
+            ui_draw_text_wrapped(&topConsole, 18, y + 21, 364, body,
+                                 UI_TEXT_COLOR, 1u, 9u, 2u);
+        }
+        topHudView = 2;
+        topUiNeedsRedraw = false;
+    }
+}
 static void draw_gamepad_help(void) {
-    const bool redrawTopBase = topUiNeedsRedraw;
+    if (newHudEnabled) {
+        draw_gamepad_help_hud();
+        return;
+    }
     if (topUiNeedsRedraw) {
         ui_draw_top_base();
         memset(topUiCache, 0, sizeof(topUiCache));
@@ -2894,7 +3109,6 @@ static void draw_gamepad_help(void) {
     print_ui_wrapped(48, UI_TEXT(
         "Un toque rapido hace clic izquierdo; doble toque hace doble clic. Arrastrar mueve el puntero sin clic al superar 5 px o con un barrido rapido. Para arrastrar un elemento: toca, suelta y vuelve a tocar mientras mueves; el clic queda presionado hasta levantar el dedo. Clic derecho en la franja inferior. Sensibilidad en el receptor (25-400%).",
         "A quick tap clicks; a double tap double-clicks. Dragging moves the pointer without clicking after 5 px or a fast sweep. To drag an item: tap, release, then tap again while moving; the click stays held until you lift your finger. Right-click is in the lower strip. Sensitivity is set on the receiver (25-400%)."));
-    draw_battery_indicator(redrawTopBase);
 }
 
 static void draw_status(const char *targetIp, int targetPort,
@@ -3166,7 +3380,19 @@ static void draw_tutorial_page(void) {
         "1/4 - NETWORK",
         "2/4 - GAMEPAD MODE",
         "3/4 - EDIT GAMEPAD",
-        "4/4 - SETTINGS AND SHORTCUTS"
+        "4/4 - SETTINGS"
+    };
+    static const char *bodyEs[] = {
+        "Conecta la 3DS y el receptor a la misma Wi-Fi o hotspot. En Red, busca receptores o escribe la IP y el puerto UDP (4950 por defecto).",
+        "El Circle Pad y los botones fisicos se envian al receptor. El mando tactil agrega stick derecho, L2/R2, L3/R3, L/R, HOME y macros. L2/R2 admiten modo analogico o digital.",
+        "En Ajustes > Editar mando, EDITAR abre las opciones y MOVER arrastra el control. Puedes cambiar su tamano, ocultarlo y configurar HOLD. Recupera controles eliminados. Los cambios se guardan solos.",
+        "Red configura IP y puerto. Atajos cambia las combinaciones para editar IP o apagar pantallas. Ajustes cambia idioma, brillo y paleta, restaura preferencias y abre el tutorial."
+    };
+    static const char *bodyEn[] = {
+        "Connect the 3DS and receiver to the same Wi-Fi or hotspot. In Network, find receivers or enter the receiver IP and UDP port (4950 by default).",
+        "The Circle Pad and physical buttons go to the receiver. The touchscreen adds right stick, L2/R2, L3/R3, L/R, HOME and macros. L2/R2 support analog or digital mode.",
+        "In Settings > Edit Gamepad, EDIT opens a control's options and MOVE drags it. Resize, hide or set HOLD. Restore removed controls. Changes are saved automatically.",
+        "Network sets the IP and port. Shortcuts changes combos for editing IP or turning screens off. Settings changes language, brightness and theme, restores preferences and opens this tutorial."
     };
 
     ui_draw_bottom_base();
@@ -3176,38 +3402,23 @@ static void draw_tutorial_page(void) {
     memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
     consoleSelect(&bottomConsole);
     drawingBottomUi = true;
-    drawingUiRow = 4;
     draw_screen_power_icon();
 
-    ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
-    print_ui_line(40, "%s", currentLanguage == LANG_ES
-        ? titlesEs[tutorialPage] : titlesEn[tutorialPage]);
-    ui_set_text_style(UI_MUTED, UI_BACKGROUND);
-
-    switch (tutorialPage) {
-        case 0:
-            print_ui_wrapped(40, UI_TEXT(
-                "Conecta la 3DS y el receptor a la misma red Wi-Fi o hotspot. En Red, pulsa BUSCAR RECEPTORES o introduce manualmente la IP y el mismo puerto UDP (4950 por defecto).",
-                "Connect the 3DS and receiver to the same Wi-Fi or hotspot. In Network, tap FIND RECEIVERS or enter the IP and matching UDP port manually (4950 by default)."));
-            break;
-        case 1:
-            print_ui_wrapped(40, UI_TEXT(
-                "El Circle Pad y los botones fisicos se envian al receptor. El mando tactil anade stick derecho, L2/R2, L3/R3, L/R, HOME y macros. Un solo control tactil se activa a la vez.",
-                "The Circle Pad and physical buttons go to the receiver. The touchscreen gamepad adds the right stick, L2/R2, L3/R3, L/R, HOME and macros. Only one touch control activates at a time."));
-            print_ui_wrapped(40, UI_TEXT(
-                "L2/R2 analogicos transmiten presion gradual; digitales envian pulsado/liberado.",
-                "Analog L2/R2 send gradual pressure; digital mode sends pressed/released."));
-            break;
-        case 2:
-            print_ui_wrapped(40, UI_TEXT(
-                "En Ajustes > Editar mando, EDITAR abre las opciones al tocar un control; MOVER permite arrastrarlo sin abrirlas. En EDITAR puedes cambiar su tamano, ocultarlo o configurar HOLD. Recupera controles desde Controles eliminados. Los cambios se guardan automaticamente.",
-                "In Settings > Edit Gamepad, EDIT opens a control's options when tapped; MOVE lets you drag it without opening them. In EDIT you can resize or hide controls and configure HOLD. Restore hidden controls from Removed Controls. Changes are saved automatically."));
-            break;
-        default:
-            print_ui_wrapped(40, UI_TEXT(
-                "Red configura IP y puerto. Atajos permite cambiar las combinaciones para editar IP o apagar pantallas. Ajustes cambia idioma, brillo, tema, restablece preferencias y abre el tutorial.",
-                "Network sets IP and port. Shortcuts changes the combinations for editing the IP or turning off screens. Settings changes language, brightness and theme, resets preferences and opens this tutorial."));
-            break;
+    const char *title = currentLanguage == LANG_ES
+        ? titlesEs[tutorialPage] : titlesEn[tutorialPage];
+    const char *body = currentLanguage == LANG_ES
+        ? bodyEs[tutorialPage] : bodyEn[tutorialPage];
+    if (newHudEnabled) {
+        ui_draw_text_scaled(&bottomConsole, 18, 45, 284, title,
+                            UI_ACCENT, 2u);
+        ui_draw_text_wrapped(&bottomConsole, 18, 72, 284, body,
+                             UI_TEXT_COLOR, 2u, 15u, 8u);
+    } else {
+        drawingUiRow = 4;
+        ui_set_text_style(UI_ACCENT, UI_BACKGROUND);
+        print_ui_line(40, "%s", title);
+        ui_set_text_style(UI_MUTED, UI_BACKGROUND);
+        print_ui_wrapped(40, body);
     }
 
     drawingUiRow = TOUCH_ROW_TUTORIAL;
@@ -3217,14 +3428,13 @@ static void draw_tutorial_page(void) {
         tutorialPage == 3 ? UI_TEXT("FINALIZAR", "FINISH")
                           : UI_TEXT("SIGUIENTE", "NEXT"));
 }
-
 static void draw_input_sources_menu(void);
 
 static void draw_bottom_controls(const char *statusMessage) {
     ui_draw_bottom_base();
     if (newHudEnabled) {
         ui_draw_panel(&bottomConsole, 4, 0, 312, 34, UI_PANEL, UI_BORDER);
-        ui_draw_panel(&bottomConsole, 8, 40, 304, 192, UI_BACKGROUND, UI_BORDER);
+        ui_draw_panel(&bottomConsole, 8, 40, 304, 192, UI_PANEL, UI_BORDER);
     }
     memset(bottomUiCache, 0, sizeof(bottomUiCache));
     memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
@@ -3382,7 +3592,7 @@ static void draw_input_sources_menu(void) {
                    subtitleWidth, subtitle, UI_MUTED, UI_BACKGROUND);
 
     if (newHudEnabled)
-        ui_draw_panel(&bottomConsole, 4, 34, 312, 198, UI_BACKGROUND, UI_BORDER);
+        ui_draw_panel(&bottomConsole, 4, 34, 312, 198, UI_PANEL, UI_BORDER);
 
     if (new3dsOverrideConfirmPending) {
         ui_set_text_style(UI_TEXT_COLOR, UI_BACKGROUND);
@@ -4801,7 +5011,7 @@ int main(int argc, char **argv) {
     bool lastSendFailed = false;
     bool ackPending = false;
     bool soundConnectionState = false;
-    uint32_t previousTouchSoundMask = 0;
+    uint32_t previousGamepadSoundMask = 0;
     ControllerFrameState lastAttemptedState = { 0 };
     ControllerFrameState lastSentState = { 0 };
     u64 lastSendAttemptMs = 0;
@@ -5124,7 +5334,7 @@ int main(int argc, char **argv) {
         }
 
         if (modeChanged) {
-            invalidate_bottom_ui_cache();
+            invalidate_ui_cache();
         }
 
         bool configTouchActive = controllerMode && touchActive && touchY < 24 &&
@@ -5138,18 +5348,6 @@ int main(int argc, char **argv) {
         touch_layout_apply(
             &touchLayout, touchControlsActive, touchX, touchY, frameNowMs, &touchInput
         );
-        uint32_t touchSoundMask = touchInput.buttons |
-            ((uint32_t)(touchInput.macroMask & 0x0Fu) << 16);
-        if (touchInput.leftTriggerPressed) touchSoundMask |= (1u << 30);
-        if (touchInput.rightTriggerPressed) touchSoundMask |= (1u << 31);
-        if (touchControlsActive &&
-            (((touchSoundMask & ~previousTouchSoundMask) != 0u) ||
-             touchInput.mouseLeftClick || touchInput.mouseRightClick ||
-             touchInput.openInputSources)) {
-            ui_play_sound(UI_SOUND_GAMEPAD);
-        }
-        previousTouchSoundMask = touchControlsActive ? touchSoundMask : 0u;
-
         if (controllerMode && touchInput.openInputSources) {
             inputSourcesReturnToGamepad = true;
             enter_settings_mode(statusMessage);
@@ -5213,6 +5411,17 @@ int main(int argc, char **argv) {
             actionRightX, actionRightY, frameNowMs, &stickActionOutput
         );
         buttons |= stickActionOutput.buttonMask;
+
+        uint32_t gamepadSoundMask = buttons;
+        if (touchInput.leftTriggerPressed || physicalL2Pressed ||
+            stickActionOutput.leftTriggerPressed) gamepadSoundMask |= (1u << 30);
+        if (touchInput.rightTriggerPressed || physicalR2Pressed ||
+            stickActionOutput.rightTriggerPressed) gamepadSoundMask |= (1u << 31);
+        if (controllerMode &&
+            (gamepadSoundMask & ~previousGamepadSoundMask) != 0u) {
+            ui_play_sound(UI_SOUND_GAMEPAD);
+        }
+        previousGamepadSoundMask = controllerMode ? gamepadSoundMask : 0u;
 
         ControllerFrameState currentState = {
             .flags = (uint8_t)((touchControlsActive ? 1u : 0u) |

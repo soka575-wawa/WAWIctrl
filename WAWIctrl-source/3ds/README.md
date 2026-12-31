@@ -38,23 +38,29 @@ The 3DS touchscreen has one touch point, so it can press one virtual control at 
 
 The 2.0 HUD is the default 3DS interface. Settings can switch back to the classic interface; both choices are saved on the SD card. The five existing color themes and the controller features are shared by both interfaces.
 
-UI sounds can be disabled together from Settings. To replace the temporary tones without rebuilding, place PCM WAV files in:
+UI sounds can be disabled together from Settings. The replaceable sound files live in the project at `assets/sounds/`. Copy your WAVs to the console at:
 
 `sdmc:/3ds/WAWIctrl/sounds/`
 
-Supported files are 16-bit PCM, mono or stereo, 8–48 kHz, with up to one second buffered per sound:
+The app creates this directory automatically. To copy files from a mounted SD card using the repository helper, run:
 
-| File | Event |
+```bash
+./tools/install_sounds_to_sd.sh /path/to/3DS-SD
+```
+
+Supported files are PCM WAV, 16-bit, mono or stereo, 8–48 kHz, up to one second long. Files are buffered and normalized before playback. The exact names are:
+
+| Project file | Event |
 | --- | --- |
 | `connection_success.wav` | Receiver connection confirmed |
 | `disconnect.wav` | Receiver disconnected / ACK timeout |
 | `search_receivers.wav` | Receiver discovery started |
 | `click.wav` | Menu option selected |
 | `back.wav` | Back arrow selected |
-| `gamepad_button.wav` | Touchscreen controller button pressed |
+| `gamepad_button.wav` | Physical or touchscreen gamepad button pressed |
 | `close.wav` | Program closes |
 
-Missing or unsupported files use the temporary synthesized sounds. Audio playback uses the 3DS NDSP service; if the console cannot initialize DSP audio, the visual interface remains fully usable and sounds stay silent.
+A missing or unsupported file uses its temporary synthesized tone. Adding or replacing a WAV does not require rebuilding the CIA/3DSX: copy it to the SD-card folder above. NDSP audio is optional; if the console cannot initialize DSP audio, the visual interface remains usable and sounds stay silent.
 
 ## Requirements
 

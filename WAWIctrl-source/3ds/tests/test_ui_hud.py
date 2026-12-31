@@ -5,6 +5,21 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 MAIN = (ROOT / "source" / "main.c").read_text(encoding="utf-8")
 
 
+def function_body(name):
+    marker = f"static void {name}("
+    start = MAIN.index(marker)
+    opening = MAIN.index("{", start)
+    depth = 0
+    for offset in range(opening, len(MAIN)):
+        if MAIN[offset] == "{":
+            depth += 1
+        elif MAIN[offset] == "}":
+            depth -= 1
+            if depth == 0:
+                return MAIN[start:offset + 1]
+    raise AssertionError(f"Unclosed C function: {name}")
+
+
 class HudUiTests(unittest.TestCase):
     def test_hud_is_default_and_persisted(self):
         self.assertIn("static bool newHudEnabled = true;", MAIN)
@@ -17,7 +32,31 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("draw_status_hud(targetIp, targetPort", MAIN)
         self.assertIn("static void draw_status(const char *targetIp", MAIN)
 
-    def test_audio_is_optional_and_globally_toggleable(self):
+    def test_status_hud_is_retained_and_uses_project_logo(self):
+        self.assertIn('#include "ui_logo.h"', MAIN)
+        self.assertIn("static void ui_draw_logo(", MAIN)
+        self.assertIn("ui_draw_logo(&topConsole", MAIN)
+        self.assertIn("if (topHudView != 1 || topUiNeedsRedraw)", MAIN)
+        self.assertNotIn("ui_fill_rect(&topConsole, 0, 0, 400, 3, UI_ACCENT);", MAIN)
+        hud = function_body("draw_status_hud")
+        self.assertEqual(hud.count("ui_fill_rect(&topConsole, 0, 0, 400, 240, UI_BACKGROUND);"), 1)
+
+    def test_text_is_transparent_and_tutorial_uses_large_wrapped_font(self):
+        line_renderer = function_body("print_ui_line")
+        self.assertNotIn("ui_fill_rect(console, x, y, pixelWidth, 8, uiLineBg);", line_renderer)
+        self.assertIn("static void ui_draw_text_wrapped(", MAIN)
+        tutorial = function_body("draw_tutorial_page")
+        self.assertIn("ui_draw_text_scaled(&bottomConsole, 18, 45", tutorial)
+        self.assertIn("UI_TEXT_COLOR, 2u, 15u, 8u", tutorial)
+
+    def test_editor_has_own_top_view_and_never_draws_battery(self):
+        help_renderer = function_body("draw_gamepad_help")
+        self.assertIn("draw_gamepad_help_hud();", help_renderer)
+        self.assertNotIn("draw_battery_indicator", help_renderer)
+        self.assertIn("topHudView = 2;", MAIN)
+        self.assertIn("invalidate_ui_cache();", MAIN)
+
+    def test_audio_is_optional_loud_normalized_and_globally_toggleable(self):
         for sound in (
             "UI_SOUND_SUCCESS", "UI_SOUND_DISCONNECT", "UI_SOUND_SEARCH",
             "UI_SOUND_CLICK", "UI_SOUND_BACK", "UI_SOUND_GAMEPAD", "UI_SOUND_CLOSE",
@@ -26,13 +65,21 @@ class HudUiTests(unittest.TestCase):
         self.assertIn("if (!soundEnabled) return;", MAIN)
         self.assertIn('CONFIG_DIR "/sounds/%s"', MAIN)
         self.assertIn("static bool ui_sound_load_custom(UiSoundId sound)", MAIN)
+        self.assertIn("ndspSetMasterVol(1.0f);", MAIN)
+        self.assertIn("sinf(phase) * 22000.0f * envelope", MAIN)
+        self.assertIn("normalized = ((int32_t)uiSoundBuffer[i] * 24000) / peak", MAIN)
+        self.assertIn("static void ui_sound_shutdown(void)", MAIN)
+        self.assertIn("toggle_sound_setting(statusMessage)", MAIN)
         for filename in (
             "connection_success.wav", "disconnect.wav", "search_receivers.wav",
             "click.wav", "back.wav", "gamepad_button.wav", "close.wav",
         ):
             self.assertIn(filename, MAIN)
-        self.assertIn("TOUCH_ROW_UI_SOUNDS", MAIN)
-        self.assertIn("toggle_sound_setting(statusMessage)", MAIN)
+
+    def test_gamepad_sounds_include_physical_and_touch_buttons(self):
+        self.assertIn("uint32_t gamepadSoundMask = buttons;", MAIN)
+        self.assertIn("previousGamepadSoundMask", MAIN)
+        self.assertIn("ui_play_sound(UI_SOUND_GAMEPAD);", MAIN)
 
     def test_settings_keep_touch_targets_for_tutorial_and_input_sources(self):
         self.assertIn("touch_in_rows(touchY, TOUCH_ROW_TUTORIAL, 4)", MAIN)
