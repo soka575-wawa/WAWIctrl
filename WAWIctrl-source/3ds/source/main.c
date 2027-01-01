@@ -423,12 +423,6 @@ static uint64_t bottomUiCacheStyle[UI_CACHE_ROWS];
 static bool drawingBottomUi = false;
 static unsigned int drawingUiRow = 1;
 
-static void invalidate_bottom_ui_cache(void) {
-    memset(bottomUiCache, 0, sizeof(bottomUiCache));
-    memset(bottomUiCacheStyle, 0, sizeof(bottomUiCacheStyle));
-    bottomUiNeedsRedraw = true;
-}
-
 static void invalidate_ui_cache(void) {
     memset(topUiCache, 0, sizeof(topUiCache));
     memset(bottomUiCache, 0, sizeof(bottomUiCache));
@@ -3190,7 +3184,7 @@ static void draw_bottom_controls(const char *statusMessage) {
             ui_set_text_style(UI_TEXT_COLOR, UI_PANEL_ALT);
             for (unsigned int i = 0; i < discoveredReceiverCount; ++i) {
                 char label[40];
-                snprintf(label, sizeof(label), "%s:%d", discoveredReceivers[i].ip, discoveredReceivers[i].port);
+                snprintf(label, sizeof(label), "%.15s:%d", discoveredReceivers[i].ip, discoveredReceivers[i].port);
                 draw_touch_button_full(label);
             }
         } else {
