@@ -24,7 +24,7 @@ Touchpad gestures include tap-to-click, double tap, pointer-only drag and tap-an
 
 The redesigned HUD is the only interface in this branch; the old classic interface and its preference have been removed. The current Settings screen includes language/editor, brightness and sound preferences, color theme/shortcuts, input sources/tutorial, reset and credits pages.
 
-The credits-page logo is generated from the high-resolution source `../assets/branding/android_foreground.png` as a 54×54 RGB565 header during the build. The old low-resolution `wawictrl-hud-logo.png` asset is not used or required.
+The credits-page logo is generated from the high-resolution source `../assets/branding/android_foreground.png` as a 54×54 RGB565 header during the build.
 
 All menu/controller effects are embedded in the executable from `../assets/audio/` at build time. `banner.wav` is used by bannertool to create the HOME Menu banner. No audio files need to be copied to the SD card. The Settings screen has a persistent sound on/off control; tapping the credits logo plays one of three easter-egg sounds, and 26 taps reveal `gracias wiwi<3`.
 

@@ -61,4 +61,4 @@ combinations above have not yet been repeated on this branch.
 
 The Android 2.0 product path is the 3DMS v1 UDP stream handled by `MotionPacket.kt`, `MotionControlEngine.kt` and `MotionTouchAccessibilityService.kt`. It maps calibrated gyro/tilt samples to the selected gamepad stick, D-pad, relative HID mouse or an explicitly enabled Accessibility touch gesture. Validated batches can also be broadcast to companion apps.
 
-The older `/system/bin/uinput` sensor-device experiment described in `ANDROID_MOTION_COMPATIBILITY.md` is historical research and is not started by the current product. WAWIctrl does not register global Android sensors or inject into SensorService.
+The older `/system/bin/uinput` sensor-device experiment is preserved as historical research in [`docs/archive/ANDROID_MOTION_SENSOR_EXPERIMENT.md`](../docs/archive/ANDROID_MOTION_SENSOR_EXPERIMENT.md) and is not started by the current product. WAWIctrl does not register global Android sensors or inject into SensorService.

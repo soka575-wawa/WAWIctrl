@@ -1,4 +1,8 @@
-**Nota de vigencia para la rama 2.0 (`2.0hud`):** este documento conserva la investigación histórica de la rama experimental `experiment/motion-sensors`. La implementación uinput/InputDevice descrita aquí no forma parte del producto Android 2.0 actual. El producto recibe 3DMS v1 y convierte las muestras a stick, D-pad, ratón relativo y, opcionalmente, gestos táctiles de Accesibilidad; también ofrece un broadcast documentado para apps complementarias. No crea sensores globales ni un segundo dispositivo de sensores uinput.
+# Archived Android motion-sensor experiment
+
+**Historical research only.** This document records an abandoned implementation from the `experiment/motion-sensors` branch. It is not the Android 2.0 product design and must not be used as current compatibility guidance.
+
+The Android 2.0 implementation receives 3DMS v1 over UDP and maps samples to gamepad stick, D-pad, relative mouse, optional Accessibility touch and companion-app broadcasts. It does not create global Android sensors or a sensor-style uinput device. See [`android/README.md`](../../android/README.md) and [`PROTOCOL.md`](../PROTOCOL.md) for current behavior.
 
 ---
 

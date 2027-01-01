@@ -13,6 +13,7 @@
 ## Feature baseline
 
 - [x] The final executable-source validation for this audit is Platform CI #841 on `6a2c21a` and Desktop CI #392 on `ed69cf1`; see the evidence above. Documentation-only protocol/README updates are recorded in the audit report.
+- [x] Documentation/protocol commit `ef81ec842bd45b80fa333a31f6ae200bace0ff3b` also passed Platform CI #842 for Android and 3DS. [Run 842](https://github.com/soka575-wawa/WAWIctrl/actions/runs/53059663972).
 - [x] Pre-version-bump integrated baseline passed Platform CI #506 and Desktop CI #299 on commit `4d6bf9d0e206f6ba3f3835c6fae1580edb7eea1f`.
 - [x] 3DS touch-layout/gesture tests passed in Platform CI #506.
 - [x] Android unit tests, lint and APK builds passed in Platform CI #506.

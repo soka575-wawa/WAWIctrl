@@ -157,7 +157,7 @@ Scope: branch `2.0hud`; repository tree, documentation, platform build metadata,
 
 Findings and changes:
 - Corrected Android protocol documentation to describe the current 3DCP v5 sender and legacy v1/v2/v4 receiver support; clarified 3DMS input mapping and the absence of global SensorManager sensor injection.
-- Corrected 3DS documentation: the current UI is HUD-only, the obsolete `wawictrl-hud-logo.png` path is not used, and the HD source logo is generated from the shared branding asset.
+- Corrected 3DS documentation: the current UI is HUD-only, the unused low-resolution HUD image is absent from the branch, and the credits mark is generated from the shared high-resolution branding asset.
 - Reorganized WAV source assets under `WAWIctrl-source/assets/audio/`; all ten menu/controller effects remain linked into the binary and the banner audio remains a bannertool input. No audible feature was removed.
 - Enabled Desktop CI on `2.0hud` and corrected the Desktop package SPDX license to match the repository's GPL-3.0-or-later declaration.
 - Replaced Windows Defender exclusion/bypass advice with safer file verification guidance.
@@ -165,3 +165,7 @@ Findings and changes:
 Automated validation for this audit is recorded in the final 2.0hud GitHub Actions runs. CI does not replace physical testing of the 3DS, Android HID/IME and Shizuku, Windows ViGEmBus or Linux uinput on real hosts.
 
 - Expanded `docs/PROTOCOL.md` with the complete 3DMS v1 header/sample layout, scale conversions and validation constraints; corrected receiver-discovery documentation to include its directed broadcast fallback after an empty unicast scan.
+
+- Moved the abandoned Android uinput sensor-device experiment from the active Android folder into `WAWIctrl-source/docs/archive/`; active documentation now points to the current 3DMS v1 input-mapping path.
+- Verified that all six screenshot files and all three README-linked MP4 files exist. The Desktop screenshot explicitly identifies version 1.3; the 3DS Settings screenshot shows the pre-2.0 `RED / ATAJOS / AJUSTES` navigation. The root README now labels the media as pre-2.0 historical references rather than current 2.0 UI.
+- Platform CI #841 passed on executable-source commit `6a2c21a`; Platform CI #842 passed on protocol/documentation commit `ef81ec8`. Desktop CI #392 passed Windows and Linux packaging plus the Ubuntu 24.04 forward-compatibility smoke test. Physical hardware tests and Android release signing remain open gates.

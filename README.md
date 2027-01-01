@@ -59,7 +59,9 @@ The published 1.3 assets retain their historical executable names `WAWIctrlDeskt
 - Windows vgamepad/ViGEmBus backend and Linux `/dev/uinput` backend.
 - Three profiles, key remapping, M1–M4 shortcuts, stick dead-zone/sensitivity controls, five palettes, Spanish/English and reset.
 
-## Gallery
+## Gallery — pre-2.0 visual references
+
+The screenshots and videos below document earlier WAWIctrl builds, not the 2.0 release candidate. The Desktop capture explicitly shows 1.3, and the 3DS/Android screenshots show previous layouts. These files are retained as historical examples; no current 2.0 screenshots or videos are included yet.
 
 ### Windows / Linux
 
@@ -82,7 +84,7 @@ The published 1.3 assets retain their historical executable names `WAWIctrlDeskt
   <img src="assets/screenshots/tlf2.jpeg" width="300" alt="WAWIctrl Android 2">
 </p>
 
-### Video Demonstrations
+### Video demonstrations (historical)
 
 - [Watch demonstration 1](assets/videos/YouCut_20261217_182409274.mp4)
 - [Watch demonstration 2](assets/videos/YouCut_20261217_182141365.mp4)
