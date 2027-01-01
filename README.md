@@ -173,7 +173,7 @@ Creates `dist/wawictrlforlinux`. PyInstaller output is not a universal static bi
 
 ## CI and known limitations
 
-GitHub Actions passed Android IME registration, unit tests, lint and APK builds; 3DS protocol tests and CIA/3DSX/SMDH builds; Windows/Linux desktop tests, GUI smoke tests, syntax checks and packaged startup; and Ubuntu 22.04-to-24.04 forward compatibility. The CI runs for the integrated 1.3 commit are [Platform CI #229](https://github.com/soka575-wawa/WAWIctrl/actions/runs/50151281283) and [Desktop CI #72](https://github.com/soka575-wawa/WAWIctrl/actions/runs/50151281248). These automated checks do not replace hardware testing on every device, ROM, game or Linux distribution.
+The published 1.3 build passed its historical platform checks in [Platform CI #229](https://github.com/soka575-wawa/WAWIctrl/actions/runs/50151281283) and [Desktop CI #72](https://github.com/soka575-wawa/WAWIctrl/actions/runs/50151281248). The 2.0 release-candidate branch also runs independent [Platform CI](https://github.com/soka575-wawa/WAWIctrl/actions/workflows/ci.yml?query=branch%3A2.0hud) and [Desktop CI](https://github.com/soka575-wawa/WAWIctrl/actions/workflows/desktop.yml?query=branch%3A2.0hud); the audit's run links and exact commit are recorded in `RELEASE_CHECKLIST_2.0.md`. These automated checks do not replace hardware testing on every device, ROM, game, driver or Linux distribution.
 
 Android HID requires Shizuku and `/system/bin/hid`; IME compatibility varies by game. 3DS touch has one active point and is not remote Android touch injection. Linux output requires `/dev/uinput`; Windows gamepad mode requires legacy ViGEmBus. UDP is not encrypted/authenticated; use trusted networks. CI cannot guarantee every ROM, game, driver or distro.
 

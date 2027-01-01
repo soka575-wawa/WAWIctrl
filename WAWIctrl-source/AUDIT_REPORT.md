@@ -163,3 +163,5 @@ Findings and changes:
 - Replaced Windows Defender exclusion/bypass advice with safer file verification guidance.
 
 Automated validation for this audit is recorded in the final 2.0hud GitHub Actions runs. CI does not replace physical testing of the 3DS, Android HID/IME and Shizuku, Windows ViGEmBus or Linux uinput on real hosts.
+
+- Expanded `docs/PROTOCOL.md` with the complete 3DMS v1 header/sample layout, scale conversions and validation constraints; corrected receiver-discovery documentation to include its directed broadcast fallback after an empty unicast scan.

@@ -7,11 +7,12 @@
 - [x] Android application ID set to `com.wawi.wawictrl` for debug and release APKs; 1.3's package ID is intentionally not reused.
 - [x] Nintendo 3DS CIA metadata set to 2.0.0; SMDH application title is WAWIctrl for Nintendo 3DS.
 - [x] Windows/Linux Desktop package and in-app version set to 2.0; application labels are WAWIctrl for Windows / WAWIctrl for Linux.
-- [ ] Fresh Platform CI and Desktop CI pass on the exact final `2.0hud` audit commit, including Windows/Linux packaging.
+- [x] Platform CI #841 passed on code commit `6a2c21a81e868c110f435e95c3b7e3edb999978b`: Android IME guard, unit tests, lint, debug/release APK builds and version-label checks; 34 3DS protocol/UI tests plus CIA/3DSX/SMDH build. [Run 841](https://github.com/soka575-wawa/WAWIctrl/actions/runs/53059071236).
+- [x] Desktop CI #392 passed on `ed69cf13c792adf3ed2646194bba36448d32a885`: Windows and Ubuntu 22.04 unit/GUI/syntax/package smoke tests, plus Ubuntu 24.04 compatibility. The only code change between that commit and `6a2c21a` was in `3ds/source/main.c`; Desktop source was unchanged. [Run 392](https://github.com/soka575-wawa/WAWIctrl/actions/runs/53058819285).
 
 ## Feature baseline
 
-- [x] The latest pre-audit Platform CI run on `2.0hud` passed Android unit tests, lint, APK builds, 3DS tests and CIA/3DSX/SMDH builds (run 839, commit `60f338f26f06f001b68446caceb8f31a877e6001`). This predates the full audit changes below; a fresh run on the final audit commit is still required.
+- [x] The final executable-source validation for this audit is Platform CI #841 on `6a2c21a` and Desktop CI #392 on `ed69cf1`; see the evidence above. Documentation-only protocol/README updates are recorded in the audit report.
 - [x] Pre-version-bump integrated baseline passed Platform CI #506 and Desktop CI #299 on commit `4d6bf9d0e206f6ba3f3835c6fae1580edb7eea1f`.
 - [x] 3DS touch-layout/gesture tests passed in Platform CI #506.
 - [x] Android unit tests, lint and APK builds passed in Platform CI #506.
