@@ -671,13 +671,6 @@ class KeyboardBackend:
             if cstick_right and not cstick_left:
                 controls.add("CSTICK_RIGHT")
 
-        if packet.left_trigger_pressed or packet.left_trigger >= 128:
-            controls.add("L2")
-        if packet.right_trigger_pressed or packet.right_trigger >= 128:
-            controls.add("R2")
-        for index in range(4):
-            if packet.macro_pressed(index):
-                controls.add(f"M{index + 1}")
         return controls
 
     def apply(
