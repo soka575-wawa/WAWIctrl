@@ -12,8 +12,8 @@
 
 ## Feature baseline
 
-- [x] The final executable-source validation for this audit is Platform CI #841 on `6a2c21a` and Desktop CI #392 on `ed69cf1`; see the evidence above. Documentation-only protocol/README updates are recorded in the audit report.
-- [x] Documentation/protocol commit `ef81ec842bd45b80fa333a31f6ae200bace0ff3b` also passed Platform CI #842 for Android and 3DS. [Run 842](https://github.com/soka575-wawa/WAWIctrl/actions/runs/53059663972).
+- [x] Final code commit `f6fa5b8becdad29e940c44f1fe989b56070b2dd3` passed Platform CI #844 and Desktop CI #393. Platform CI passed Android unit tests, lint, debug/release APK generation and package/version verification; 34 3DS tests and CIA/3DSX/SMDH builds. Desktop CI passed Windows/Linux unit, GUI and syntax tests, packaged startup smoke tests, and Ubuntu 24.04 forward-compatibility.
+- [x] [Platform CI #844](https://github.com/soka575-wawa/WAWIctrl/actions/runs/53060718711) and [Desktop CI #393](https://github.com/soka575-wawa/WAWIctrl/actions/runs/53060718726) completed successfully on the exact final executable-source commit above.
 - [x] Pre-version-bump integrated baseline passed Platform CI #506 and Desktop CI #299 on commit `4d6bf9d0e206f6ba3f3835c6fae1580edb7eea1f`.
 - [x] 3DS touch-layout/gesture tests passed in Platform CI #506.
 - [x] Android unit tests, lint and APK builds passed in Platform CI #506.
@@ -33,8 +33,9 @@
 
 ## Signing and publication
 - [ ] Sign Android APK with the existing 1.3 release certificate and compare certificate SHA-256 before publication.
-- [ ] Generate final Windows/Linux/3DS assets and verify all SHA-256 checksums.
-- [ ] Build combined ZIP and test its integrity.
+- [x] Generate Windows/Linux/Android/3DS test builds on commit `f6fa5b8` and verify all SHA-256 checksums in the combined pre-release ZIP.
+- [x] Create the combined ZIP and validate archive integrity (`unzip -t`).
+
 - [ ] Confirm version labels, release notes, filenames and checksums agree across all four platforms.
 - [ ] Publish WAWIctrl 2.0 and create the 2.0 release tag only after all gates pass.
 

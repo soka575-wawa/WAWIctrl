@@ -169,3 +169,11 @@ Automated validation for this audit is recorded in the final 2.0hud GitHub Actio
 - Moved the abandoned Android uinput sensor-device experiment from the active Android folder into `WAWIctrl-source/docs/archive/`; active documentation now points to the current 3DMS v1 input-mapping path.
 - Verified that all six screenshot files and all three README-linked MP4 files exist. The Desktop screenshot explicitly identifies version 1.3; the 3DS Settings screenshot shows the pre-2.0 `RED / ATAJOS / AJUSTES` navigation. The root README now labels the media as pre-2.0 historical references rather than current 2.0 UI.
 - Platform CI #841 passed on executable-source commit `6a2c21a`; Platform CI #842 passed on protocol/documentation commit `ef81ec8`. Desktop CI #392 passed Windows and Linux packaging plus the Ubuntu 24.04 forward-compatibility smoke test. Physical hardware tests and Android release signing remain open gates.
+## Final release-candidate build validation
+
+Final executable-source commit: `f6fa5b8becdad29e940c44f1fe989b56070b2dd3` (`Remove duplicate keyboard trigger and macro handling`).
+
+- Platform CI #844 passed on this exact commit: Android IME registration, unit tests, lint, debug APK, unsigned release APK and package/version checks; 34 3DS protocol/UI tests and CIA/3DSX/SMDH builds.
+- Desktop CI #393 passed on this exact commit: Windows/Linux unit tests, GUI smoke tests, Python syntax, EXE/ELF packaging and startup checks; Ubuntu 22.04 build passed the Ubuntu 24.04 compatibility smoke test.
+- All seven platform files were downloaded, identified, checksummed and packed into `WAWIctrl-2.0hud-pre-release-f6fa5b8.zip`; archive integrity passed.
+- Android release APK is unsigned; Android release signing and physical testing on target 3DS/Android/Windows/Linux hosts remain open gates. No GitHub Release or 2.0 tag was created.
